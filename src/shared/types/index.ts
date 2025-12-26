@@ -4,6 +4,7 @@ export interface Preset {
   app_id?: string
   platform?: string
   mappings: PresetMapping[]
+  enabled?: boolean
 }
 
 export interface PresetMapping {
@@ -56,5 +57,12 @@ export interface AppSettings {
 export interface ActiveAppInfo {
   app_id: string
   app_name: string
+}
+
+export type KeyDisplayStyle = 'default' | '3d' | 'apple'
+
+export interface KeyDisplaySettings {
+  style: KeyDisplayStyle
+  overlayLocked: boolean
 }
 

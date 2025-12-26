@@ -71,5 +71,23 @@ impl OverlayService {
         }
         Ok(())
     }
+
+    pub fn set_position(&self, x: f64, y: f64) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(window) = self.app_handle.get_webview_window("overlay") {
+            window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: x as i32,
+                y: y as i32,
+            }))?;
+            
+            // 更新状态中的位置
+            *self.app_state.overlay_state.write().unwrap() = {
+                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+                state.layout.x = x;
+                state.layout.y = y;
+                state
+            };
+        }
+        Ok(())
+    }
 }
 

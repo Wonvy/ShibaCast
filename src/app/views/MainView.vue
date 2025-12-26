@@ -1,130 +1,94 @@
 <template>
   <div class="main-view">
     <header class="header">
-      <h1>ShibaCast</h1>
-      <div class="header-actions">
-        <button 
-          v-if="!sessionStore.isActive" 
-          @click="handleStart" 
-          class="btn btn-primary"
-        >
-          开始监听
-        </button>
-        <template v-else>
-          <button
-            v-if="!sessionStore.isPaused"
-            @click="handlePause"
-            class="btn btn-warning"
-          >
-            暂停
-          </button>
-          <button
-            v-else
-            @click="handleResume"
-            class="btn btn-primary"
-          >
-            继续
-          </button>
-          <button @click="handleStop" class="btn btn-danger">
-            停止
-          </button>
-        </template>
+      <div class="header-content">
+        <div class="logo">
+          <CubeTransparentIcon class="logo-icon" />
+          <h1>ShibaCast</h1>
+        </div>
       </div>
     </header>
 
-    <div class="content-wrapper">
-      <!-- 左侧：快捷键显示区域 -->
-      <aside class="key-display-sidebar">
-        <h3>快捷键显示</h3>
-        <div class="key-display-container">
-          <!-- KeyDisplay 组件始终挂载，确保能接收事件 -->
-          <KeyDisplay />
-          <div v-if="!sessionStore.isActive" class="key-display-placeholder">
-            <p>点击"开始监听"后，快捷键将显示在这里</p>
+    <div class="tabs-container">
+      <div class="tabs-header">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          class="tab-button"
+          :class="{ active: activeTab === tab.id }"
+          @click="activeTab = tab.id"
+        >
+          <component :is="tab.icon" class="tab-icon" />
+          <span class="tab-label">{{ tab.label }}</span>
+        </button>
+      </div>
+
+      <div class="tabs-content">
+        <Transition name="fade" mode="out-in">
+          <div :key="activeTab" class="tab-panel">
+            <RecordingPanel v-if="activeTab === 'recording'" />
+            <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
+            <PresetManager v-else-if="activeTab === 'presets'" />
           </div>
-        </div>
-      </aside>
-
-      <!-- 右侧：控制面板 -->
-      <main class="main-content">
-        <div class="panels">
-          <section class="panel">
-            <h2>预设管理</h2>
-            <PresetManager />
-          </section>
-
-          <section class="panel">
-            <h2>会话控制</h2>
-            <SessionControl />
-          </section>
-
-          <section class="panel">
-            <h2>导出</h2>
-            <ExportPanel />
-          </section>
-
-          <section class="panel">
-            <h2>录屏</h2>
-            <RecordingPanel />
-          </section>
-        </div>
-      </main>
+        </Transition>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
+import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
-import SessionControl from '../components/SessionControl.vue'
-import ExportPanel from '../components/ExportPanel.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
-import KeyDisplay from '@/overlay/components/KeyDisplay.vue'
+import { 
+  VideoCameraIcon, 
+  CommandLineIcon, 
+  Cog6ToothIcon,
+  CubeTransparentIcon
+} from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
 
-const handleStart = async () => {
-  try {
-    await sessionStore.start()
-  } catch (e: any) {
-    console.error('startListening failed:', e)
-    window.alert(`开始监听失败：${e?.message ?? e}`)
-  }
-}
+const activeTab = ref<'recording' | 'shortcuts' | 'presets'>('recording')
 
-const handleStop = async () => {
-  await sessionStore.stop()
-}
+const tabs = [
+  { id: 'recording' as const, label: '录屏', icon: VideoCameraIcon },
+  { id: 'shortcuts' as const, label: '快捷键', icon: CommandLineIcon },
+  { id: 'presets' as const, label: '预设', icon: Cog6ToothIcon },
+]
 
-const handlePause = async () => {
-  await sessionStore.pause()
-}
-
-const handleResume = async () => {
-  await sessionStore.resume()
-}
+let unlistenKey: (() => void) | null = null
+let unlistenState: (() => void) | null = null
 
 onMounted(async () => {
   await presetStore.loadPresets()
   
+  // 初始化启用的预设
+  const enabledIds = presetStore.presets.filter(p => p.enabled).map(p => p.preset_id)
+  if (enabledIds.length > 0) {
+    await ipc.updateEnabledPresets(enabledIds)
+  }
+  
   // 监听事件
-  const unlistenKey = await ipc.onKeyEvent((event) => {
+  unlistenKey = await ipc.onKeyEvent((event) => {
+    console.log('MainView received key event:', event)
     sessionStore.addEvent(event)
   })
   
-  const unlistenState = await ipc.onSessionStateChanged((state) => {
+  unlistenState = await ipc.onSessionStateChanged((state) => {
     sessionStore.isActive = state.active
     sessionStore.isPaused = state.paused
   })
+})
 
-  onUnmounted(() => {
-    unlistenKey()
-    unlistenState()
-  })
+onUnmounted(() => {
+  if (unlistenKey) unlistenKey()
+  if (unlistenState) unlistenState()
 })
 </script>
 
@@ -138,120 +102,146 @@ onMounted(async () => {
 }
 
 .header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 2rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  padding: 1rem 1.5rem;
 }
 
-.header h1 {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin: 0;
-}
-
-.header-actions {
+.header-content {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
 }
 
-.btn {
-  padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.9rem;
-  transition: background 0.2s;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-secondary {
-  background: var(--bg-tertiary);
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   color: var(--text-primary);
 }
 
-.btn-secondary:hover {
-  background: #4a4a4a;
+.logo-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
 }
 
-.btn-warning {
-  background: var(--warning);
-  color: white;
+.header h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-primary);
+  letter-spacing: -0.3px;
 }
 
-.btn-danger {
-  background: var(--error);
-  color: white;
-}
-
-.content-wrapper {
+.tabs-container {
   display: flex;
+  flex-direction: column;
   flex: 1;
   overflow: hidden;
 }
 
-.key-display-sidebar {
-  width: 300px;
+.tabs-header {
+  display: flex;
   background: var(--bg-secondary);
-  border-right: 1px solid var(--border);
-  padding: 1.5rem;
-  overflow-y: auto;
-  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0.25rem;
+  gap: 0.25rem;
 }
 
-.key-display-sidebar h3 {
-  margin: 0 0 1rem 0;
-  font-size: 1.1rem;
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.key-display-container {
-  position: relative;
-  min-height: 200px;
-  width: 100%;
-}
-
-.key-display-placeholder {
-  padding: 2rem 1rem;
-  text-align: center;
+.tab-button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.625rem 0.5rem;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  position: relative;
 }
 
-.main-content {
+.tab-button:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.tab-button.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.tab-button.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 24px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.tab-icon {
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+}
+
+.tab-button.active .tab-icon {
+  opacity: 1;
+}
+
+.tab-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.tabs-content {
   flex: 1;
   overflow: auto;
-  padding: 2rem;
+  padding: 1rem;
+  background: var(--bg-primary);
 }
 
-.panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 1.5rem;
+.tab-panel {
+  height: 100%;
+  animation: fadeIn 0.3s ease-out;
 }
 
-.panel {
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  padding: 1.5rem;
-  border: 1px solid var(--border);
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.panel h2 {
-  margin-bottom: 1rem;
-  font-size: 1.2rem;
-  color: var(--text-primary);
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
+
+.fade-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
 </style>

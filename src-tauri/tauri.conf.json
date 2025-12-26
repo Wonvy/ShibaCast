@@ -12,11 +12,27 @@
     "windows": [
       {
         "title": "ShibaCast",
-        "width": 1400,
-        "height": 900,
+        "width": 500,
+        "height": 800,
         "resizable": true,
         "fullscreen": false,
         "label": "main"
+      },
+      {
+        "title": "ShibaCast Overlay",
+        "width": 800,
+        "height": 600,
+        "x": 100,
+        "y": 100,
+        "resizable": false,
+        "fullscreen": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "label": "overlay",
+        "url": "overlay.html"
       },
       {
         "title": "ShibaCast Region Selector",

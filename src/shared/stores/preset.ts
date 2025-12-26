@@ -1,14 +1,23 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import * as ipc from '../ipc'
 import type { Preset } from '../types'
+
 
 export const usePresetStore = defineStore('preset', () => {
   const presets = ref<Preset[]>([])
   const activePreset = ref<Preset | null>(null)
 
   const loadPresets = async () => {
-    presets.value = await ipc.listPresets()
+    const loadedPresets = await ipc.listPresets()
+    // 初始化 enabled 状态，从本地存储加载
+    presets.value = loadedPresets.map(preset => {
+      const stored = localStorage.getItem(`preset_enabled_${preset.preset_id}`)
+      return {
+        ...preset,
+        enabled: stored !== null ? stored === 'true' : false
+      }
+    })
   }
 
   const setActive = async (presetId: string | null) => {
@@ -20,17 +29,31 @@ export const usePresetStore = defineStore('preset', () => {
     }
   }
 
+  const toggleEnabled = async (presetId: string) => {
+    const preset = presets.value.find(p => p.preset_id === presetId)
+    if (preset) {
+      preset.enabled = !preset.enabled
+      localStorage.setItem(`preset_enabled_${presetId}`, String(preset.enabled))
+      await ipc.updateEnabledPresets(presets.value.filter(p => p.enabled).map(p => p.preset_id))
+    }
+  }
+
   const importPreset = async (filePath: string) => {
     const preset = await ipc.importPreset(filePath)
-    presets.value.push(preset)
-    return preset
+    const newPreset = { ...preset, enabled: false }
+    presets.value.push(newPreset)
+    return newPreset
   }
+
+  const enabledPresets = computed(() => presets.value.filter(p => p.enabled))
 
   return {
     presets,
     activePreset,
+    enabledPresets,
     loadPresets,
     setActive,
+    toggleEnabled,
     importPreset,
   }
 })

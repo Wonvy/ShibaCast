@@ -17,25 +17,20 @@ export const listPresets = (): Promise<Preset[]> => invoke('list_presets')
 export const importPreset = (filePath: string): Promise<Preset> => invoke('import_preset', { filePath })
 export const setActivePreset = (presetId: string | null) => invoke<void>('set_active_preset', { presetId })
 export const getActivePreset = (): Promise<Preset | null> => invoke('get_active_preset')
-
-// Export commands
-export const exportSrt = (sessionId: string, subtitleDurationMs?: number): Promise<string> => 
-  invoke('export_srt', { 
-    request: { 
-      session_id: sessionId, 
-      format: 'SRT',
-      subtitle_duration_ms: subtitleDurationMs 
-    } 
-  })
+export const updateEnabledPresets = (presetIds: string[]) => invoke<void>('update_enabled_presets', { presetIds })
+export const savePreset = (preset: Preset) => invoke<void>('save_preset', { preset })
 
 // Overlay commands
 export const overlayShow = () => invoke<void>('overlay_show')
 export const overlayHide = () => invoke<void>('overlay_hide')
 export const overlaySetLocked = (locked: boolean) => invoke<void>('overlay_set_locked', { locked })
 export const overlayUpdateLayout = (layout: OverlayLayout) => invoke<void>('overlay_update_layout', { layout })
+export const overlaySetPosition = (x: number, y: number) => invoke<void>('overlay_set_position', { x, y })
 
 // Debug commands
 export const getActiveApp = (): Promise<ActiveAppInfo> => invoke('get_active_app')
+export const testKeyEvent = (keys: string[], label?: string): Promise<void> => 
+  invoke('test_key_event', { keys, label })
 
 // Recording commands
 export interface RecordingRect {
@@ -50,6 +45,7 @@ export interface StartRecordingRequest {
   rect: RecordingRect | null
   window_id: string | null
   output_path: string
+  show_cursor?: boolean
 }
 
 export interface WindowInfo {

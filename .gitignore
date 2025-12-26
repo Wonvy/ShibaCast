@@ -35,3 +35,8 @@ presets/*.json
 !presets/.gitkeep
 settings.json
 
+# FFmpeg binaries (large files, should not be committed)
+ffmpeg/
+ffmpeg.zip
+ffmpeg-*.zip
+

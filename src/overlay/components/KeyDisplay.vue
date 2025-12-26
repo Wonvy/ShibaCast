@@ -1,29 +1,42 @@
 <template>
-  <div class="key-display">
+  <div class="key-display" :class="`style-${displayStyle}`">
     <TransitionGroup name="key" tag="div" class="key-container">
       <div 
         v-for="(key, index) in activeKeys" 
         :key="`${key.keys.join('-')}-${key.timestamp}`"
         class="key-capsule"
-        :class="{ 'has-label': key.label, 'pulse': key.isNew }"
+        :class="{ 
+          'has-label': key.label, 
+          'pulse': key.isNew,
+          [`style-${displayStyle}`]: true
+        }"
         @animationend="key.isNew = false"
       >
         <div class="key-keys">
-          <span v-for="(k, i) in key.keys" :key="i" class="key-item">
+          <span 
+            v-for="(k, i) in key.keys" 
+            :key="i" 
+            class="key-item"
+            :class="`style-${displayStyle}`"
+          >
             {{ k }}<span v-if="i < key.keys.length - 1" class="key-separator">+</span>
           </span>
         </div>
         <div v-if="key.label" class="key-label">{{ key.label }}</div>
-        <div class="key-glow"></div>
+        <div class="key-glow" v-if="displayStyle === 'default'"></div>
       </div>
     </TransitionGroup>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as ipc from '@/shared/ipc'
+import { useSettingsStore } from '@/shared/stores/settings'
 import type { TimelineEvent } from '@/shared/types'
+
+const settingsStore = useSettingsStore()
+const displayStyle = computed(() => settingsStore.keyDisplayStyle)
 
 interface ActiveKey {
   keys: string[]
@@ -79,16 +92,24 @@ const formatKeyName = (key: string): string => {
 }
 
 const handleKeyEvent = (event: TimelineEvent) => {
-  console.log('KeyDisplay received event:', event) // 调试日志
+  console.log('KeyDisplay received event:', JSON.stringify(event, null, 2)) // 详细调试日志
+  
   // 处理组合键和单键按下
   if (event.type === 'chord' || event.type === 'keyDown') {
+    // 确保 keys 数组存在
+    if (!event.keys || event.keys.length === 0) {
+      console.warn('Event has no keys:', event)
+      return
+    }
+    
     // 格式化按键名称
     const formattedKeys = event.keys.map(formatKeyName)
+    console.log('Formatted keys:', formattedKeys)
     
     const newKey: ActiveKey = {
       keys: formattedKeys,
-      label: event.label,
-      timestamp: event.t,
+      label: event.label || undefined,
+      timestamp: event.t || Date.now(),
       isNew: true,
     }
     
@@ -100,37 +121,63 @@ const handleKeyEvent = (event: TimelineEvent) => {
     if (existingIndex !== -1) {
       // 更新现有项
       activeKeys.value[existingIndex] = newKey
+      console.log('Updated existing key:', formattedKeys.join('+'))
     } else {
       // 添加新项
       activeKeys.value.push(newKey)
+      console.log('Added new key:', formattedKeys.join('+'))
     }
     
     // 3秒后自动移除
     setTimeout(() => {
       const index = activeKeys.value.findIndex(
-        k => k.keys.join('+') === formattedKeys.join('+') && k.timestamp === event.t
+        k => k.keys.join('+') === formattedKeys.join('+') && k.timestamp === newKey.timestamp
       )
       if (index !== -1) {
         activeKeys.value.splice(index, 1)
+        console.log('Removed key after timeout:', formattedKeys.join('+'))
       }
     }, 3000)
   } else if (event.type === 'keyUp') {
     // 按键释放时，移除对应的显示
+    if (!event.keys || event.keys.length === 0) {
+      return
+    }
     const formattedKeys = event.keys.map(formatKeyName)
     const index = activeKeys.value.findIndex(
       k => k.keys.join('+') === formattedKeys.join('+')
     )
     if (index !== -1) {
       activeKeys.value.splice(index, 1)
+      console.log('Removed key on keyUp:', formattedKeys.join('+'))
     }
   }
 }
 
 onMounted(async () => {
-  const unlisten = await ipc.onKeyEvent(handleKeyEvent)
-  onUnmounted(() => {
-    unlisten()
-  })
+  console.log('KeyDisplay mounted, setting up event listener')
+  try {
+    const unlisten = await ipc.onKeyEvent(handleKeyEvent)
+    console.log('KeyDisplay event listener registered')
+    
+    // 发送一个测试事件来验证监听器工作
+    setTimeout(() => {
+      console.log('Sending test event to verify listener')
+      handleKeyEvent({
+        type: 'chord',
+        t: Date.now(),
+        keys: ['Control', 'T'],
+        label: '测试快捷键'
+      })
+    }, 1000)
+    
+    onUnmounted(() => {
+      console.log('KeyDisplay unmounted, cleaning up listener')
+      unlisten()
+    })
+  } catch (error) {
+    console.error('Failed to set up key event listener:', error)
+  }
 })
 </script>
 
@@ -139,7 +186,8 @@ onMounted(async () => {
   position: relative;
   width: 100%;
   z-index: 1;
-  pointer-events: none;
+  pointer-events: auto;
+  user-select: none;
 }
 
 .key-container {
@@ -284,6 +332,151 @@ onMounted(async () => {
     transform: scale(1);
     opacity: 1;
   }
+}
+
+/* 3D 真实样式 */
+.key-capsule.style-3d {
+  background: linear-gradient(145deg, #2a2a2a, #1a1a1a);
+  border: none;
+  border-radius: 8px;
+  box-shadow: 
+    0 8px 16px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(0, 0, 0, 0.3);
+  transform-style: preserve-3d;
+  perspective: 1000px;
+}
+
+.key-capsule.style-3d.pulse {
+  animation: pulse3d 0.5s ease-out;
+}
+
+.key-item.style-3d {
+  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  border-top-color: rgba(255, 255, 255, 0.1);
+  border-left-color: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  box-shadow: 
+    0 2px 4px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  color: #e0e0e0;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  transform: translateZ(0);
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+.key-item.style-3d:active {
+  transform: translateY(1px) translateZ(0);
+  box-shadow: 
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(0, 0, 0, 0.2);
+}
+
+@keyframes pulse3d {
+  0% {
+    transform: scale(0.95) translateZ(0);
+    box-shadow: 
+      0 8px 16px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  50% {
+    transform: scale(1.05) translateZ(10px);
+    box-shadow: 
+      0 12px 24px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.15),
+      0 0 20px rgba(74, 158, 255, 0.3);
+  }
+  100% {
+    transform: scale(1) translateZ(0);
+    box-shadow: 
+      0 8px 16px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+}
+
+/* 苹果键盘样式 */
+.key-capsule.style-apple {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  box-shadow: 
+    0 4px 12px rgba(0, 0, 0, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  backdrop-filter: blur(20px) saturate(180%);
+  min-width: 140px;
+}
+
+.key-capsule.style-apple.pulse {
+  animation: pulseApple 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.key-keys.style-apple {
+  color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+}
+
+.key-item.style-apple {
+  background: rgba(0, 0, 0, 0.05);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  padding: 0.35rem 0.55rem;
+  color: #1d1d1f;
+  font-weight: 500;
+  font-size: 0.9rem;
+  box-shadow: 
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
+  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.key-item.style-apple:active {
+  background: rgba(0, 0, 0, 0.1);
+  transform: scale(0.98);
+  box-shadow: 
+    0 0.5px 1px rgba(0, 0, 0, 0.1),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
+}
+
+.key-separator {
+  color: rgba(0, 0, 0, 0.3);
+}
+
+.style-apple .key-separator {
+  color: rgba(0, 0, 0, 0.25);
+}
+
+.key-label.style-apple {
+  color: #6e6e73;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+@keyframes pulseApple {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.key-enter-from.style-3d {
+  transform: translateY(-30px) scale(0.8) rotateX(-15deg) translateZ(-20px);
+}
+
+.key-enter-from.style-apple {
+  transform: translateY(-20px) scale(0.9);
+  opacity: 0;
 }
 </style>
 

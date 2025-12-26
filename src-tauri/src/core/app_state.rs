@@ -130,6 +130,16 @@ pub fn init_app_state(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
+/// 从 AppHandle 获取应用状态（推荐方式）
+/// 这确保状态在使用前已经初始化
+pub fn get_app_state_from_handle(app: &AppHandle) -> Result<AppState, String> {
+    app.try_state::<AppState>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "AppState not initialized".to_string())
+}
+
+/// 获取应用状态（后备方式）
+/// 仅在无法访问 AppHandle 时使用
 pub fn get_app_state() -> AppState {
     unsafe {
         // SAFETY: GLOBAL_STATE is initialized in init_app_state before any call to get_app_state

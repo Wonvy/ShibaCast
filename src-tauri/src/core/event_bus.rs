@@ -1,7 +1,7 @@
 use crate::core::timeline::TimelineEvent;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -51,8 +51,15 @@ impl EventBus {
         if let Some(app) = &self.app_handle {
             match &event {
                 AppEvent::KeyEvent { event: timeline_event } => {
-                    // 直接发送 TimelineEvent，而不是包装的 AppEvent
-                    app.emit("key-event", timeline_event)?;
+                    // 发送到所有窗口，特别是 overlay 窗口
+                    // 先尝试发送到 overlay 窗口
+                    if let Some(overlay_window) = app.get_webview_window("overlay") {
+                        overlay_window.emit("key-event", timeline_event)?;
+                    }
+                    // 也发送到主窗口（用于其他组件监听）
+                    if let Some(main_window) = app.get_webview_window("main") {
+                        main_window.emit("key-event", timeline_event)?;
+                    }
                 }
                 AppEvent::ActiveAppChanged { app_id, app_name } => {
                     app.emit("active-app-changed", &serde_json::json!({

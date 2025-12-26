@@ -22,8 +22,12 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         'region-selector': path.resolve(__dirname, 'region-selector.html'),
+        overlay: path.resolve(__dirname, 'overlay.html'),
       },
     },
+  },
+  optimizeDeps: {
+    include: ['monaco-editor'],
   },
 })
 

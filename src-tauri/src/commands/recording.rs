@@ -1,7 +1,11 @@
 use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService, WindowInfo};
-use crate::core::app_state::get_app_state;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub struct RecordingState {
+    pub service: Arc<Mutex<RecordingService>>,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StartRecordingRequest {
@@ -9,12 +13,16 @@ pub struct StartRecordingRequest {
     pub rect: Option<RecordingRect>,
     pub window_id: Option<String>,
     pub output_path: String,
+    pub show_cursor: Option<bool>, // 是否显示鼠标指针，默认为 true
 }
 
 #[tauri::command]
-pub fn start_recording(request: StartRecordingRequest, app: AppHandle) -> Result<(), String> {
-    let app_state = get_app_state();
-    let service = RecordingService::new(app_state, app);
+pub fn start_recording(
+    request: StartRecordingRequest,
+    _app: AppHandle,
+    state: State<'_, RecordingState>,
+) -> Result<(), String> {
+    log::info!("收到开始录制请求 - 模式: {}, 输出路径: {}", request.mode, request.output_path);
     
     let mode = match request.mode.as_str() {
         "fullscreen" => RecordingMode::FullScreen,
@@ -22,6 +30,7 @@ pub fn start_recording(request: StartRecordingRequest, app: AppHandle) -> Result
             if let Some(rect) = request.rect {
                 RecordingMode::Region(rect)
             } else {
+                log::error!("区域录制模式需要 rect 参数");
                 return Err("Region mode requires rect".to_string());
             }
         }
@@ -29,28 +38,50 @@ pub fn start_recording(request: StartRecordingRequest, app: AppHandle) -> Result
             if let Some(window_id) = request.window_id {
                 RecordingMode::Window(window_id)
             } else {
+                log::error!("窗口录制模式需要 window_id 参数");
                 return Err("Window mode requires window_id".to_string());
             }
         }
-        _ => return Err("Invalid recording mode".to_string()),
+        _ => {
+            log::error!("无效的录制模式: {}", request.mode);
+            return Err("Invalid recording mode".to_string());
+        }
     };
     
-    service.start_recording(mode, &request.output_path)
-        .map_err(|e| e.to_string())
+    let show_cursor = request.show_cursor.unwrap_or(true);
+    
+    let service = state.service.lock()
+        .map_err(|e| {
+            log::error!("锁定录制服务失败: {}", e);
+            format!("Failed to lock recording service: {}", e)
+        })?;
+    
+    service.start_recording(mode, &request.output_path, show_cursor)
+        .map_err(|e| {
+            log::error!("启动录制失败: {}", e);
+            e.to_string()
+        })
 }
 
 #[tauri::command]
-pub fn stop_recording(app: AppHandle) -> Result<(), String> {
-    let app_state = get_app_state();
-    let service = RecordingService::new(app_state, app);
+pub fn stop_recording(state: State<'_, RecordingState>) -> Result<(), String> {
+    log::info!("收到停止录制请求");
+    let service = state.service.lock()
+        .map_err(|e| {
+            log::error!("锁定录制服务失败: {}", e);
+            format!("Failed to lock recording service: {}", e)
+        })?;
     service.stop_recording()
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            log::error!("停止录制失败: {}", e);
+            e.to_string()
+        })
 }
 
 #[tauri::command]
-pub fn get_windows(app: AppHandle) -> Result<Vec<WindowInfo>, String> {
-    let app_state = get_app_state();
-    let service = RecordingService::new(app_state, app);
+pub fn get_windows(state: State<'_, RecordingState>) -> Result<Vec<WindowInfo>, String> {
+    let service = state.service.lock()
+        .map_err(|e| format!("Failed to lock recording service: {}", e))?;
     service.get_windows()
         .map_err(|e| e.to_string())
 }
@@ -105,5 +136,12 @@ pub fn region_selected(rect: RecordingRect, app: AppHandle) -> Result<(), String
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_log_file_path(app: AppHandle) -> Result<String, String> {
+    crate::core::logging::get_log_file_path(&app)
+        .map(|p| p.to_string_lossy().to_string())
+        .map_err(|e| e.to_string())
 }
 
