@@ -64,20 +64,21 @@ fn main() {
             commands::preset::set_active_preset,
             commands::preset::get_active_preset,
             commands::export::export_srt,
-            commands::overlay::overlay_show,
-            commands::overlay::overlay_hide,
-            commands::overlay::overlay_set_locked,
-            commands::overlay::overlay_update_layout,
             commands::debug::get_active_app,
+            commands::recording::start_recording,
+            commands::recording::stop_recording,
+            commands::recording::get_windows,
+            commands::recording::show_region_selector,
+            commands::recording::close_region_selector,
+            commands::recording::cancel_region_selection,
+            commands::recording::region_selected,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        overlay.set_ignore_cursor_events(false)?;
-    }
+fn setup_window_handlers(_app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // 窗口处理逻辑（已移除 overlay 窗口）
     Ok(())
 }
 

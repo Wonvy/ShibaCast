@@ -73,6 +73,10 @@ impl SessionService {
             return Ok(());
         }
 
+        // 先更新状态，避免 stop() 卡住时事件循环无法退出
+        *self.app_state.session_active.write().unwrap() = false;
+        *self.app_state.session_paused.write().unwrap() = false;
+
         // 停止键盘监听
         if let Some(mut hook) = self.keyboard_hook.lock().unwrap().take() {
             hook.stop()?;
@@ -82,10 +86,6 @@ impl SessionService {
         if let Some(mut writer) = self.timeline_writer.lock().unwrap().take() {
             writer.stop()?;
         }
-
-        // 更新状态
-        *self.app_state.session_active.write().unwrap() = false;
-        *self.app_state.session_paused.write().unwrap() = false;
 
         // 发送事件
         self.event_bus.lock().unwrap().emit(AppEvent::SessionStateChanged {

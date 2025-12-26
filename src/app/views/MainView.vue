@@ -11,16 +11,16 @@
           开始监听
         </button>
         <template v-else>
-          <button 
+          <button
             v-if="!sessionStore.isPaused"
-            @click="handlePause" 
+            @click="handlePause"
             class="btn btn-warning"
           >
             暂停
           </button>
-          <button 
+          <button
             v-else
-            @click="handleResume" 
+            @click="handleResume"
             class="btn btn-primary"
           >
             继续
@@ -29,30 +29,47 @@
             停止
           </button>
         </template>
-        <button @click="handleToggleOverlay" class="btn btn-secondary">
-          {{ overlayVisible ? '隐藏' : '显示' }} Overlay
-        </button>
       </div>
     </header>
 
-    <main class="main-content">
-      <div class="panels">
-        <section class="panel">
-          <h2>预设管理</h2>
-          <PresetManager />
-        </section>
+    <div class="content-wrapper">
+      <!-- 左侧：快捷键显示区域 -->
+      <aside class="key-display-sidebar">
+        <h3>快捷键显示</h3>
+        <div class="key-display-container">
+          <!-- KeyDisplay 组件始终挂载，确保能接收事件 -->
+          <KeyDisplay />
+          <div v-if="!sessionStore.isActive" class="key-display-placeholder">
+            <p>点击"开始监听"后，快捷键将显示在这里</p>
+          </div>
+        </div>
+      </aside>
 
-        <section class="panel">
-          <h2>会话控制</h2>
-          <SessionControl />
-        </section>
+      <!-- 右侧：控制面板 -->
+      <main class="main-content">
+        <div class="panels">
+          <section class="panel">
+            <h2>预设管理</h2>
+            <PresetManager />
+          </section>
 
-        <section class="panel">
-          <h2>导出</h2>
-          <ExportPanel />
-        </section>
-      </div>
-    </main>
+          <section class="panel">
+            <h2>会话控制</h2>
+            <SessionControl />
+          </section>
+
+          <section class="panel">
+            <h2>导出</h2>
+            <ExportPanel />
+          </section>
+
+          <section class="panel">
+            <h2>录屏</h2>
+            <RecordingPanel />
+          </section>
+        </div>
+      </main>
+    </div>
   </div>
 </template>
 
@@ -64,13 +81,19 @@ import * as ipc from '@/shared/ipc'
 import PresetManager from '../components/PresetManager.vue'
 import SessionControl from '../components/SessionControl.vue'
 import ExportPanel from '../components/ExportPanel.vue'
+import RecordingPanel from '../components/RecordingPanel.vue'
+import KeyDisplay from '@/overlay/components/KeyDisplay.vue'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
-const overlayVisible = ref(false)
 
 const handleStart = async () => {
-  await sessionStore.start()
+  try {
+    await sessionStore.start()
+  } catch (e: any) {
+    console.error('startListening failed:', e)
+    window.alert(`开始监听失败：${e?.message ?? e}`)
+  }
 }
 
 const handleStop = async () => {
@@ -83,16 +106,6 @@ const handlePause = async () => {
 
 const handleResume = async () => {
   await sessionStore.resume()
-}
-
-const handleToggleOverlay = async () => {
-  if (overlayVisible.value) {
-    await ipc.overlayHide()
-    overlayVisible.value = false
-  } else {
-    await ipc.overlayShow()
-    overlayVisible.value = true
-  }
 }
 
 onMounted(async () => {
@@ -121,6 +134,7 @@ onMounted(async () => {
   flex-direction: column;
   height: 100vh;
   background: var(--bg-primary);
+  overflow: hidden;
 }
 
 .header {
@@ -130,11 +144,13 @@ onMounted(async () => {
   padding: 1rem 2rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .header h1 {
   font-size: 1.5rem;
   font-weight: 600;
+  margin: 0;
 }
 
 .header-actions {
@@ -179,6 +195,41 @@ onMounted(async () => {
   color: white;
 }
 
+.content-wrapper {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.key-display-sidebar {
+  width: 300px;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.key-display-sidebar h3 {
+  margin: 0 0 1rem 0;
+  font-size: 1.1rem;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.key-display-container {
+  position: relative;
+  min-height: 200px;
+  width: 100%;
+}
+
+.key-display-placeholder {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
 .main-content {
   flex: 1;
   overflow: auto;
@@ -204,4 +255,3 @@ onMounted(async () => {
   color: var(--text-primary);
 }
 </style>
-

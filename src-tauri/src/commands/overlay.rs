@@ -2,6 +2,7 @@ use crate::core::app_state::{get_app_state, OverlayLayout};
 use crate::services::overlay_service::OverlayService;
 use tauri::AppHandle;
 
+#[allow(dead_code)]
 #[tauri::command]
 pub fn overlay_show(app: AppHandle) -> Result<(), String> {
     let state = get_app_state();
@@ -9,6 +10,7 @@ pub fn overlay_show(app: AppHandle) -> Result<(), String> {
     service.show().map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
 #[tauri::command]
 pub fn overlay_hide(app: AppHandle) -> Result<(), String> {
     let state = get_app_state();
@@ -16,6 +18,7 @@ pub fn overlay_hide(app: AppHandle) -> Result<(), String> {
     service.hide().map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
 #[tauri::command]
 pub fn overlay_set_locked(locked: bool, app: AppHandle) -> Result<(), String> {
     let state = get_app_state();
@@ -23,6 +26,7 @@ pub fn overlay_set_locked(locked: bool, app: AppHandle) -> Result<(), String> {
     service.set_locked(locked).map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
 #[tauri::command]
 pub fn overlay_update_layout(layout: OverlayLayout, app: AppHandle) -> Result<(), String> {
     let state = get_app_state();

@@ -1,11 +1,13 @@
 use crate::core::app_state::{AppState, OverlayLayout};
 use tauri::{AppHandle, Manager};
 
+#[allow(dead_code)]
 pub struct OverlayService {
     app_state: AppState,
     app_handle: AppHandle,
 }
 
+#[allow(dead_code)]
 impl OverlayService {
     pub fn new(app_state: AppState, app_handle: AppHandle) -> Self {
         Self {

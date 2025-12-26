@@ -17,5 +17,13 @@ export default defineConfig({
       ignored: ['**/src-tauri/**'],
     },
   },
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        'region-selector': path.resolve(__dirname, 'region-selector.html'),
+      },
+    },
+  },
 })
 

@@ -37,6 +37,51 @@ export const overlayUpdateLayout = (layout: OverlayLayout) => invoke<void>('over
 // Debug commands
 export const getActiveApp = (): Promise<ActiveAppInfo> => invoke('get_active_app')
 
+// Recording commands
+export interface RecordingRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface StartRecordingRequest {
+  mode: 'fullscreen' | 'region' | 'window'
+  rect: RecordingRect | null
+  window_id: string | null
+  output_path: string
+}
+
+export interface WindowInfo {
+  id: string
+  title: string
+  rect: RecordingRect
+  is_minimized: boolean
+}
+
+export const startRecording = (request: StartRecordingRequest): Promise<void> => 
+  invoke('start_recording', { request })
+
+export const stopRecording = (): Promise<void> => invoke('stop_recording')
+
+export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
+
+export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
+export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')
+export const cancelRegionSelection = (): Promise<void> => invoke('cancel_region_selection')
+
+export const onRegionSelected = (callback: (rect: RecordingRect) => void) => {
+  return listen<{ rect: RecordingRect }>('region-selected', (event) => {
+    callback(event.payload.rect)
+  })
+}
+
+export const onRegionSelectionCancelled = (callback: () => void) => {
+  return listen('region-selection-cancelled', () => {
+    callback()
+  })
+}
+
 // Event listeners
 export const onKeyEvent = (callback: (event: TimelineEvent) => void) => {
   return listen<TimelineEvent>('key-event', (event) => {

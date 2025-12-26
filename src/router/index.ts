@@ -7,11 +7,6 @@ const routes: RouteRecordRaw[] = [
     name: 'main',
     component: () => import('../app/views/MainView.vue'),
   },
-  {
-    path: '/overlay',
-    name: 'overlay',
-    component: () => import('../overlay/views/OverlayView.vue'),
-  },
 ]
 
 const router = createRouter({

@@ -136,8 +136,17 @@ pub fn get_app_state() -> AppState {
         // We use a static mut here because we need global state accessible from commands.
         // The state is initialized once in setup() and then only read from.
         #[allow(static_mut_refs)]
-        let state_ref = GLOBAL_STATE.as_ref().expect("AppState not initialized");
-        state_ref.clone()
+        match GLOBAL_STATE.as_ref() {
+            Some(state_ref) => state_ref.clone(),
+            None => {
+                // 如果状态未初始化，返回一个默认状态
+                // 这可能在窗口创建时发生，此时 setup 可能还未完成
+                // 只在调试模式下打印警告，避免在生产环境中产生噪音
+                #[cfg(debug_assertions)]
+                eprintln!("Warning: AppState accessed before initialization, returning default state");
+                AppState::new()
+            }
+        }
     }
 }
 

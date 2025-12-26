@@ -49,14 +49,35 @@ impl EventBus {
 
     pub fn emit(&self, event: AppEvent) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(app) = &self.app_handle {
-            let event_name = match &event {
-                AppEvent::KeyEvent { .. } => "key-event",
-                AppEvent::ActiveAppChanged { .. } => "active-app-changed",
-                AppEvent::Error { .. } => "error",
-                AppEvent::PermissionRequired { .. } => "permission-required",
-                AppEvent::SessionStateChanged { .. } => "session-state-changed",
-            };
-            app.emit(event_name, &event)?;
+            match &event {
+                AppEvent::KeyEvent { event: timeline_event } => {
+                    // 直接发送 TimelineEvent，而不是包装的 AppEvent
+                    app.emit("key-event", timeline_event)?;
+                }
+                AppEvent::ActiveAppChanged { app_id, app_name } => {
+                    app.emit("active-app-changed", &serde_json::json!({
+                        "app_id": app_id,
+                        "app_name": app_name,
+                    }))?;
+                }
+                AppEvent::Error { message } => {
+                    app.emit("error", &serde_json::json!({
+                        "message": message,
+                    }))?;
+                }
+                AppEvent::PermissionRequired { permission, message } => {
+                    app.emit("permission-required", &serde_json::json!({
+                        "permission": permission,
+                        "message": message,
+                    }))?;
+                }
+                AppEvent::SessionStateChanged { active, paused } => {
+                    app.emit("session-state-changed", &serde_json::json!({
+                        "active": active,
+                        "paused": paused,
+                    }))?;
+                }
+            }
         }
         self.sender.send(event)?;
         Ok(())

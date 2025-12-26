@@ -12,28 +12,30 @@
     "windows": [
       {
         "title": "ShibaCast",
-        "width": 1200,
-        "height": 800,
+        "width": 1400,
+        "height": 900,
         "resizable": true,
         "fullscreen": false,
         "label": "main"
       },
       {
-        "title": "ShibaCast Overlay",
-        "width": 800,
-        "height": 600,
-        "resizable": true,
-        "fullscreen": false,
+        "title": "ShibaCast Region Selector",
+        "width": 1920,
+        "height": 1080,
+        "resizable": false,
+        "fullscreen": true,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "visible": false,
-        "label": "overlay"
+        "label": "region-selector",
+        "url": "region-selector.html"
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "capabilities": ["default"]
     }
   },
   "plugins": {
