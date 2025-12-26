@@ -1,0 +1,60 @@
+export interface Preset {
+  preset_id: string
+  name: string
+  app_id?: string
+  platform?: string
+  mappings: PresetMapping[]
+}
+
+export interface PresetMapping {
+  keys: string
+  label: string
+  action_id?: string
+  tags?: string[]
+}
+
+export interface TimelineEvent {
+  type: 'keyDown' | 'keyUp' | 'chord'
+  t: number
+  keys: string[]
+  app_id?: string
+  label?: string
+}
+
+export interface OverlayLayout {
+  x: number
+  y: number
+  width: number
+  height: number
+  camera_enabled: boolean
+  camera_shape: CameraShape
+  camera_crop?: CropRect
+  camera_mirror: boolean
+}
+
+export interface CropRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type CameraShape = 
+  | { type: 'rectangle' }
+  | { type: 'roundedRectangle'; radius: number }
+  | { type: 'circle' }
+
+export interface AppSettings {
+  window_position?: [number, number]
+  theme: string
+  animation_duration_ms: number
+  default_preset_id?: string
+  output_path: string
+  subtitle_duration_ms: number
+}
+
+export interface ActiveAppInfo {
+  app_id: string
+  app_name: string
+}
+
