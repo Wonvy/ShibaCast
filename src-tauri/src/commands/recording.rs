@@ -192,21 +192,71 @@ fn stop_region_selector_controller(state: &RegionSelectorControllerState) {
 pub struct StartRecordingRequest { pub mode: String, pub rect: Option<RecordingRect>, pub window_id: Option<String>, pub output_path: String, pub show_cursor: Option<bool>, pub quality: Option<String>, pub screen_id: Option<u32>, pub record_mouse: Option<bool> }
 
 #[tauri::command]
-pub fn start_recording(request: StartRecordingRequest, app: AppHandle, state: State<'_, RecordingState>, rsc: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
-    stop_region_selector_controller(rsc.inner());
-    let mode = match request.mode.as_str() { "fullscreen" => RecordingMode::FullScreen, "region" => { if let Some(r) = request.rect { RecordingMode::Region(r) } else { return Err("Rect required".into()); } } "window" => { if let Some(id) = request.window_id { RecordingMode::Window(id) } else { return Err("ID required".into()); } } _ => return Err("Invalid mode".into()) };
-    let svc = state.service.lock().map_err(|e| e.to_string())?;
-    svc.start_recording(mode, &request.output_path, request.show_cursor.unwrap_or(true), request.quality.as_deref(), request.screen_id, request.record_mouse.unwrap_or(false)).map_err(|e| { let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false }); e.to_string() })?;
-    let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: true, paused: false });
-    Ok(())
+pub async fn start_recording(
+    request: StartRecordingRequest,
+    app: AppHandle,
+    state: State<'_, RecordingState>,
+    _rsc: State<'_, RegionSelectorControllerState>,
+) -> Result<(), String> {
+    let mode = match request.mode.as_str() {
+        "fullscreen" => RecordingMode::FullScreen,
+        "region" => {
+            if let Some(r) = request.rect {
+                RecordingMode::Region(r)
+            } else {
+                return Err("Rect required".into());
+            }
+        }
+        "window" => {
+            if let Some(id) = request.window_id {
+                RecordingMode::Window(id)
+            } else {
+                return Err("ID required".into());
+            }
+        }
+        _ => return Err("Invalid mode".into()),
+    };
+
+    let svc = state.service.clone();
+    let app_inner = app.clone();
+    
+    // 在阻塞线程中运行录制启动逻辑，避免卡顿 UI
+    tauri::async_runtime::spawn_blocking(move || {
+        // 先停止区域选择器的控制器（如果正在运行）
+        if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
+            stop_region_selector_controller(rsc_state.inner());
+        }
+
+        let svc_lock = svc.lock().map_err(|e| e.to_string())?;
+        svc_lock.start_recording(
+            mode,
+            &request.output_path,
+            request.show_cursor.unwrap_or(true),
+            request.quality.as_deref(),
+            request.screen_id,
+            request.record_mouse.unwrap_or(false),
+        ).map_err(|e| {
+            let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+            e.to_string()
+        })?;
+        
+        let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: true, paused: false });
+        Ok::<(), String>(())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) -> Result<(), String> {
-    let svc = state.service.lock().map_err(|e| e.to_string())?;
-    svc.stop_recording().map_err(|e| e.to_string())?;
-    let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
-    Ok(())
+pub async fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) -> Result<(), String> {
+    let svc = state.service.clone();
+    let app_inner = app.clone();
+    
+    // 在阻塞线程中运行停止逻辑，避免 UI 无响应
+    tauri::async_runtime::spawn_blocking(move || {
+        let svc_lock = svc.lock().map_err(|e| e.to_string())?;
+        svc_lock.stop_recording().map_err(|e| e.to_string())?;
+        let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+        Ok::<(), String>(())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -240,7 +290,27 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
 }
 
 #[tauri::command] pub fn set_region_selector_click_through(ignore: bool, app: AppHandle) -> Result<(), String> { if let Some(w) = app.get_webview_window("region-selector") { w.set_ignore_cursor_events(ignore).map_err(|e| e.to_string())?; } Ok(()) }
-#[tauri::command] pub fn close_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> { stop_region_selector_controller(controller.inner()); if let Some(w) = app.get_webview_window("region-selector") { w.hide().map_err(|e| e.to_string())?; } Ok(()) }
+#[tauri::command]
+pub async fn close_region_selector(
+    app: AppHandle,
+    _controller: State<'_, RegionSelectorControllerState>,
+) -> Result<(), String> {
+    let app_inner = app.clone();
+    // 同样，将停止逻辑移到阻塞线程中，避免主线程卡顿
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
+            stop_region_selector_controller(rsc_state.inner());
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    if let Some(w) = app.get_webview_window("region-selector") {
+        w.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 #[tauri::command] pub fn cancel_region_selection(app: AppHandle) -> Result<(), String> { if let Some(m) = app.get_webview_window("main") { m.emit("region-selection-cancelled", ()).map_err(|e| e.to_string())?; } Ok(()) }
 
 #[derive(Debug, Clone, Serialize, Deserialize)] pub struct RegionSelectedEvent { pub rect: RecordingRect }

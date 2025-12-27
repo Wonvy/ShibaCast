@@ -12,10 +12,9 @@ use windows::{
     Win32::UI::WindowsAndMessaging::*,
 };
 
-// 全局静态变量用于存储 sender
+// 我们不再使用全局静态变量来存储钩子句柄，因为可能有多个钩子实例（例如选区和录制同时进行）
 static mut GLOBAL_MOUSE_SENDER: Option<mpsc::Sender<MouseEvent>> = None;
 static mut GLOBAL_MOUSE_RUNNING: Option<Arc<AtomicBool>> = None;
-static mut GLOBAL_MOUSE_HOOK: Option<HHOOK> = None;
 static mut RECORDING_START_TIME: Option<Instant> = None;
 
 pub struct WindowsMouseHook {
@@ -57,7 +56,8 @@ impl MouseHook for WindowsMouseHook {
         let sender = self.sender.clone();
         let (install_tx, install_rx) = mpsc::channel::<Result<(), String>>();
         
-        // 设置全局变量
+        // 设置全局变量 (注意：这里仍存在多实例竞争 sender 的问题，但暂时先修复钩子卸载问题)
+        // TODO: 考虑完全移除全局静态变量，或者使用 ThreadLocal/Map
         unsafe {
             GLOBAL_MOUSE_SENDER = Some(sender.clone());
             GLOBAL_MOUSE_RUNNING = Some(running.clone());
@@ -82,9 +82,8 @@ impl MouseHook for WindowsMouseHook {
                     0,
                 );
 
-                let _hook = match hook_result {
+                let hook = match hook_result {
                     Ok(h) => {
-                        GLOBAL_MOUSE_HOOK = Some(h);
                         let _ = install_tx.send(Ok(()));
                         h
                     }
@@ -111,11 +110,8 @@ impl MouseHook for WindowsMouseHook {
                     }
                 }
 
-                // 卸载钩子
-                if let Some(h) = GLOBAL_MOUSE_HOOK {
-                    let _ = UnhookWindowsHookEx(h);
-                    GLOBAL_MOUSE_HOOK = None;
-                }
+                // 卸载钩子：使用本线程创建的局部句柄
+                let _ = UnhookWindowsHookEx(hook);
             }
         });
 

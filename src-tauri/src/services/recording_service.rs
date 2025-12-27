@@ -189,12 +189,9 @@ impl RecordingService {
         
         // 检查 FFmpeg 是否可用
         log::debug!("检查 FFmpeg 路径: {}", self.ffmpeg_path.display());
-        let ffmpeg_check = Command::new(&self.ffmpeg_path).arg("-version").output();
-        if ffmpeg_check.is_err() {
-            log::error!("FFmpeg 未找到或不可用: {}", self.ffmpeg_path.display());
-            return Err(format!("FFmpeg not found at: {}. Please ensure FFmpeg is installed in the project directory.", self.ffmpeg_path.display()).into());
-        }
-        log::debug!("FFmpeg 检查通过");
+        // 移除阻塞的 -version 检查，或者改为异步
+        // let ffmpeg_check = Command::new(&self.ffmpeg_path).arg("-version").output();
+        // if ffmpeg_check.is_err() { ... }
         
         let mut cmd = Command::new(&self.ffmpeg_path);
         
