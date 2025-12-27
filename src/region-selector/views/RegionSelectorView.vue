@@ -864,9 +864,66 @@ const toScreenPoint = (clientX: number, clientY: number) => {
 }
 
 const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
+  // 检查窗口是否有效：窗口太小或不在屏幕内，不移动绿色边框
+  const MIN_WINDOW_SIZE = 50 // 最小窗口大小（像素）
+  
+  // 检查窗口大小
+  if (win.rect.width < MIN_WINDOW_SIZE || win.rect.height < MIN_WINDOW_SIZE) {
+    console.log('窗口太小，跳过:', { width: win.rect.width, height: win.rect.height })
+    return
+  }
+  
+  // 检查窗口是否在任何屏幕内
+  if (allScreens.value.length > 0) {
+    let isOnAnyScreen = false
+    for (const screen of allScreens.value) {
+      const winRight = win.rect.x + win.rect.width
+      const winBottom = win.rect.y + win.rect.height
+      const screenRight = screen.x + screen.width
+      const screenBottom = screen.y + screen.height
+      
+      // 检查窗口是否与屏幕有重叠
+      if (win.rect.x < screenRight && winRight > screen.x &&
+          win.rect.y < screenBottom && winBottom > screen.y) {
+        isOnAnyScreen = true
+        break
+      }
+    }
+    
+    if (!isOnAnyScreen) {
+      console.log('窗口不在任何屏幕内，跳过:', { x: win.rect.x, y: win.rect.y, width: win.rect.width, height: win.rect.height })
+      return
+    }
+  }
+  
+  // 检查窗口是否可见（如果后端提供了这个信息）
+  // 注意：WindowInfo 可能没有 is_visible 属性，所以使用可选链
+  if ('is_visible' in win && win.is_visible === false && !('is_minimized' in win && win.is_minimized)) {
+    console.log('窗口不可见，跳过')
+    return
+  }
+  
   const sf = windowScaleFactor.value || 1
-  const x = (win.rect.x - windowOrigin.value.x) / sf
-  const y = (win.rect.y - windowOrigin.value.y) / sf
+  
+  // 计算虚拟桌面边界（如果有多屏幕）
+  let virtualDesktopOrigin = { x: 0, y: 0 }
+  if (allScreens.value.length > 0) {
+    let minScreenX = Infinity, minScreenY = Infinity
+    for (const screen of allScreens.value) {
+      minScreenX = Math.min(minScreenX, screen.x)
+      minScreenY = Math.min(minScreenY, screen.y)
+    }
+    virtualDesktopOrigin = { x: minScreenX, y: minScreenY }
+  }
+  
+  // 窗口现在应该覆盖整个虚拟桌面，windowOrigin 应该等于 virtualDesktopOrigin
+  // 使用虚拟桌面原点作为参考（更可靠）
+  const effectiveOrigin = virtualDesktopOrigin.x !== 0 || virtualDesktopOrigin.y !== 0 
+    ? virtualDesktopOrigin 
+    : windowOrigin.value
+  
+  const x = (win.rect.x - effectiveOrigin.x) / sf
+  const y = (win.rect.y - effectiveOrigin.y) / sf
   const width = win.rect.width / sf
   const height = win.rect.height / sf
 
@@ -893,15 +950,60 @@ const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
 const applyAppWindowsToSelection = async (appWindows: ipc.WindowInfo[]) => {
   if (appWindows.length === 0) return
   
+  const MIN_WINDOW_SIZE = 50 // 最小窗口大小（像素）
+  
+  // 过滤掉太小或不在屏幕内的窗口
+  const validWindows = appWindows.filter(win => {
+    // 检查窗口大小
+    if (win.rect.width < MIN_WINDOW_SIZE || win.rect.height < MIN_WINDOW_SIZE) {
+      return false
+    }
+    
+    // 检查窗口是否在任何屏幕内
+    if (allScreens.value.length > 0) {
+      let isOnAnyScreen = false
+      for (const screen of allScreens.value) {
+        const winRight = win.rect.x + win.rect.width
+        const winBottom = win.rect.y + win.rect.height
+        const screenRight = screen.x + screen.width
+        const screenBottom = screen.y + screen.height
+        
+        // 检查窗口是否与屏幕有重叠
+        if (win.rect.x < screenRight && winRight > screen.x &&
+            win.rect.y < screenBottom && winBottom > screen.y) {
+          isOnAnyScreen = true
+          break
+        }
+      }
+      
+      if (!isOnAnyScreen) {
+        return false
+      }
+    }
+    
+    // 检查窗口是否可见（如果后端提供了这个信息）
+    // 注意：WindowInfo 可能没有 is_visible 属性，所以使用可选链
+    if ('is_visible' in win && win.is_visible === false && !('is_minimized' in win && win.is_minimized)) {
+      return false
+    }
+    
+    return true
+  })
+  
+  if (validWindows.length === 0) {
+    console.log('没有有效的窗口，跳过')
+    return
+  }
+  
   const sf = windowScaleFactor.value || 1
   
-  // 计算所有窗口的合并区域
+  // 计算所有有效窗口的合并区域（屏幕坐标）
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
   
-  for (const win of appWindows) {
+  for (const win of validWindows) {
     const x1 = win.rect.x
     const y1 = win.rect.y
     const x2 = x1 + win.rect.width
@@ -913,9 +1015,24 @@ const applyAppWindowsToSelection = async (appWindows: ipc.WindowInfo[]) => {
     maxY = Math.max(maxY, y2)
   }
   
-  // 转换为窗口内坐标
-  const x = (minX - windowOrigin.value.x) / sf
-  const y = (minY - windowOrigin.value.y) / sf
+  // 计算虚拟桌面边界（如果有多屏幕）
+  let virtualDesktopOrigin = { x: 0, y: 0 }
+  if (allScreens.value.length > 0) {
+    let minScreenX = Infinity, minScreenY = Infinity
+    for (const screen of allScreens.value) {
+      minScreenX = Math.min(minScreenX, screen.x)
+      minScreenY = Math.min(minScreenY, screen.y)
+    }
+    virtualDesktopOrigin = { x: minScreenX, y: minScreenY }
+  }
+  
+  // 使用虚拟桌面原点作为参考（更可靠）
+  const effectiveOrigin = virtualDesktopOrigin.x !== 0 || virtualDesktopOrigin.y !== 0 
+    ? virtualDesktopOrigin 
+    : windowOrigin.value
+  
+  const x = (minX - effectiveOrigin.x) / sf
+  const y = (minY - effectiveOrigin.y) / sf
   const width = (maxX - minX) / sf
   const height = (maxY - minY) / sf
   
@@ -942,9 +1059,19 @@ const applyAppWindowsToSelection = async (appWindows: ipc.WindowInfo[]) => {
 const handleAppSelect = async () => {
   if (!selectedApp.value) return
   
+  // 重新获取窗口列表，确保获取最新的窗口位置
+  try {
+    await refreshApps()
+  } catch (err) {
+    console.error('Failed to refresh apps when selecting:', err)
+  }
+  
+  // 从最新列表中查找选中的应用
   const app = apps.value.find(a => a.name === selectedApp.value)
   if (app && app.windows.length > 0) {
     await applyAppWindowsToSelection(app.windows)
+  } else {
+    console.warn('应用未找到或没有窗口:', selectedApp.value)
   }
 }
 
@@ -1513,7 +1640,11 @@ onMounted(async () => {
   // 初始化窗口屏幕位置/缩放（用于 spy++ 拾取）
   try {
     const win = getCurrentWindow()
-    const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()])
+    const [pos, size, sf] = await Promise.all([
+      win.outerPosition(), 
+      win.outerSize(),
+      win.scaleFactor()
+    ])
     windowOrigin.value = { x: pos.x, y: pos.y }
     windowScaleFactor.value = sf
     
@@ -1522,6 +1653,46 @@ onMounted(async () => {
       const screens = await ipc.getScreens()
       allScreens.value = screens
       console.log('获取到屏幕信息:', screens)
+      
+      // 计算虚拟桌面边界（所有屏幕的合并区域）
+      if (screens.length > 0) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+        for (const screen of screens) {
+          minX = Math.min(minX, screen.x)
+          minY = Math.min(minY, screen.y)
+          maxX = Math.max(maxX, screen.x + screen.width)
+          maxY = Math.max(maxY, screen.y + screen.height)
+        }
+        
+        // 如果窗口位置不在虚拟桌面范围内，说明窗口可能只覆盖主屏幕
+        // 需要调整 windowOrigin 以匹配虚拟桌面
+        const virtualDesktop = { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+        console.log('虚拟桌面边界:', virtualDesktop)
+        console.log('窗口位置:', { x: pos.x, y: pos.y, width: size.width, height: size.height })
+        
+        // 如果窗口是全屏的但只覆盖主屏幕，我们需要调整坐标转换逻辑
+        // 检查窗口是否覆盖整个虚拟桌面
+        const coversAllScreens = pos.x <= minX && pos.y <= minY && 
+                                 pos.x + size.width >= maxX && pos.y + size.height >= maxY
+        
+        if (!coversAllScreens) {
+          console.warn('窗口可能只覆盖主屏幕，坐标转换可能需要调整')
+          // 找到主屏幕
+          const primaryScreen = screens.find(s => s.is_primary) || screens[0]
+          if (primaryScreen) {
+            // 如果窗口位置在主屏幕范围内，保持 windowOrigin
+            // 否则，需要调整以匹配虚拟桌面
+            if (pos.x >= primaryScreen.x && pos.x < primaryScreen.x + primaryScreen.width &&
+                pos.y >= primaryScreen.y && pos.y < primaryScreen.y + primaryScreen.height) {
+              // 窗口在主屏幕上，windowOrigin 正确
+              console.log('窗口在主屏幕上，坐标转换应该正常')
+            } else {
+              // 窗口不在主屏幕上，可能需要调整
+              console.warn('窗口不在主屏幕上，可能需要调整坐标转换')
+            }
+          }
+        }
+      }
     } catch (err) {
       console.warn('Failed to get screens:', err)
     }

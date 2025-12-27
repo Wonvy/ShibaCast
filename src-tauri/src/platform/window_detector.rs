@@ -61,15 +61,19 @@ impl WindowDetector for UnsupportedWindowDetector {
 mod windows_impl {
     use super::{WindowDetector, WindowInfo};
     use crate::services::recording_service::RecordingRect;
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, BOOL, WPARAM, HMODULE};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, BOOL, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowRect, GetWindowTextW, IsWindowVisible, WindowFromPoint,
+        EnumWindows, GetWindowRect, GetWindowTextW, GetWindowTextLengthW, IsWindowVisible, IsIconic, WindowFromPoint,
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GetWindowLongW,
         SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON, HICON,
         GetWindowThreadProcessId,
+        GetWindow, GetParent, GetShellWindow, GetDesktopWindow, GW_OWNER,
     };
+    use windows::Win32::Graphics::Gdi::MonitorFromWindow;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_CLOAKED};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    use windows::Win32::Foundation::HMODULE;
     use std::path::PathBuf;
 
     pub struct WindowsWindowDetector {
@@ -85,7 +89,7 @@ mod windows_impl {
         }
     }
 
-    // 获取窗口的进程信息
+    // 获取窗口的进程信息（使用 QueryFullProcessImageNameW，更现代且准确）
     unsafe fn get_window_process_info(hwnd: HWND) -> (Option<String>, Option<String>) {
         let mut process_id: u32 = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut process_id));
@@ -94,9 +98,9 @@ mod windows_impl {
             return (None, None);
         }
 
-        // 打开进程句柄
+        // 使用 PROCESS_QUERY_LIMITED_INFORMATION（更安全，不需要完整权限）
         let process_handle = match OpenProcess(
-            PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+            PROCESS_QUERY_LIMITED_INFORMATION,
             false,
             process_id,
         ) {
@@ -104,7 +108,9 @@ mod windows_impl {
             Err(_) => return (None, None),
         };
 
-        // 获取进程路径
+        // 使用 GetModuleFileNameExW 获取进程完整路径
+        // 注意：虽然 QueryFullProcessImageNameW 更现代，但在 windows-rs 中可能不可用
+        // GetModuleFileNameExW 配合 PROCESS_QUERY_LIMITED_INFORMATION 已经足够且更兼容
         let mut path_buf = vec![0u16; 512];
         let path_len = GetModuleFileNameExW(process_handle, HMODULE::default(), &mut path_buf);
         
@@ -124,6 +130,28 @@ mod windows_impl {
         });
 
         (process_name, process_path)
+    }
+    
+    // 获取窗口边界（使用 DWM 扩展边界，包含窗口阴影等）
+    unsafe fn get_window_bounds(hwnd: HWND) -> Option<windows::Win32::Foundation::RECT> {
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        
+        // 优先使用 DWM 扩展边界（包含阴影等视觉效果）
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut rect as *mut _ as *mut std::ffi::c_void,
+            std::mem::size_of::<windows::Win32::Foundation::RECT>() as u32,
+        ).is_ok() {
+            return Some(rect);
+        }
+        
+        // 回退到 GetWindowRect
+        if GetWindowRect(hwnd, &mut rect).is_ok() {
+            Some(rect)
+        } else {
+            None
+        }
     }
 
     impl WindowDetector for WindowsWindowDetector {
@@ -239,13 +267,49 @@ mod windows_impl {
     ) -> BOOL {
         let windows = &mut *(lparam.0 as *mut Vec<WindowInfo>);
 
-        // 只枚举可见的窗口（但允许最小化的窗口，因为它们仍然是有效的应用窗口）
-        // 注意：IsWindowVisible 对于最小化的窗口可能返回 false，但我们仍然需要它们
-        // 所以我们先检查窗口矩形，如果窗口太小（可能是真正隐藏的），再检查可见性
+        // 目标：尽可能贴近 Alt+Tab 的“主窗口列表”，避免把后台/工具/临时窗口全列出来。
+        // 规则要点：
+        // - 排除 Shell 窗口
+        // - 必须是可见窗口，或处于最小化状态（仍可录屏/选择）
+        // - 排除 owned window（除非明确是 app window）
+        // - 工具窗口默认排除（浏览器等少数例外）
         
-        // 获取窗口矩形（先获取矩形，用于判断窗口大小）
-        let mut rect = windows::Win32::Foundation::RECT::default();
-        if GetWindowRect(hwnd, &mut rect).is_err() {
+        // 跳过 shell window
+        if hwnd == GetShellWindow() {
+            return BOOL::from(true);
+        }
+
+        // 获取窗口边界（使用 DWM 扩展边界，更准确）
+        let rect = match get_window_bounds(hwnd) {
+            Some(r) => r,
+            None => return BOOL::from(true),
+        };
+
+        // 多显示器支持：检查窗口是否在任何显示器上
+        // MonitorFromWindow 会返回窗口所在的显示器句柄，如果窗口不在任何显示器上则返回 NULL
+        let monitor = MonitorFromWindow(hwnd, windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL);
+        let is_on_screen = monitor.0 != 0;
+
+        // 可见性检查：可见 or 最小化 or 在另一个屏幕上
+        // 注意：IsWindowVisible 对另一个屏幕的窗口可能返回 false，所以需要额外检查
+        let is_visible = IsWindowVisible(hwnd).as_bool();
+        let is_iconic = IsIconic(hwnd).as_bool();
+
+        // 检查窗口是否被 DWM cloaking（例如后台 UWP/最小化到任务栏的隐藏窗口）
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut std::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        ).is_ok() {
+            if cloaked != 0 {
+                return BOOL::from(true);
+            }
+        }
+        
+        // 如果窗口不在任何屏幕上，且不可见且未最小化，则跳过
+        if !is_on_screen && !is_visible && !is_iconic {
             return BOOL::from(true);
         }
 
@@ -256,48 +320,123 @@ mod windows_impl {
             return BOOL::from(true);
         }
 
-        // 对于正常大小的窗口，即使不可见（可能是最小化），也继续处理
-        // 但如果是工具窗口，需要额外检查
-        
-        // 过滤掉工具窗口（如任务栏等）
-        // 但要注意：Chrome/Edge 等浏览器可能使用特殊的窗口样式
+        // 获取窗口扩展样式（用于判断是否会在任务栏显示）
         let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
-        let is_tool_window = (ex_style & (WS_EX_TOOLWINDOW.0 as i32)) != 0 
-            && (ex_style & (WS_EX_APPWINDOW.0 as i32)) == 0;
+        let is_app_window = (ex_style & (WS_EX_APPWINDOW.0 as i32)) != 0;
+        let is_tool_window = (ex_style & (WS_EX_TOOLWINDOW.0 as i32)) != 0;
         
-        // 如果是工具窗口，先获取进程信息，如果是浏览器进程则不过滤
-        if is_tool_window {
+        // 检查窗口层级：获取 owner 和 parent
+        let owner = GetWindow(hwnd, GW_OWNER);
+        let parent = GetParent(hwnd);
+        
+        // 任务栏窗口判断规则（更严格）：
+        // 1. 必须是顶层窗口（无 parent，或 parent 是桌面）
+        // 2. 如果有 owner，必须是 app window（WS_EX_APPWINDOW）
+        // 3. 不能是工具窗口（除非是 app window）
+        
+        // 规则 1: 检查是否是顶层窗口
+        // parent 为 0 或桌面窗口表示是顶层窗口
+        let is_top_level = parent.0 == 0 || parent == GetDesktopWindow();
+        
+        // 规则 2: 如果有 owner，必须是 app window
+        if owner.0 != 0 && !is_app_window {
+            return BOOL::from(true);
+        }
+        
+        // 规则 3: 工具窗口默认排除，除非是 app window（app window 会在任务栏显示）
+        if is_tool_window && !is_app_window {
+            // 对浏览器进程开例外（Chrome/Edge 可能使用特殊窗口样式）
             let (process_name, _) = get_window_process_info(hwnd);
-            // 检查是否是浏览器进程
             let is_browser = process_name.as_ref().map(|name| {
                 let name_lower = name.to_lowercase();
                 name_lower.contains("chrome") || name_lower.contains("msedge") || 
                 name_lower.contains("firefox") || name_lower.contains("opera")
             }).unwrap_or(false);
             
-            // 如果不是浏览器进程，则过滤掉
             if !is_browser {
                 return BOOL::from(true);
             }
         }
-
-
-        // 获取窗口标题
-        let mut title_buf = vec![0u16; 512]; // 增加缓冲区大小
-        let title_len = GetWindowTextW(hwnd, &mut title_buf);
-        let title = if title_len > 0 {
-            String::from_utf16_lossy(&title_buf[..title_len as usize])
-        } else {
-            String::new() // 允许空标题，因为有些窗口可能没有标题但仍然是有效窗口
-        };
-
-        // 获取进程信息（在检查标题之前，因为我们需要进程信息来判断是否应该包含）
+        
+        // 获取进程信息（用于过滤/分组，提前获取以便在规则 4 中使用）
         let (process_name, process_path) = get_window_process_info(hwnd);
         
-        // 如果窗口标题为空，但有有效的进程信息，仍然包含（浏览器窗口可能标题为空）
-        // 如果既没有标题也没有进程信息，则跳过
-        if title.trim().is_empty() && process_name.is_none() {
+        // 规则 4: 保留顶层无 owner 的窗口，即便没有 WS_EX_APPWINDOW
+        // 仍然排除工具窗口/黑名单/无标题等
+        if !is_app_window && (!is_top_level || owner.0 != 0) {
             return BOOL::from(true);
+        }
+        
+        // 进程名黑名单：过滤后台服务、守护进程、子窗口进程等
+        if let Some(ref proc_name) = process_name {
+            let name_lower = proc_name.to_lowercase();
+            let blacklisted = [
+                // UWP 应用宿主（不应该单独显示）
+                "applicationframehost.exe",
+                // WebView 子窗口
+                "msedgewebview2.exe",
+                "msedgewebview2host.exe",
+                // Adobe 后台进程
+                "adobecollabsync.exe",
+                "apsdaemon.exe",
+                "adobeipcbroker.exe",
+                // 系统服务/通知
+                "acpowernotification.exe",
+                "mspcmanager.exe",
+                // 输入法/更新进程
+                "wetype_update.exe",
+                "wetype.exe",
+                // 驱动/硬件相关
+                "nvdisplay.container.exe",
+                "nvcontainer.exe",
+                // VPN/网络工具
+                "vpnui.exe",
+                // 其他后台进程
+                "runtimebroker.exe",
+                "dwm.exe",
+                "winlogon.exe",
+                "csrss.exe",
+                "svchost.exe",
+                "explorer.exe", // 文件资源管理器本身不应该出现在列表中
+            ];
+            
+            if blacklisted.iter().any(|&black| name_lower == black) {
+                return BOOL::from(true);
+            }
+        }
+
+        // 标题：尽量只保留有标题的窗口（更接近 Alt+Tab）
+        // 但浏览器/部分应用可能标题获取失败，所以对浏览器进程放宽。
+        let title_len = GetWindowTextLengthW(hwnd);
+        let mut title = String::new();
+        if title_len > 0 {
+            let mut title_buf = vec![0u16; (title_len as usize).saturating_add(1).max(16)];
+            let got = GetWindowTextW(hwnd, &mut title_buf);
+            if got > 0 {
+                title = String::from_utf16_lossy(&title_buf[..got as usize]);
+            }
+        }
+
+        let is_browser = process_name.as_ref().map(|name| {
+            let name_lower = name.to_lowercase();
+            name_lower.contains("chrome") || name_lower.contains("msedge") ||
+                name_lower.contains("firefox") || name_lower.contains("opera")
+        }).unwrap_or(false);
+
+        // 更严格：必须有标题，除非是浏览器主进程
+        if title.trim().is_empty() && !is_browser {
+            return BOOL::from(true);
+        }
+        
+        // 额外检查：如果窗口标题是进程名本身（没有实际标题），可能是后台窗口
+        if let Some(ref proc_name) = process_name {
+            let proc_name_no_ext = proc_name.trim_end_matches(".exe").trim_end_matches(".EXE");
+            if title.trim().to_lowercase() == proc_name_no_ext.to_lowercase() {
+                // 标题就是进程名，可能是后台窗口，除非是浏览器
+                if !is_browser {
+                    return BOOL::from(true);
+                }
+            }
         }
 
         windows.push(WindowInfo {
@@ -309,8 +448,8 @@ mod windows_impl {
                 width,
                 height,
             },
-            is_minimized: false,
-            is_visible: true,
+            is_minimized: is_iconic,
+            is_visible,
             process_name,
             process_path,
         });

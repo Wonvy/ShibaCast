@@ -485,14 +485,90 @@ pub fn show_region_selector(
     
     log::debug!("窗口已调用 show()");
     
-    // 设置为全屏
-    window.set_fullscreen(true)
-        .map_err(|e| {
-            log::error!("设置全屏失败: {}", e);
-            e.to_string()
-        })?;
+    // 多显示器支持：让窗口覆盖整个虚拟桌面（所有屏幕）
+    // set_fullscreen(true) 只覆盖主屏幕，我们需要手动设置窗口位置和大小
+    #[cfg(target_os = "windows")]
+    {
+        use crate::platform::screen::create_screen_detector;
+        
+        let detector = create_screen_detector();
+        if let Ok(screens) = detector.get_screens() {
+            if screens.len() > 0 {
+                // 计算虚拟桌面边界
+                let mut min_x = i32::MAX;
+                let mut min_y = i32::MAX;
+                let mut max_x = i32::MIN;
+                let mut max_y = i32::MIN;
+                
+                for screen in &screens {
+                    min_x = min_x.min(screen.x);
+                    min_y = min_y.min(screen.y);
+                    max_x = max_x.max(screen.x + screen.width as i32);
+                    max_y = max_y.max(screen.y + screen.height as i32);
+                }
+                
+                let virtual_width = (max_x - min_x) as u32;
+                let virtual_height = (max_y - min_y) as u32;
+                
+                log::debug!("虚拟桌面边界: x={}, y={}, width={}, height={}", min_x, min_y, virtual_width, virtual_height);
+                
+                // 设置窗口位置和大小以覆盖整个虚拟桌面
+                // 注意：需要先设置大小，再设置位置，确保窗口能正确覆盖
+                window.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+                    width: virtual_width,
+                    height: virtual_height,
+                }))
+                .map_err(|e| {
+                    log::warn!("设置窗口大小失败: {}", e);
+                    e.to_string()
+                })?;
+                
+                // 等待一下，确保大小设置生效
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                
+                window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                    x: min_x,
+                    y: min_y,
+                }))
+                .map_err(|e| {
+                    log::warn!("设置窗口位置失败: {}", e);
+                    e.to_string()
+                })?;
+                
+                // 再次等待，确保位置设置生效
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                
+                log::debug!("窗口已设置为覆盖整个虚拟桌面: 位置=({}, {}), 大小={}x{}", min_x, min_y, virtual_width, virtual_height);
+            } else {
+                // 没有屏幕信息，回退到全屏
+                window.set_fullscreen(true)
+                    .map_err(|e| {
+                        log::error!("设置全屏失败: {}", e);
+                        e.to_string()
+                    })?;
+                log::debug!("窗口已设置为全屏（回退模式）");
+            }
+        } else {
+            // 获取屏幕信息失败，回退到全屏
+            window.set_fullscreen(true)
+                .map_err(|e| {
+                    log::error!("设置全屏失败: {}", e);
+                    e.to_string()
+                })?;
+            log::debug!("窗口已设置为全屏（回退模式）");
+        }
+    }
     
-    log::debug!("窗口已设置为全屏");
+    #[cfg(not(target_os = "windows"))]
+    {
+        // 非 Windows 平台使用全屏
+        window.set_fullscreen(true)
+            .map_err(|e| {
+                log::error!("设置全屏失败: {}", e);
+                e.to_string()
+            })?;
+        log::debug!("窗口已设置为全屏");
+    }
     
     // 等待窗口完全显示
     std::thread::sleep(std::time::Duration::from_millis(200));
@@ -635,7 +711,13 @@ pub struct AppInfo {
 pub fn get_apps() -> Result<Vec<AppInfo>, String> {
     let detector = crate::platform::window_detector::create_window_detector();
     let windows = detector.get_windows()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        // 只保留可见或最小化的窗口，避免后台/隐藏窗口
+        .filter(|w| w.is_visible || w.is_minimized)
+        // 必须有标题
+        .filter(|w| !w.title.trim().is_empty())
+        .collect::<Vec<_>>();
     
     // 按进程名分组（更准确的方式）
     use std::collections::HashMap;

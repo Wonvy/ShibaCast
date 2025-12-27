@@ -52,6 +52,8 @@ export interface StartRecordingRequest {
 }
 
 export interface WindowInfo {
+  is_visible?: boolean
+  is_minimized?: boolean
   id: string
   title: string
   rect: RecordingRect
