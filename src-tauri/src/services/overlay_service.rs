@@ -18,6 +18,29 @@ impl OverlayService {
 
     pub fn show(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(window) = self.app_handle.get_webview_window("overlay") {
+            // ---------------- 新增：默认位置逻辑 ----------------
+            // 如果窗口位置还在默认的 (100, 100)，说明是第一次运行，我们将其移动到主屏幕底部
+            let pos = window.outer_position()?;
+            if pos.x == 100 && pos.y == 100 {
+                if let Ok(Some(monitor)) = window.current_monitor() {
+                    let screen_size = monitor.size();
+                    let scale_factor = monitor.scale_factor();
+                    let win_size = window.outer_size()?;
+                    
+                    // 计算底部中央位置 (留出 40px 边距)
+                    let x = (screen_size.width as i32 - win_size.width as i32) / 2;
+                    let y = screen_size.height as i32 - win_size.height as i32 - (40.0 * scale_factor) as i32;
+                    
+                    window.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }))?;
+                }
+            }
+            // --------------------------------------------------
+
+            // 在显示时，根据当前锁定状态设置是否忽略光标事件
+            let locked = self.app_state.overlay_state.read().unwrap().locked;
+            window.set_ignore_cursor_events(locked)?;
+            window.set_resizable(!locked)?;
+            
             window.show()?;
             *self.app_state.overlay_state.write().unwrap() = {
                 let mut state = self.app_state.overlay_state.read().unwrap().clone();

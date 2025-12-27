@@ -79,7 +79,7 @@ impl Default for OverlayState {
     fn default() -> Self {
         Self {
             visible: false,
-            locked: false,
+            locked: true,
             layout: OverlayLayout::default(),
         }
     }

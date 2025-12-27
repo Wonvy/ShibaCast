@@ -59,16 +59,16 @@ fn main() {
             log::debug!("会话服务已初始化");
             
             // 管理状态
-            app.manage(SessionState {
+            app.manage(crate::core::state::SessionState {
                 service: session_service.clone(),
                 event_bus: event_bus.clone(),
             });
             
-            app.manage(PresetState {
+            app.manage(crate::core::state::PresetState {
                 session_service,
             });
             
-            app.manage(EventBusState {
+            app.manage(crate::core::state::EventBusState {
                 event_bus: event_bus.clone(),
             });
             log::debug!("状态管理已设置");
@@ -79,7 +79,7 @@ fn main() {
                 app_state_for_recording,
                 app.handle().clone(),
             )));
-            app.manage(RecordingState {
+            app.manage(crate::core::state::RecordingState {
                 service: recording_service,
             });
             log::debug!("录制服务已初始化");

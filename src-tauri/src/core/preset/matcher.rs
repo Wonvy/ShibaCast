@@ -21,7 +21,7 @@ impl PresetMatcher {
     }
 
     pub fn match_keys(&self, keys: &[String]) -> Option<&PresetMapping> {
-        // 1. 先尝试当前激活程序的预设
+        // 1. 只尝试当前激活程序的预设
         if let Some(mapping) = self.current_preset.as_ref().and_then(|p| p.find_mapping(keys)) {
             return Some(mapping);
         }
@@ -33,29 +33,21 @@ impl PresetMatcher {
             }
         }
 
-        // 3. 尝试其他启用的预设
-        for preset in &self.presets {
-            if preset.preset_id == "system-default" { continue; }
-            if let Some(mapping) = preset.find_mapping(keys) {
-                return Some(mapping);
-            }
-        }
-        
+        // 不再尝试其他无关的启用预设，防止快捷键污染
         None
     }
 
     pub fn find_preset_by_app_id(&mut self, app_id: &str) -> Option<&Preset> {
-        // 查找匹配的预设并设置为当前预设
-        // 优先匹配 app_id 或 exe_path
+        // 查找匹配的预设
         let preset = self.presets.iter().find(|p| {
             p.app_id.as_ref().map(|id| id == app_id).unwrap_or(false) ||
             p.exe_path.as_ref().map(|path| path.to_lowercase() == app_id.to_lowercase()).unwrap_or(false)
-        })?;
+        });
         
-        // 设置为当前预设
-        self.current_preset = Some(preset.clone());
+        // 如果找到了，设置为当前预设；如果没找到，清空当前预设（这样会回退到系统默认）
+        self.current_preset = preset.cloned();
         
-        Some(preset)
+        preset
     }
 }
 

@@ -79,6 +79,12 @@ interface ActiveKey {
 const activeKeys = ref<ActiveKey[]>([])
 const currentlyPressedCodes = ref<Set<string>>(new Set())
 
+// --- 缓冲区，用于“放开后显示”逻辑 ---
+const strokeBuffer = ref<Set<string>>(new Set())
+const strokeLabel = ref<string>('')
+let forceCommitTimer: number | null = null // 新增：强制提交计时器
+// ---------------------------------
+
 // 键盘布局数据 - 使用与后端/DOM Fallback一致的代码
 const keyboardLayout = [
   // Row 1: Esc, F1-F12
@@ -218,98 +224,109 @@ let chordTimer: number | null = null
 
 const handleKeyEvent = (event: TimelineEvent) => {
   console.log('[Overlay] KeyDisplay received key event:', event)
-  // 虚拟键盘核心逻辑优化
+  
+  // 1. 同步虚拟键盘状态 (保持实时，因为它是按键状态模拟)
   if (event.type === 'keyDown') {
     if (chordTimer) {
       window.clearTimeout(chordTimer)
       chordTimer = null
     }
-
     const nextSet = new Set(currentlyPressedCodes.value)
-    
-    // 如果当前按下的键不是修饰键
     const isCurrentModifier = event.keys?.every(isModifier) ?? false
-    
     if (!isCurrentModifier) {
-      // 如果当前不是在按修饰键，检查是否已经有非修饰键在亮
-      // 如果有，说明是“新按键”，立即清除之前的所有高亮
       const hasActiveNonModifier = Array.from(nextSet).some(k => !isModifier(k))
-      if (hasActiveNonModifier) {
-        nextSet.clear()
-      }
+      if (hasActiveNonModifier) nextSet.clear()
     }
-
     event.keys?.forEach(k => nextSet.add(k))
     currentlyPressedCodes.value = nextSet
+
+    // --- “放开后显示”逻辑：开始记录按键 ---
+    event.keys?.forEach(k => strokeBuffer.value.add(k))
+    if (event.label) strokeLabel.value = event.label
     
+    // 如果长时间按住不放（超过显示时长），强制提交并清空，避免一直显示
+    if (forceCommitTimer) window.clearTimeout(forceCommitTimer)
+    forceCommitTimer = window.setTimeout(() => {
+      if (strokeBuffer.value.size > 0) {
+        commitStroke(Array.from(strokeBuffer.value), strokeLabel.value)
+        strokeBuffer.value.clear()
+        strokeLabel.value = ''
+        // 同时如果是虚拟键盘模式，强制清空当前高亮
+        currentlyPressedCodes.value.clear()
+      }
+    }, Math.max(displayDuration.value, 2000))
+    // ------------------------------------
+
   } else if (event.type === 'keyUp') {
     const nextSet = new Set(currentlyPressedCodes.value)
     event.keys?.forEach(k => nextSet.delete(k))
     currentlyPressedCodes.value = nextSet
-    
+
+    // --- “放开后显示”逻辑：当所有按键放开时，提交显示 ---
+    if (nextSet.size === 0 && strokeBuffer.value.size > 0) {
+      if (forceCommitTimer) window.clearTimeout(forceCommitTimer)
+      commitStroke(Array.from(strokeBuffer.value), strokeLabel.value)
+      strokeBuffer.value.clear()
+      strokeLabel.value = ''
+    }
+    // ------------------------------------------------
+
   } else if (event.type === 'chord') {
-    // 组合键作为整体出现：立即清空并设为组合键中的所有按键
     currentlyPressedCodes.value = new Set(event.keys || [])
-    
-    // 组合键识别后通常按键已物理松开，为了教学演示，保留 1.5 秒
-    // 但如果有任何新按键按下，上面的 keyDown 逻辑会立即清除它
     if (chordTimer) window.clearTimeout(chordTimer)
     chordTimer = window.setTimeout(() => {
       currentlyPressedCodes.value = new Set()
       chordTimer = null
     }, 1500)
+
+    // 对于组合键，通常意味着操作已完成，直接提交显示
+    if (event.keys && event.keys.length > 0) {
+      commitStroke(event.keys, event.label || '')
+      // 清理缓冲区，防止 keyUp 再次触发
+      strokeBuffer.value.clear()
+      strokeLabel.value = ''
+    }
+  }
+}
+
+// 将按键记录提交到列表显示的辅助函数
+const commitStroke = (keys: string[], label?: string) => {
+  if (!keys || keys.length === 0) return
+  
+  // 排序并格式化
+  const sortedKeys = sortKeys([...keys])
+  const formattedKeys = sortedKeys.map(formatKeyName).filter(k => k !== '')
+  if (formattedKeys.length === 0) return
+  
+  const keyId = formattedKeys.join('+')
+  const now = Date.now()
+  
+  // 1. 查找是否存在完全相同的按键（用于重复触发置底）
+  const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
+  if (existingIndex !== -1) {
+    activeKeys.value.splice(existingIndex, 1)
   }
 
-  // ------------------ 传统列表显示逻辑 (保持不变) ------------------
-  if (event.type === 'chord' || event.type === 'keyDown') {
-    if (!event.keys || event.keys.length === 0) return
-    // 先排序，确保修饰键在前
-    const sortedKeys = sortKeys([...event.keys])
-    const formattedKeys = sortedKeys.map(formatKeyName).filter(k => k !== '')
-    if (formattedKeys.length === 0) return
-    const keyId = formattedKeys.join('+')
-    const now = Date.now()
-    
-    // 1. 查找是否存在完全相同的按键（用于重复触发置底）
-    const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
-    
-    // 2. 查找是否存在“前缀”按键（例如：刚才按了 Ctrl，现在按了 Ctrl+S，应该替换掉 Ctrl）
-    // 条件：新按键包含旧按键的所有键，且旧按键是最近 800ms 内产生的
-    const prefixIndex = activeKeys.value.findIndex(k => 
-      k.keys.length < formattedKeys.length && 
-      k.keys.every(val => formattedKeys.includes(val)) &&
-      (now - k.timestamp < 800)
-    )
-
-    if (existingIndex !== -1) {
-      activeKeys.value.splice(existingIndex, 1)
-    } else if (prefixIndex !== -1) {
-      activeKeys.value.splice(prefixIndex, 1)
-    }
-
-    // 3. 检查数量限制
-    if (activeKeys.value.length >= maxDisplayCount.value) {
-      activeKeys.value.shift()
-    }
-
-    const entry: ActiveKey = {
-      keys: formattedKeys,
-      label: event.label || undefined,
-      timestamp: now,
-      isNew: true,
-    }
-    
-    activeKeys.value.push(entry)
-    
-    // 4. 设置自动清理计时器
-    // 确保时长有效，防止 NaN 或 0 导致闪现
-    const duration = Math.max(displayDuration.value || 2500, 500)
-    
-    setTimeout(() => {
-      const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
-      if (index !== -1) activeKeys.value.splice(index, 1)
-    }, duration)
+  // 2. 检查数量限制
+  if (activeKeys.value.length >= maxDisplayCount.value) {
+    activeKeys.value.shift()
   }
+
+  const entry: ActiveKey = {
+    keys: formattedKeys,
+    label: label || undefined,
+    timestamp: now,
+    isNew: true,
+  }
+  
+  activeKeys.value.push(entry)
+  
+  // 3. 设置自动清理计时器
+  const duration = Math.max(displayDuration.value || 2500, 500)
+  setTimeout(() => {
+    const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
+    if (index !== -1) activeKeys.value.splice(index, 1)
+  }, duration)
 }
 
 // 添加测试按键函数
@@ -438,7 +455,7 @@ onMounted(async () => {
   position: relative;
   width: 100%;
   z-index: 1;
-  pointer-events: auto;
+  pointer-events: none; /* 修改为 none，允许点击穿透到下方窗口 */
   user-select: none;
 }
 

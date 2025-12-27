@@ -26,7 +26,7 @@ pub fn get_active_app() -> Result<ActiveAppInfo, String> {
 pub fn test_key_event(
     keys: Vec<String>,
     label: Option<String>,
-    event_bus_state: State<'_, EventBusState>,
+    event_bus_state: State<'_, crate::core::state::EventBusState>,
 ) -> Result<(), String> {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

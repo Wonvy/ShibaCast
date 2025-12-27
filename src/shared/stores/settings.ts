@@ -6,9 +6,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const keyDisplayStyle = ref<KeyDisplayStyle>(
     (localStorage.getItem('keyDisplayStyle') as KeyDisplayStyle) || 'default'
   )
-  // 默认允许移动（未锁定）
+  // 默认锁定（允许穿透）
   const overlayLocked = ref<boolean>(
-    localStorage.getItem('overlayLocked') === 'true'
+    localStorage.getItem('overlayLocked') !== null 
+      ? localStorage.getItem('overlayLocked') === 'true' 
+      : true
   )
 
   // 视觉参数

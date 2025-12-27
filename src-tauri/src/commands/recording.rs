@@ -20,7 +20,7 @@ pub struct RecordingStoppedEvent {
 }
 
 #[tauri::command]
-pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, RecordingState>) -> Result<(), String> {
+pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, crate::core::state::RecordingState>) -> Result<(), String> {
     Ok(())
 }
 

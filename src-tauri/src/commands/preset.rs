@@ -48,7 +48,7 @@ pub fn import_preset(file_path: String, app: AppHandle) -> Result<Preset, String
 pub fn set_active_preset(
     preset_id: Option<String>,
     app: AppHandle,
-    preset_state: State<'_, PresetState>,
+    preset_state: State<'_, crate::core::state::PresetState>,
 ) -> Result<(), String> {
     let app_state = get_app_state_from_handle(&app)?;
     let presets = crate::core::preset::loader::list_presets(Some(&app))
@@ -82,7 +82,7 @@ pub fn get_active_preset(app: AppHandle) -> Result<Option<Preset>, String> {
 pub fn update_enabled_presets(
     preset_ids: Vec<String>,
     app: AppHandle,
-    preset_state: State<'_, PresetState>,
+    preset_state: State<'_, crate::core::state::PresetState>,
 ) -> Result<(), String> {
     let all_presets = crate::core::preset::loader::list_presets(Some(&app))
         .map_err(|e| e.to_string())?;
