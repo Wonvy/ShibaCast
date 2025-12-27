@@ -293,6 +293,48 @@ const windowScaleFactor = ref(1)
 // 所有屏幕信息（用于多屏幕坐标转换）
 const allScreens = ref<ipc.ScreenInfo[]>([])
 
+// 统一坐标系：
+// - UI 的 selectionRect / 鼠标 client 坐标：都是“窗口内 CSS px（逻辑像素）”，原点为 region-selector 左上角
+// - 后端（DXGI/GDI/FFmpeg）需要的：虚拟桌面“全局物理像素坐标”，原点为 Windows 虚拟桌面坐标系（可为负）
+const getVirtualDesktopBoundsPx = () => {
+  const screens = allScreens.value
+  if (screens.length > 0) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const s of screens) {
+      minX = Math.min(minX, s.x)
+      minY = Math.min(minY, s.y)
+      maxX = Math.max(maxX, s.x + s.width)
+      maxY = Math.max(maxY, s.y + s.height)
+    }
+    return { minX, minY, maxX, maxY }
+  }
+  // 回退：用窗口原点 + 当前窗口 scaleFactor 估算（不如 getScreens 准确，但至少不为 0）
+  const sf = windowScaleFactor.value || 1
+  const w = Math.max(1, Math.round(window.innerWidth * sf))
+  const h = Math.max(1, Math.round(window.innerHeight * sf))
+  return {
+    minX: windowOrigin.value.x,
+    minY: windowOrigin.value.y,
+    maxX: windowOrigin.value.x + w,
+    maxY: windowOrigin.value.y + h,
+  }
+}
+
+const cssRectToGlobalPxRect = (r: Rect) => {
+  const sf = windowScaleFactor.value || 1
+  // 使用“窗口实际位置”作为原点更稳：即使窗口因为 fullscreen/系统限制没有移动到 minX/minY，
+  // 也不会导致后端命中测试/坐标转换整体错位。
+  const originX = windowOrigin.value.x
+  const originY = windowOrigin.value.y
+
+  return {
+    x: Math.round(originX + r.x * sf),
+    y: Math.round(originY + r.y * sf),
+    width: Math.max(1, Math.round(r.width * sf)),
+    height: Math.max(1, Math.round(r.height * sf)),
+  }
+}
+
 const rectStyle = computed(() => {
   if (!selectionRect.value) return {}
   return {
@@ -466,7 +508,8 @@ const updateSelection = (e: MouseEvent) => {
         width: Math.round(selectionRect.value.width),
         height: Math.round(selectionRect.value.height),
       },
-    }).catch(err => console.error('Failed to update region:', err))
+    })
+      .catch(err => console.error('Failed to update region:', err))
     return
   }
   
@@ -568,7 +611,8 @@ const updateSelection = (e: MouseEvent) => {
         width: Math.round(selectionRect.value.width),
         height: Math.round(selectionRect.value.height),
       },
-    }).catch(err => console.error('Failed to update region:', err))
+    })
+      .catch(err => console.error('Failed to update region:', err))
     return
   }
 
@@ -600,7 +644,8 @@ const updateSelection = (e: MouseEvent) => {
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       },
-    }).catch(err => console.error('Failed to update region:', err))
+    })
+      .catch(err => console.error('Failed to update region:', err))
   }
 }
 
@@ -909,13 +954,14 @@ const handleRecordOrPause = async () => {
     }
     
     // 使用区域模式，只录制绿色边框区域内的画面
+    const globalRect = cssRectToGlobalPxRect(selectionRect.value)
     await ipc.startRecording({
       mode: 'region',
       rect: {
-        x: Math.round(selectionRect.value.x),
-        y: Math.round(selectionRect.value.y),
-        width: Math.round(selectionRect.value.width),
-        height: Math.round(selectionRect.value.height),
+        x: globalRect.x,
+        y: globalRect.y,
+        width: globalRect.width,
+        height: globalRect.height,
       },
       window_id: null,
       output_path: buildOutputPath(),
@@ -1080,7 +1126,8 @@ const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       },
-    }).catch(err => console.error('Failed to update region from window pick:', err))
+    })
+      .catch(err => console.error('Failed to update region from window pick:', err))
   }
 }
 
@@ -1189,7 +1236,8 @@ const applyAppWindowsToSelection = async (appWindows: ipc.WindowInfo[]) => {
         width: Math.round(rect.width),
         height: Math.round(rect.height),
       },
-    }).catch(err => console.error('Failed to update region from app select:', err))
+    })
+      .catch(err => console.error('Failed to update region from app select:', err))
   }
 }
 
@@ -1568,23 +1616,27 @@ const updateMagnifierContent = async () => {
     baseCanvasInitialized = true
   }
   
-  // 获取鼠标位置（从全局鼠标位置）
-  // 取整到 CSS 像素，避免抖动，提升“对齐像素”的手感
-  const mouseX = Math.round(lastMousePosition.x)
-  const mouseY = Math.round(lastMousePosition.y)
-  
   // 计算要捕获的区域（以鼠标为中心的一小块区域）
-  // 关键点：即使靠近屏幕边缘，也要保证“鼠标像素点”始终绘制到放大镜中心（像 Windows 放大镜那样）
-  const captureSize = Math.max(1, Math.floor(magnifierSize / magnifierZoom.value)) // source px (CSS)
-  const desiredX = mouseX - Math.floor(captureSize / 2)
-  const desiredY = mouseY - Math.floor(captureSize / 2)
-  const maxX = Math.max(0, window.innerWidth - captureSize)
-  const maxY = Math.max(0, window.innerHeight - captureSize)
-  const captureX = Math.max(0, Math.min(desiredX, maxX))
-  const captureY = Math.max(0, Math.min(desiredY, maxY))
+  // 现在捕获走“全局物理像素”，因此 captureSize 也用物理像素。
+  // 适配 DPI：让同样的 UI 大小在高 DPI 下捕获更多物理像素，避免看起来“放大倍率不对/糊/抖”
+  const sf = windowScaleFactor.value || 1
+  const captureSize = Math.max(1, Math.floor((magnifierSize / magnifierZoom.value) * sf))
 
-  const cursorOffsetX = mouseX - captureX // cursor 在截取图中的位置（source px）
-  const cursorOffsetY = mouseY - captureY
+  // 使用系统全局鼠标坐标，避免跨屏时 WebView viewport/scaleFactor 的不一致
+  const globalPos = await ipc.getGlobalMousePosition()
+  const mousePxX = Math.round(globalPos.x)
+  const mousePxY = Math.round(globalPos.y)
+
+  const bounds = getVirtualDesktopBoundsPx()
+  const desiredX = mousePxX - Math.floor(captureSize / 2)
+  const desiredY = mousePxY - Math.floor(captureSize / 2)
+  const maxX = bounds.maxX - captureSize
+  const maxY = bounds.maxY - captureSize
+  const captureX = Math.max(bounds.minX, Math.min(desiredX, maxX))
+  const captureY = Math.max(bounds.minY, Math.min(desiredY, maxY))
+
+  const cursorOffsetX = mousePxX - captureX // cursor 在截取图中的位置（source px, physical）
+  const cursorOffsetY = mousePxY - captureY
 
   const drawX = Math.round(magnifierSize / 2 - cursorOffsetX * magnifierZoom.value)
   const drawY = Math.round(magnifierSize / 2 - cursorOffsetY * magnifierZoom.value)
@@ -1596,7 +1648,7 @@ const updateMagnifierContent = async () => {
   // - 没有历史帧才画“空底图”
   // - 有历史帧且本次拿不到新帧，则完全不动底图（保持上一帧），避免“空一下”
   if (!hasMagnifierFrame) {
-    renderMagnifier(ctx, null, drawX, drawY, captureSize, mouseX, mouseY)
+    renderMagnifier(ctx, null, drawX, drawY, captureSize, mousePxX, mousePxY)
   }
   
   try {
@@ -1610,8 +1662,13 @@ const updateMagnifierContent = async () => {
         Math.round(captureSize)
       )
 
-      // frame === null 表示 DXGI “没新帧”，此时保持上一帧即可（不要回退 PNG，也不要清空底图）
-      if (!frame) return
+      // frame === null 表示 DXGI “没新帧”
+      // - 已有历史帧：保持上一帧（避免回退 PNG 造成闪/慢）
+      // - 没有历史帧：必须回退 PNG，否则用户会看到“黑底”，误以为放大镜失效（拖拽时最常见）
+      if (!frame) {
+        if (hasMagnifierFrame) return
+        throw new Error('DXGI no frame yet')
+      }
 
       if (showMagnifier.value && frame.width > 0 && frame.height > 0) {
         const bytes = decodeBase64ToBytes(frame.rgba_base64)
@@ -1628,7 +1685,7 @@ const updateMagnifierContent = async () => {
           magnifierSrcCtx.putImageData(imgData, 0, 0)
 
           hasMagnifierFrame = true
-          renderMagnifier(ctx, magnifierSrcCanvas, drawX, drawY, captureSize, mouseX, mouseY)
+          renderMagnifier(ctx, magnifierSrcCanvas, drawX, drawY, captureSize, mousePxX, mousePxY)
           return
         }
       }
@@ -1650,7 +1707,7 @@ const updateMagnifierContent = async () => {
       img.onload = () => {
         if (!showMagnifier.value) return
         hasMagnifierFrame = true
-        renderMagnifier(ctx, img, drawX, drawY, captureSize, mouseX, mouseY)
+        renderMagnifier(ctx, img, drawX, drawY, captureSize, mousePxX, mousePxY)
       }
       img.src = imageData
       return

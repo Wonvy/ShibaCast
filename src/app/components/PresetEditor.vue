@@ -20,7 +20,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import * as loader from '@monaco-editor/loader'
+import loader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
 import type { Preset } from '@/shared/types'
 import * as ipc from '@/shared/ipc'
@@ -69,7 +69,8 @@ const initEditor = async () => {
   if (!editorContainer.value || !props.preset) return
   
   try {
-    const monaco = await loader.load()
+    // @monaco-editor/loader 新版使用 init()；旧的 load() 已不存在
+    const monaco = await loader.init()
     
     // 销毁旧编辑器
     if (editorInstance) {

@@ -570,9 +570,8 @@ onMounted(async () => {
       // 传递当前模式给 region-selector（该窗口无法直接拿到主窗口的 recordingMode）
       try {
         localStorage.setItem('region_selector_mode', recordingMode.value)
-        if (selectedRegion.value) {
-          localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
-        }
+        // 注意：region-selector 自己会持久化“窗口内坐标”的 rect。
+        // 主窗口拿到的是“全局屏幕坐标”（用于录制），直接写入会导致跨屏/主屏非最左时坐标错位。
       } catch {}
       console.log('准备显示区域选择器窗口...')
       await ipc.showRegionSelector()
@@ -608,9 +607,7 @@ watch(recordingMode, async (newMode, oldMode) => {
       await new Promise(resolve => setTimeout(resolve, 100))
       try {
         localStorage.setItem('region_selector_mode', newMode)
-        if (selectedRegion.value) {
-          localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
-        }
+        // 不在这里写 region_selector_rect，避免把“全局坐标”当成“窗口内坐标”导致错位
       } catch {}
       await ipc.showRegionSelector()
       isSelectingRegion.value = true

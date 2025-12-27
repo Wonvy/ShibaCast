@@ -1,4 +1,4 @@
-use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService, WindowInfo};
+use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService};
 use crate::platform::mouse_hook::{create_mouse_hook, MouseButton, MouseEventType, MouseHook};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -51,8 +51,8 @@ impl RegionSelectorControllerState {
 fn is_point_in_interactive_area(
     mouse_x: i32,
     mouse_y: i32,
-    window_x: i32,
-    window_y: i32,
+    _window_x: i32,
+    _window_y: i32,
     scale_factor: f64,
     rect: &RecordingRect,
 ) -> bool {
@@ -84,11 +84,17 @@ fn is_point_in_interactive_area(
     // 为避免鼠标移动到选项列表后又被重新“穿透”导致无法选择，给工具栏一个纵向缓冲热区。
     let toolbar_dropdown_extra_css: f64 = 260.0;
 
-    // 转为屏幕物理像素
-    let rx = window_x + (rect.x as f64 * scale_factor).round() as i32;
-    let ry = window_y + (rect.y as f64 * scale_factor).round() as i32;
-    let rw = ((rect.width as f64) * scale_factor).round() as i32;
-    let rh = ((rect.height as f64) * scale_factor).round() as i32;
+    // 重要：这里的 rect 来自前端 region-selector，并且我们会以“虚拟桌面全局物理像素坐标”
+    // 传入（用于 DXGI/GDI/FFmpeg 录制与放大镜）。
+    //
+    // mouse_x / mouse_y 本身也是全局物理像素（来自全局鼠标钩子），因此命中测试应直接用
+    // rect 的全局物理像素值，而不是再叠加 window_x/window_y 或再次乘以 scale_factor。
+    //
+    // scale_factor 仍用于把“CSS 热区尺寸”换算成更接近物理像素的热区大小（改善手感）。
+    let rx = rect.x;
+    let ry = rect.y;
+    let rw = rect.width as i32;
+    let rh = rect.height as i32;
 
     if rw <= 0 || rh <= 0 {
         return false;
@@ -277,6 +283,20 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
                 let should_ignore = if locked { false } else { !is_over };
 
                 if last_ignore != Some(should_ignore) {
+                    // 只在状态变化时输出，避免刷屏：用于排查“命中测试一直失败导致无法拖拽/点不到”
+                    log::debug!(
+                        "[region-selector hit] mouse=({},{}), rect=({},{} {}x{}), sf={:.3}, locked={}, is_over={}, ignore={}",
+                        mouse_x,
+                        mouse_y,
+                        rect_val.x,
+                        rect_val.y,
+                        rect_val.width,
+                        rect_val.height,
+                        sf,
+                        locked,
+                        is_over,
+                        should_ignore
+                    );
                     let _ = win.set_ignore_cursor_events(should_ignore);
                     last_ignore = Some(should_ignore);
                 }
@@ -429,11 +449,9 @@ pub fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) -> Resul
 }
 
 #[tauri::command]
-pub fn get_windows(state: State<'_, RecordingState>) -> Result<Vec<WindowInfo>, String> {
-    let service = state.service.lock()
-        .map_err(|e| format!("Failed to lock recording service: {}", e))?;
-    service.get_windows()
-        .map_err(|e| e.to_string())
+pub fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>, String> {
+    let detector = crate::platform::window_detector::create_window_detector();
+    detector.get_windows().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -489,6 +507,10 @@ pub fn show_region_selector(
     // set_fullscreen(true) 只覆盖主屏幕，我们需要手动设置窗口位置和大小
     #[cfg(target_os = "windows")]
     {
+        // 关键：确保不是 fullscreen，否则 Windows/tao 可能会把它锁死在单屏，导致“拖不到右屏/仍被裁剪”
+        // 并且 set_size/set_position 看似成功但实际 viewport 仍是主屏大小。
+        let _ = window.set_fullscreen(false);
+
         use crate::platform::screen::create_screen_detector;
         
         let detector = create_screen_detector();
@@ -665,14 +687,41 @@ pub fn region_selected(
     app: AppHandle,
     controller: State<'_, RegionSelectorControllerState>,
 ) -> Result<(), String> {
+    // 前端 region-selector 传入的是“窗口内 CSS 坐标”（逻辑像素，原点为 region-selector 左上角）。
+    // 这里我们直接计算虚拟桌面的 minX/minY 作为原点，不再依赖 win.outer_position()，
+    // 因为后者在多屏且 DPI 缩放不一致时，返回的值可能导致数百像素的偏移。
+    let global_rect = {
+        let sf = app.get_webview_window("region-selector")
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0);
+
+        // 获取虚拟桌面原点
+        let mut min_x = 0;
+        let mut min_y = 0;
+        use crate::platform::screen::create_screen_detector;
+        if let Ok(screens) = create_screen_detector().get_screens() {
+            if !screens.is_empty() {
+                min_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
+                min_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
+            }
+        }
+
+        RecordingRect {
+            x: min_x + (rect.x as f64 * sf).round() as i32,
+            y: min_y + (rect.y as f64 * sf).round() as i32,
+            width: ((rect.width as f64) * sf).round().max(1.0) as u32,
+            height: ((rect.height as f64) * sf).round().max(1.0) as u32,
+        }
+    };
+
     // 更新控制器中的当前 rect（用于命中测试）
     if let Ok(mut g) = controller.rect.lock() {
-        *g = Some(rect.clone());
+        *g = Some(global_rect.clone());
     }
 
     // 发送选择结果到主窗口
     if let Some(main_window) = app.get_webview_window("main") {
-        main_window.emit("region-selected", RegionSelectedEvent { rect })
+        main_window.emit("region-selected", RegionSelectedEvent { rect: global_rect })
             .map_err(|e| e.to_string())?;
     }
     Ok(())

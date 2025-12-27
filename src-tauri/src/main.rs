@@ -17,6 +17,16 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, WindowEvent, menu::{Menu, MenuItem}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton as TrayMouseButton}};
 
 fn main() {
+    // Windows 多显示器 + DPI：确保进程使用“物理像素坐标”（Per-Monitor v2），避免鼠标钩子/窗口位置/屏幕枚举
+    // 在 125%/150% 缩放下出现坐标系不一致，导致 region-selector 命中测试失效（拖不动/点不到工具栏）。
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())

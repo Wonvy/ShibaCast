@@ -6,11 +6,12 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
+import type { CSSProperties } from 'vue'
 
 const videoRef = ref<HTMLVideoElement | null>(null)
 const stream = ref<MediaStream | null>(null)
 
-const frameStyle = computed(() => {
+const frameStyle = computed((): CSSProperties => {
   // TODO: 从设置中获取布局
   return {
     position: 'fixed',

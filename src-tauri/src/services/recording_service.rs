@@ -240,12 +240,35 @@ impl RecordingService {
             RecordingMode::Region(rect) => {
                 #[cfg(target_os = "windows")]
                 {
+                    // gdigrab 的 desktop 输入以“虚拟桌面左上角”为 (0,0)。
+                    // 当用户的显示器布局存在负坐标（例如左侧屏幕 x=-1920）时，
+                    // 前端传入的 rect.x/rect.y 是 Windows 全局坐标（可为负），
+                    // 需要减去虚拟桌面原点才能得到 gdigrab 需要的非负 offset。
+                    let (offset_x, offset_y) = {
+                        use crate::platform::screen::create_screen_detector;
+                        if let Ok(screens) = create_screen_detector().get_screens() {
+                            if !screens.is_empty() {
+                                let mut min_x = i32::MAX;
+                                let mut min_y = i32::MAX;
+                                for s in &screens {
+                                    min_x = min_x.min(s.x);
+                                    min_y = min_y.min(s.y);
+                                }
+                                (rect.x.saturating_sub(min_x), rect.y.saturating_sub(min_y))
+                            } else {
+                                (rect.x, rect.y)
+                            }
+                        } else {
+                            (rect.x, rect.y)
+                        }
+                    };
+
                     cmd.args(&[
                         "-f", "gdigrab",
                         "-framerate", "30",
                         "-draw_mouse", if show_cursor { "1" } else { "0" },
-                        "-offset_x", &rect.x.to_string(),
-                        "-offset_y", &rect.y.to_string(),
+                        "-offset_x", &offset_x.to_string(),
+                        "-offset_y", &offset_y.to_string(),
                         "-video_size", &format!("{}x{}", rect.width, rect.height),
                         "-i", "desktop",
                     ]);
@@ -511,21 +534,4 @@ impl RecordingService {
         Ok(())
     }
 
-    pub fn get_windows(&self) -> Result<Vec<WindowInfo>, Box<dyn std::error::Error>> {
-        // TODO: 实现获取窗口列表
-        // Windows: 使用 EnumWindows API
-        // macOS: 使用 CGWindowListCopyWindowInfo
-        // Linux: 使用 X11 API
-        
-        Ok(vec![])
-    }
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WindowInfo {
-    pub id: String,
-    pub title: String,
-    pub rect: RecordingRect,
-    pub is_minimized: bool,
-}
-
