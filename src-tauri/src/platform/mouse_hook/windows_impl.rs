@@ -137,10 +137,10 @@ impl MouseHook for WindowsMouseHook {
         }
 
         if let Some(handle) = self.handle.take() {
-            // 发送退出消息
-            unsafe {
-                PostQuitMessage(0);
-            }
+            // 注意：不要在这里调用 PostQuitMessage。
+            // PostQuitMessage 会向“当前线程”的消息队列投递 WM_QUIT；
+            // stop() 通常在主线程调用，这会导致主事件循环退出，表现为应用窗口“自动退出”。
+            // 我们的 hook 线程使用 PeekMessage + running 标志位轮询，设置 running=false 后会自行退出。
             let _ = handle.join();
         }
 

@@ -30,7 +30,12 @@
       <div class="magnifier-crosshair"></div>
     </div>
     
-    <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
+    <div
+      v-if="selectionRect"
+      class="selection-rect"
+      :class="{ 'is-fullscreen-rect': isFullscreenMode && isFullscreenRect }"
+      :style="rectStyle"
+    >
       <!-- 移除信息栏，避免拖拽时显示浅灰色横条 -->
       <!-- <div class="selection-info" v-if="!isResizing && !isMoving">
         <div class="selection-size">{{ selectionSize }}</div>
@@ -50,6 +55,58 @@
           <path d="M2 12L4 10L6 12L4 14L2 12Z" fill="#4caf50"/>
           <path d="M18 12L20 10L22 12L20 14L18 12Z" fill="#4caf50"/>
         </svg>
+      </div>
+
+      <!-- 左下角小工具栏（纯图标：录制/停止/窗口拾取） -->
+      <div
+        class="selection-toolbar"
+        :class="{ outside: !isFullscreenRect }"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      >
+        <!-- 录制/暂停（仅切换图标；暂停能力后续再接入） -->
+        <button
+          class="toolbar-btn"
+          type="button"
+          @click.stop.prevent="handleRecordOrPause"
+          :disabled="isStartingRecording"
+        >
+          <svg v-if="!isRecording" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="7" fill="#ff3b30" />
+          </svg>
+          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <rect x="7" y="6" width="4" height="12" rx="1" fill="#ffffff" />
+            <rect x="13" y="6" width="4" height="12" rx="1" fill="#ffffff" />
+          </svg>
+        </button>
+
+        <!-- 停止 -->
+        <button
+          class="toolbar-btn"
+          type="button"
+          @click.stop.prevent="handleStopRecording"
+          :disabled="!isRecording || isStoppingRecording"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" />
+          </svg>
+        </button>
+
+        <!-- 窗口拾取（spy++ 类似） -->
+        <button
+          class="toolbar-btn"
+          type="button"
+          @mousedown.stop.prevent="startWindowPick"
+          :class="{ active: isPickingWindow }"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3V6" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <path d="M12 18V21" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <path d="M3 12H6" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <path d="M18 12H21" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="3" stroke="#ffffff" stroke-width="2"/>
+          </svg>
+        </button>
       </div>
       <div class="selection-handles">
         <!-- 全屏模式：显示8个锚点（四个角 + 上下左右），锚点在边框内 -->
@@ -110,28 +167,28 @@
     <template v-if="!isFullscreenMode && selectionRect">
       <div
         class="selection-resize-border selection-resize-n"
-        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y - 3}px`, width: `${selectionRect.width}px`, height: '6px' }"
+        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y - 7}px`, width: `${selectionRect.width}px`, height: '14px' }"
         @mousedown.stop="startResize('n', $event)"
         @mouseenter="handleMouseEnterInteractive"
         @mouseleave="handleMouseLeaveInteractive"
       ></div>
       <div
         class="selection-resize-border selection-resize-s"
-        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y + selectionRect.height - 3}px`, width: `${selectionRect.width}px`, height: '6px' }"
+        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y + selectionRect.height - 7}px`, width: `${selectionRect.width}px`, height: '14px' }"
         @mousedown.stop="startResize('s', $event)"
         @mouseenter="handleMouseEnterInteractive"
         @mouseleave="handleMouseLeaveInteractive"
       ></div>
       <div
         class="selection-resize-border selection-resize-w"
-        :style="{ left: `${selectionRect.x - 3}px`, top: `${selectionRect.y}px`, width: '6px', height: `${selectionRect.height}px` }"
+        :style="{ left: `${selectionRect.x - 7}px`, top: `${selectionRect.y}px`, width: '14px', height: `${selectionRect.height}px` }"
         @mousedown.stop="startResize('w', $event)"
         @mouseenter="handleMouseEnterInteractive"
         @mouseleave="handleMouseLeaveInteractive"
       ></div>
       <div
         class="selection-resize-border selection-resize-e"
-        :style="{ left: `${selectionRect.x + selectionRect.width - 3}px`, top: `${selectionRect.y}px`, width: '6px', height: `${selectionRect.height}px` }"
+        :style="{ left: `${selectionRect.x + selectionRect.width - 7}px`, top: `${selectionRect.y}px`, width: '14px', height: `${selectionRect.height}px` }"
         @mousedown.stop="startResize('e', $event)"
         @mouseenter="handleMouseEnterInteractive"
         @mouseleave="handleMouseLeaveInteractive"
@@ -145,6 +202,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import * as ipc from '@/shared/ipc'
 
 interface Rect {
@@ -170,9 +228,19 @@ const isFullscreenMode = ref(false)
 const showMagnifier = ref(false)
 const magnifierPosition = ref({ x: 0, y: 0 })
 const magnifierCanvas = ref<HTMLCanvasElement | null>(null)
-const magnifierSize = 120 // 放大镜大小
-const magnifierZoom = 3 // 放大倍数
+const magnifierSize = 160 // 放大镜大小（更接近 Windows 放大镜的可用性）
+const magnifierZoom = 8 // 放大倍数：用于像素级对齐
 let magnifierUpdateInterval: ReturnType<typeof setInterval> | null = null
+
+// 工具栏：录制/停止/窗口拾取
+const isRecording = ref(false)
+const isStartingRecording = ref(false)
+const isStoppingRecording = ref(false)
+const isPickingWindow = ref(false)
+
+// region-selector 窗口屏幕位置与缩放（用于把 client 坐标转成屏幕坐标做窗口拾取）
+const windowOrigin = ref({ x: 0, y: 0 })
+const windowScaleFactor = ref(1)
 
 const rectStyle = computed(() => {
   if (!selectionRect.value) return {}
@@ -197,6 +265,18 @@ const windowStyle = computed(() => {
 const selectionSize = computed(() => {
   if (!selectionRect.value) return ''
   return `${Math.round(selectionRect.value.width)} × ${Math.round(selectionRect.value.height)}`
+})
+
+// 全屏初始化时 selectionRect 会覆盖整个屏幕；此时不渲染边框/光晕，避免顶部出现“30px 长条”观感
+const isFullscreenRect = computed(() => {
+  const r = selectionRect.value
+  if (!r) return false
+  return (
+    Math.round(r.x) === 0 &&
+    Math.round(r.y) === 0 &&
+    Math.round(r.width) === Math.round(window.innerWidth) &&
+    Math.round(r.height) === Math.round(window.innerHeight)
+  )
 })
 
 const magnifierStyle = computed(() => {
@@ -604,10 +684,146 @@ const handleKeyDown = (e: KeyboardEvent) => {
   }
 }
 
+const buildOutputPath = () => {
+  const timestamp = Date.now()
+  const folder = localStorage.getItem('recording_output_folder') || 'recordings'
+  const cleanFolder = folder.replace(/[\\\/]+$/, '')
+  return `${cleanFolder}/recording_${timestamp}.mp4`
+}
+
+const handleRecordOrPause = async () => {
+  // 录制中：只显示“暂停图标”（录制暂停能力暂未接入）
+  if (isRecording.value) return
+  if (!selectionRect.value) return
+  if (isStartingRecording.value) return
+
+  isStartingRecording.value = true
+  try {
+    // 确保区域选择器窗口在录制时关闭
+    try {
+      await ipc.closeRegionSelector()
+    } catch (err) {
+      console.error('Failed to close region selector:', err)
+    }
+    
+    // 使用区域模式，只录制绿色边框区域内的画面
+    await ipc.startRecording({
+      mode: 'region',
+      rect: {
+        x: Math.round(selectionRect.value.x),
+        y: Math.round(selectionRect.value.y),
+        width: Math.round(selectionRect.value.width),
+        height: Math.round(selectionRect.value.height),
+      },
+      window_id: null,
+      output_path: buildOutputPath(),
+      show_cursor: true,
+      quality: 'high',
+    })
+    isRecording.value = true
+  } catch (err) {
+    console.error('Failed to start recording from region-selector toolbar:', err)
+    isRecording.value = false
+  } finally {
+    isStartingRecording.value = false
+  }
+}
+
+const handleStopRecording = async () => {
+  if (!isRecording.value || isStoppingRecording.value) return
+  isStoppingRecording.value = true
+  try {
+    await ipc.stopRecording()
+  } catch (err) {
+    console.error('Failed to stop recording from region-selector toolbar:', err)
+  } finally {
+    isStoppingRecording.value = false
+    isRecording.value = false
+  }
+}
+
+const toScreenPoint = (clientX: number, clientY: number) => {
+  const sf = windowScaleFactor.value || 1
+  return {
+    x: Math.round(windowOrigin.value.x + clientX * sf),
+    y: Math.round(windowOrigin.value.y + clientY * sf),
+    sf,
+  }
+}
+
+const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
+  const sf = windowScaleFactor.value || 1
+  const x = (win.rect.x - windowOrigin.value.x) / sf
+  const y = (win.rect.y - windowOrigin.value.y) / sf
+  const width = win.rect.width / sf
+  const height = win.rect.height / sf
+
+  selectionRect.value = {
+    x: Math.max(0, Math.round(x)),
+    y: Math.max(0, Math.round(y)),
+    width: Math.max(10, Math.round(width)),
+    height: Math.max(10, Math.round(height)),
+  }
+
+  const rect = selectionRect.value
+  if (rect) {
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      },
+    }).catch(err => console.error('Failed to update region from window pick:', err))
+  }
+}
+
+const startWindowPick = async (e: MouseEvent) => {
+  if (isPickingWindow.value) return
+  isPickingWindow.value = true
+
+  try {
+    await ipc.setRegionSelectorClickThrough(false)
+  } catch (err) {
+    console.error('Failed to disable click through for window pick:', err)
+  }
+
+  const prevCursor = document.body.style.cursor
+  document.body.style.cursor = 'crosshair'
+
+  const onMove = (ev: MouseEvent) => {
+    lastMousePosition.x = ev.clientX
+    lastMousePosition.y = ev.clientY
+  }
+
+  const onUp = async (ev: MouseEvent) => {
+    try {
+      const { x, y } = toScreenPoint(ev.clientX, ev.clientY)
+      const win = await ipc.getWindowAtPoint(x, y)
+      if (win) await applyWindowRectToSelection(win)
+    } catch (err) {
+      console.error('Failed to pick window at point:', err)
+    } finally {
+      isPickingWindow.value = false
+      document.body.style.cursor = prevCursor
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      try {
+        await ipc.setRegionSelectorClickThrough(true)
+      } catch (err) {
+        console.error('Failed to restore click through after window pick:', err)
+      }
+    }
+  }
+
+  document.addEventListener('mousemove', onMove, { passive: true })
+  document.addEventListener('mouseup', onUp, { passive: true })
+}
+
 // 放大镜相关函数
 const updateMagnifierPosition = (mouseX: number, mouseY: number) => {
   // 放大镜显示在鼠标右下方，如果超出屏幕则显示在左上方
-  const offset = 20
+  const offset = 24
   let x = mouseX + offset
   let y = mouseY + offset
   
@@ -636,15 +852,25 @@ const updateMagnifierContent = async () => {
   canvas.height = magnifierSize
   
   // 获取鼠标位置（从全局鼠标位置）
-  const mouseX = lastMousePosition.x
-  const mouseY = lastMousePosition.y
+  // 取整到 CSS 像素，避免抖动，提升“对齐像素”的手感
+  const mouseX = Math.round(lastMousePosition.x)
+  const mouseY = Math.round(lastMousePosition.y)
   
-  // 计算要捕获的区域（放大镜中心对应的屏幕区域）
-  const captureSize = magnifierSize / magnifierZoom
-  const captureX = Math.max(0, mouseX - captureSize / 2)
-  const captureY = Math.max(0, mouseY - captureSize / 2)
-  const captureWidth = Math.min(captureSize, window.innerWidth - captureX)
-  const captureHeight = Math.min(captureSize, window.innerHeight - captureY)
+  // 计算要捕获的区域（以鼠标为中心的一小块区域）
+  // 关键点：即使靠近屏幕边缘，也要保证“鼠标像素点”始终绘制到放大镜中心（像 Windows 放大镜那样）
+  const captureSize = Math.max(1, Math.floor(magnifierSize / magnifierZoom)) // source px (CSS)
+  const desiredX = mouseX - Math.floor(captureSize / 2)
+  const desiredY = mouseY - Math.floor(captureSize / 2)
+  const maxX = Math.max(0, window.innerWidth - captureSize)
+  const maxY = Math.max(0, window.innerHeight - captureSize)
+  const captureX = Math.max(0, Math.min(desiredX, maxX))
+  const captureY = Math.max(0, Math.min(desiredY, maxY))
+
+  const cursorOffsetX = mouseX - captureX // cursor 在截取图中的位置（source px）
+  const cursorOffsetY = mouseY - captureY
+
+  const drawX = Math.round(magnifierSize / 2 - cursorOffsetX * magnifierZoom)
+  const drawY = Math.round(magnifierSize / 2 - cursorOffsetY * magnifierZoom)
   
   // 先绘制占位符，避免空白
   drawPlaceholder(ctx, mouseX, mouseY)
@@ -656,8 +882,8 @@ const updateMagnifierContent = async () => {
       const imageData = await ipc.captureScreenRegion(
         Math.round(captureX),
         Math.round(captureY),
-        Math.round(captureWidth),
-        Math.round(captureHeight)
+        Math.round(captureSize),
+        Math.round(captureSize)
       )
       
       if (imageData) {
@@ -665,13 +891,34 @@ const updateMagnifierContent = async () => {
         const img = new Image()
         img.onload = () => {
           if (!ctx || !showMagnifier.value) return
-          // 清除画布
+          // 清除画布并绘制背景（边缘时会出现空白区域）
           ctx.clearRect(0, 0, magnifierSize, magnifierSize)
-          // 绘制放大的图像
-          ctx.drawImage(img, 0, 0, magnifierSize, magnifierSize)
-          // 绘制网格线
-          drawGrid(ctx)
-          // 绘制中心十字线
+          ctx.fillStyle = '#000'
+          ctx.fillRect(0, 0, magnifierSize, magnifierSize)
+
+          // 按倍率绘制，并通过 drawX/drawY 偏移，确保“鼠标像素”永远在中心
+          ctx.imageSmoothingEnabled = false
+          ctx.drawImage(
+            img,
+            drawX,
+            drawY,
+            captureSize * magnifierZoom,
+            captureSize * magnifierZoom
+          )
+
+          // 高亮鼠标所在像素（中心 1 个 source pixel）
+          const center = magnifierSize / 2
+          const half = magnifierZoom / 2
+          ctx.strokeStyle = '#ff0000'
+          ctx.lineWidth = 2
+          ctx.strokeRect(
+            Math.round(center - half),
+            Math.round(center - half),
+            magnifierZoom,
+            magnifierZoom
+          )
+
+          // 绘制中心十字线（对齐辅助）
           drawCrosshair(ctx)
           isCapturing = false
         }
@@ -695,23 +942,6 @@ const updateMagnifierContent = async () => {
   }
 }
 
-const drawGrid = (ctx: CanvasRenderingContext2D) => {
-  ctx.strokeStyle = '#4caf50'
-  ctx.lineWidth = 1
-  const gridSize = magnifierSize / magnifierZoom
-  for (let i = 0; i <= magnifierZoom; i++) {
-    const pos = i * gridSize
-    ctx.beginPath()
-    ctx.moveTo(pos, 0)
-    ctx.lineTo(pos, magnifierSize)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, pos)
-    ctx.lineTo(magnifierSize, pos)
-    ctx.stroke()
-  }
-}
-
 const drawCrosshair = (ctx: CanvasRenderingContext2D) => {
   ctx.strokeStyle = '#ff0000'
   ctx.lineWidth = 2
@@ -730,10 +960,7 @@ const drawPlaceholder = (ctx: CanvasRenderingContext2D, mouseX: number, mouseY: 
   // 绘制黑色背景
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, magnifierSize, magnifierSize)
-  
-  // 绘制网格线
-  drawGrid(ctx)
-  
+
   // 绘制中心十字线
   drawCrosshair(ctx)
   
@@ -771,8 +998,10 @@ const isMouseOverInteractiveArea = (x: number, y: number): boolean => {
   if (!selectionRect.value) return false
   
   const rect = selectionRect.value
-  const handleSize = 10
-  const iconSize = 24
+  // 与 CSS / Rust 命中逻辑保持一致：更大的热区，方便操作
+  const handleSize = 16
+  const handleInset = 6
+  const iconSize = 28
   
   // 检查是否在中间图标区域
   const centerX = rect.x + rect.width / 2
@@ -782,15 +1011,20 @@ const isMouseOverInteractiveArea = (x: number, y: number): boolean => {
   }
   
   // 检查是否在8个控制点区域
+  const hs = handleSize / 2
+  const leftX = rect.x + handleInset + hs
+  const rightX = rect.x + rect.width - handleInset - hs
+  const topY = rect.y + handleInset + hs
+  const bottomY = rect.y + rect.height - handleInset - hs
   const handles = [
-    { x: rect.x + 4, y: rect.y + 4 }, // nw
-    { x: rect.x + rect.width / 2, y: rect.y + 4 }, // n
-    { x: rect.x + rect.width - 4, y: rect.y + 4 }, // ne
-    { x: rect.x + 4, y: rect.y + rect.height / 2 }, // w
-    { x: rect.x + rect.width - 4, y: rect.y + rect.height / 2 }, // e
-    { x: rect.x + 4, y: rect.y + rect.height - 4 }, // sw
-    { x: rect.x + rect.width / 2, y: rect.y + rect.height - 4 }, // s
-    { x: rect.x + rect.width - 4, y: rect.y + rect.height - 4 }, // se
+    { x: leftX, y: topY }, // nw
+    { x: rect.x + rect.width / 2, y: topY }, // n
+    { x: rightX, y: topY }, // ne
+    { x: leftX, y: rect.y + rect.height / 2 }, // w
+    { x: rightX, y: rect.y + rect.height / 2 }, // e
+    { x: leftX, y: bottomY }, // sw
+    { x: rect.x + rect.width / 2, y: bottomY }, // s
+    { x: rightX, y: bottomY }, // se
   ]
   
   for (const handle of handles) {
@@ -829,7 +1063,9 @@ const checkMousePosition = async () => {
     // 检查元素是否是控制点、中间图标或边框调整区域
     const isHandle = element.classList.contains('handle') || 
                      element.classList.contains('move-icon') ||
-                     element.classList.contains('selection-resize-border')
+                     element.classList.contains('selection-resize-border') ||
+                     element.classList.contains('selection-toolbar') ||
+                     element.classList.contains('toolbar-btn')
     
     if (isHandle !== isCurrentlyInteractive) {
       isCurrentlyInteractive = isHandle
@@ -844,7 +1080,21 @@ const checkMousePosition = async () => {
 let mouseMoveHandler: ((e: MouseEvent) => void) | null = null
 
 onMounted(async () => {
+  console.log('RegionSelectorView mounted - 区域选择器视图已加载')
   window.addEventListener('keydown', handleKeyDown)
+
+  // 初始化窗口屏幕位置/缩放（用于 spy++ 拾取）
+  try {
+    const win = getCurrentWindow()
+    const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()])
+    windowOrigin.value = { x: pos.x, y: pos.y }
+    windowScaleFactor.value = sf
+  } catch (err) {
+    console.warn('Failed to get region-selector window origin/scaleFactor:', err)
+    windowOrigin.value = { x: 0, y: 0 }
+    windowScaleFactor.value = 1
+  }
+
   // 确保 body 和 html 背景完全透明，移除所有可能的背景色
   document.body.style.background = 'transparent'
   document.body.style.backgroundColor = 'transparent'
@@ -874,26 +1124,12 @@ onMounted(async () => {
   // 定时检测鼠标位置并控制窗口点击穿透
   mouseCheckInterval = setInterval(checkMousePosition, 50) // 每50ms检测一次
   
-  // 检查是否有初始区域，如果没有则认为是全屏模式
-  // 全屏模式会初始化一个覆盖整个屏幕的区域
+  // 检查是否有初始区域，如果没有则不初始化（避免全屏边框显示）
+  // 用户需要手动拖拽或使用窗口拾取来选择区域
   if (!selectionRect.value) {
-    // 全屏模式：初始化一个覆盖整个屏幕的区域
+    // 不自动初始化全屏区域，避免顶部出现边框横条
     isFullscreenMode.value = true
-    selectionRect.value = {
-      x: 0,
-      y: 0,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    }
-    // 发送初始区域
-    invoke('region_selected', {
-      rect: {
-        x: 0,
-        y: 0,
-        width: window.innerWidth,
-        height: window.innerHeight,
-      },
-    }).catch(err => console.error('Failed to set initial region:', err))
+    // selectionRect 保持为 null，直到用户选择区域
   }
 })
 
@@ -967,6 +1203,12 @@ onUnmounted(() => {
   pointer-events: none; /* 边框本身不响应点击 */
   z-index: 3;
   animation: pulse-border-green 1.5s ease-in-out infinite;
+}
+
+.selection-rect.is-fullscreen-rect {
+  border-color: transparent;
+  box-shadow: none;
+  animation: none;
 }
 
 .selection-info {
@@ -1044,8 +1286,8 @@ onUnmounted(() => {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   cursor: move;
   pointer-events: auto;
   z-index: 4;
@@ -1069,13 +1311,64 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 2px rgba(76, 175, 80, 0.8));
 }
 
+/* 左下角工具栏（纯图标） */
+.selection-toolbar {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  z-index: 6;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.selection-toolbar.outside {
+  /* 放到绿色框外侧：贴左下角外面，避免遮挡框内内容 */
+  left: 0;
+  bottom: -48px; /* 28px(按钮) + 12px(padding上下) + 8px(间距) ≈ 48px */
+}
+
+.toolbar-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.10);
+  cursor: pointer;
+  padding: 0;
+}
+
+.toolbar-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.toolbar-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toolbar-btn.active {
+  background: rgba(76, 175, 80, 0.25);
+  outline: 1px solid rgba(76, 175, 80, 0.55);
+}
+
 .handle {
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: 16px;
+  height: 16px;
   background: #4caf50;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 2px;
+  border-radius: 3px;
   /* 不设置默认 cursor，让每个具体的 handle 类设置自己的 cursor */
   pointer-events: all;
   transition: background-color 0.2s, box-shadow 0.2s;
@@ -1098,32 +1391,32 @@ onUnmounted(() => {
 
 /* 四个角的锚点，在边框内 */
 .handle-nw {
-  top: 4px;
-  left: 4px;
+  top: 6px;
+  left: 6px;
   cursor: nw-resize !important;
 }
 
 .handle-ne {
-  top: 4px;
-  right: 4px;
+  top: 6px;
+  right: 6px;
   cursor: ne-resize !important;
 }
 
 .handle-sw {
-  bottom: 4px;
-  left: 4px;
+  bottom: 6px;
+  left: 6px;
   cursor: sw-resize !important;
 }
 
 .handle-se {
-  bottom: 4px;
-  right: 4px;
+  bottom: 6px;
+  right: 6px;
   cursor: se-resize !important;
 }
 
 /* 全屏模式的上下左右锚点，在边框内 */
 .handle-n {
-  top: 4px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
   cursor: n-resize !important;
@@ -1135,7 +1428,7 @@ onUnmounted(() => {
 }
 
 .handle-s {
-  bottom: 4px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   cursor: s-resize !important;
@@ -1148,7 +1441,7 @@ onUnmounted(() => {
 
 .handle-w {
   top: 50%;
-  left: 4px;
+  left: 6px;
   transform: translateY(-50%);
   cursor: w-resize !important;
 }
@@ -1160,7 +1453,7 @@ onUnmounted(() => {
 
 .handle-e {
   top: 50%;
-  right: 4px;
+  right: 6px;
   transform: translateY(-50%);
   cursor: e-resize !important;
 }
@@ -1240,8 +1533,8 @@ onUnmounted(() => {
 /* 放大镜样式 */
 .magnifier {
   position: fixed;
-  width: 120px;
-  height: 120px;
+  width: 160px;
+  height: 160px;
   border: 2px solid #4caf50;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.9);

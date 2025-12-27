@@ -42,10 +42,16 @@ fn is_point_in_interactive_area(
     rect: &RecordingRect,
 ) -> bool {
     // 前端 CSS 常量（单位：CSS px）
-    let handle_size_css: f64 = 10.0;
-    let handle_offset_css: f64 = 4.0;
-    let icon_size_css: f64 = 24.0;
-    let border_band_css: f64 = 6.0; // selection-resize-border 的厚度
+    // 提升易用性：更大的控制点/边框热区（需要与 RegionSelectorView.vue 保持一致）
+    let handle_size_css: f64 = 16.0;
+    let handle_offset_css: f64 = 6.0;
+    let icon_size_css: f64 = 28.0;
+    let border_band_css: f64 = 14.0; // selection-resize-border 的厚度
+    // 左下角工具栏（录制/停止/窗口拾取）
+    let toolbar_pad_css: f64 = 8.0;
+    let toolbar_gap_css: f64 = 8.0; // 工具栏放到框外时，与边框的间距
+    let toolbar_w_css: f64 = 28.0 * 3.0 + 6.0 * 2.0 + 6.0 * 2.0; // 3 个按钮 + 间距 + 容器 padding
+    let toolbar_h_css: f64 = 28.0 + 6.0 * 2.0;
 
     // 转为屏幕物理像素
     let rx = window_x + (rect.x as f64 * scale_factor).round() as i32;
@@ -57,10 +63,14 @@ fn is_point_in_interactive_area(
         return false;
     }
 
-    let handle_half = ((handle_size_css * scale_factor).round() as i32).max(6) / 2;
-    let icon_half = ((icon_size_css * scale_factor).round() as i32).max(10) / 2;
+    let handle_half = ((handle_size_css * scale_factor).round() as i32).max(8) / 2;
+    let icon_half = ((icon_size_css * scale_factor).round() as i32).max(12) / 2;
     let off = (handle_offset_css * scale_factor).round() as i32;
     let band = (border_band_css * scale_factor).round() as i32;
+    let tb_pad = (toolbar_pad_css * scale_factor).round() as i32;
+    let tb_gap = (toolbar_gap_css * scale_factor).round() as i32;
+    let tb_w = (toolbar_w_css * scale_factor).round() as i32;
+    let tb_h = (toolbar_h_css * scale_factor).round() as i32;
 
     // 中间移动图标：以中心点为基准命中
     let cx = rx + rw / 2;
@@ -69,16 +79,41 @@ fn is_point_in_interactive_area(
         return true;
     }
 
+    // 左下角工具栏命中：
+    // - fullscreen 初始状态：工具栏在框内（left/bottom = 8px）
+    // - 普通选区：工具栏在框外（bottom 负值），因此需要把“框外区域”也算交互区
+    // 框内：top-left = (rx + tb_pad, ry + rh - tb_pad - tb_h)
+    let tb_in_left = rx + tb_pad;
+    let tb_in_top = ry + rh - tb_pad - tb_h;
+    let hit_tb_in = mouse_x >= tb_in_left
+        && mouse_x <= tb_in_left + tb_w
+        && mouse_y >= tb_in_top
+        && mouse_y <= tb_in_top + tb_h;
+
+    // 框外：top-left = (rx, ry + rh + tb_gap)
+    let tb_out_left = rx;
+    let tb_out_top = ry + rh + tb_gap;
+    let hit_tb_out = mouse_x >= tb_out_left
+        && mouse_x <= tb_out_left + tb_w
+        && mouse_y >= tb_out_top
+        && mouse_y <= tb_out_top + tb_h;
+
+    if hit_tb_in || hit_tb_out {
+        return true;
+    }
+
     // 8 个控制点：以控制点中心为基准命中
+    // Vue 侧 handle 的定位是“距离边缘 off”，但命中用中心点更自然：off + handle_half
+    let cx_off = off + handle_half;
     let points = [
-        (rx + off, ry + off),                     // nw
-        (rx + rw / 2, ry + off),                  // n
-        (rx + rw - off, ry + off),                // ne
-        (rx + off, ry + rh / 2),                  // w
-        (rx + rw - off, ry + rh / 2),             // e
-        (rx + off, ry + rh - off),                // sw
-        (rx + rw / 2, ry + rh - off),             // s
-        (rx + rw - off, ry + rh - off),           // se
+        (rx + cx_off, ry + cx_off),                      // nw
+        (rx + rw / 2, ry + cx_off),                      // n
+        (rx + rw - cx_off, ry + cx_off),                 // ne
+        (rx + cx_off, ry + rh / 2),                      // w
+        (rx + rw - cx_off, ry + rh / 2),                 // e
+        (rx + cx_off, ry + rh - cx_off),                 // sw
+        (rx + rw / 2, ry + rh - cx_off),                 // s
+        (rx + rw - cx_off, ry + rh - cx_off),            // se
     ];
 
     for (px, py) in points {
@@ -343,22 +378,95 @@ pub fn show_region_selector(
         return Err("Region selector window not found. Please ensure the window is defined in tauri.conf.json".to_string());
     };
     
+    log::debug!("显示区域选择器窗口");
+    
+    // 检查窗口是否已经可见
+    let is_visible = window.is_visible().unwrap_or(false);
+    log::debug!("窗口当前可见状态: {}", is_visible);
+    
+    // 先设置窗口属性，再显示
     // 禁用标题栏（装饰）
     window.set_decorations(false)
-        .map_err(|e| e.to_string())?;
-    // 设置为全屏并显示
-    window.set_fullscreen(true)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            log::error!("设置窗口装饰失败: {}", e);
+            e.to_string()
+        })?;
+    
+    log::debug!("窗口装饰已禁用");
+    
+    // 确保窗口显示在最前面（必须在显示前设置）
+    window.set_always_on_top(true)
+        .map_err(|e| {
+            log::warn!("设置窗口置顶失败: {}", e);
+            // 不返回错误，继续执行
+        })
+        .ok();
+    
+    log::debug!("窗口已设置为置顶");
+    
+    // 先显示窗口
     window.show()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            log::error!("显示窗口失败: {}", e);
+            e.to_string()
+        })?;
+    
+    log::debug!("窗口已调用 show()");
+    
+    // 设置为全屏
+    window.set_fullscreen(true)
+        .map_err(|e| {
+            log::error!("设置全屏失败: {}", e);
+            e.to_string()
+        })?;
+    
+    log::debug!("窗口已设置为全屏");
+    
+    // 等待窗口完全显示
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    
+    // 设置焦点，确保窗口在最前面
+    window.set_focus()
+        .map_err(|e| {
+            log::warn!("设置窗口焦点失败: {}", e);
+            // 不返回错误，继续执行
+        })
+        .ok();
+    
+    log::debug!("窗口焦点已设置");
+    
+    // 再次确保窗口在最前面
+    window.set_always_on_top(true)
+        .map_err(|e| {
+            log::warn!("再次设置窗口置顶失败: {}", e);
+        })
+        .ok();
+    
+    // 最后再次显示窗口，确保可见
+    window.show()
+        .map_err(|e| {
+            log::warn!("再次显示窗口失败: {}", e);
+        })
+        .ok();
+    
+    // 检查窗口最终可见状态
+    let final_visible = window.is_visible().unwrap_or(false);
+    log::debug!("窗口最终可见状态: {}", final_visible);
+    
+    log::debug!("窗口显示流程完成");
 
     // 默认开启窗口点击穿透；具体是否需要接收鼠标事件由 Rust 侧全局鼠标钩子动态决定
     // （前端无法在穿透开启时接收 mouseenter/mousedown，因此必须由后端判断）
     window.set_ignore_cursor_events(true)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            log::error!("设置点击穿透失败: {}", e);
+            e.to_string()
+        })?;
 
     // 启动控制线程（如果已启动则是 no-op）
     start_region_selector_controller(app.clone(), controller.inner())?;
+    
+    log::info!("区域选择器窗口已显示");
     
     Ok(())
 }
@@ -384,6 +492,7 @@ pub fn close_region_selector(
         window.hide()
             .map_err(|e| e.to_string())?;
     }
+    
     Ok(())
 }
 

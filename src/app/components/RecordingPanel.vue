@@ -324,6 +324,45 @@ const handleCancelRegionSelection = () => {
 
 const startRecording = async () => {
   try {
+    // 如果区域选择器正在显示，优先使用选择的区域
+    // 如果选择了区域，强制使用区域模式录制绿色边框内的画面
+    if (isSelectingRegion.value && selectedRegion.value) {
+      // 确保录屏目录存在，使用选择的文件夹或默认文件夹
+      const timestamp = Date.now()
+      const format = recordingOptions.value.format || 'mp4'
+      const folder = outputFolder.value || 'recordings'
+      const outputPath = `${folder}/recording_${timestamp}.${format}`
+      
+      // 隐藏区域选择器窗口（点击录制后才隐藏）
+      try {
+        await ipc.closeRegionSelector()
+      } catch (error) {
+        console.error('Failed to close region selector:', error)
+      }
+      isSelectingRegion.value = false
+      
+      // 使用区域模式，录制绿色边框区域内的画面
+      await ipc.startRecording({
+        mode: 'region',
+        rect: {
+          x: Math.round(selectedRegion.value.x),
+          y: Math.round(selectedRegion.value.y),
+          width: Math.round(selectedRegion.value.width),
+          height: Math.round(selectedRegion.value.height),
+        },
+        window_id: null,
+        output_path: outputPath,
+        show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
+        quality: recordingOptions.value.quality || 'high', // 清晰度设置
+        record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
+      })
+      
+      isRecording.value = true
+      isPaused.value = false
+      console.log('录屏已开始（区域模式），输出路径:', outputPath)
+      return
+    }
+    
     // 区域模式必须选择区域
     if (recordingMode.value === 'region' && !selectedRegion.value) {
       alert('请先选择录制区域')
@@ -487,12 +526,18 @@ onMounted(async () => {
   // 初始模式为全屏，显示区域选择器窗口
   if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
     try {
-      // 再延迟一下，确保窗口已创建
-      await new Promise(resolve => setTimeout(resolve, 200))
+      // 延迟确保窗口已创建
+      await new Promise(resolve => setTimeout(resolve, 800))
+      console.log('准备显示区域选择器窗口...')
       await ipc.showRegionSelector()
+      console.log('区域选择器窗口已显示')
       isSelectingRegion.value = true
+      // 再次延迟后检查窗口是否真的显示了
+      await new Promise(resolve => setTimeout(resolve, 200))
     } catch (error) {
       console.error('Failed to show region selector:', error)
+      // 不显示 alert，避免干扰用户，但记录错误
+      console.warn('区域选择器窗口显示失败，将在模式切换时重试')
     }
   }
 })
@@ -513,6 +558,8 @@ watch(recordingMode, async (newMode, oldMode) => {
   } else if (newMode === 'fullscreen' || newMode === 'region') {
     // 全屏或区域模式立即显示区域选择器窗口
     try {
+      // 添加短暂延迟，确保窗口状态稳定
+      await new Promise(resolve => setTimeout(resolve, 100))
       await ipc.showRegionSelector()
       isSelectingRegion.value = true
       
@@ -522,6 +569,14 @@ watch(recordingMode, async (newMode, oldMode) => {
       }
     } catch (error) {
       console.error('Failed to show region selector:', error)
+      // 重试一次
+      try {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        await ipc.showRegionSelector()
+        isSelectingRegion.value = true
+      } catch (retryError) {
+        console.error('Retry failed to show region selector:', retryError)
+      }
     }
   }
 }, { immediate: false })
