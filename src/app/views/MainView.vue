@@ -37,7 +37,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, h } from 'vue'
+import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
@@ -65,6 +65,20 @@ const tabs = [
 let unlistenKey: (() => void) | null = null
 let unlistenState: (() => void) | null = null
 
+// 监听选项卡切换，控制区域选择器窗口的显示/隐藏
+watch(activeTab, async (newTab, oldTab) => {
+  // 只在从录屏选项卡切换到其他选项卡时隐藏区域选择器
+  // 如果切换到录屏选项卡，RecordingPanel 组件会在 onMounted 中根据模式显示区域选择器
+  if (oldTab === 'recording' && newTab !== 'recording') {
+    // 从录屏选项卡切换到其他选项卡时，隐藏区域选择器窗口
+    try {
+      await ipc.closeRegionSelector()
+    } catch (error) {
+      console.error('Failed to close region selector:', error)
+    }
+  }
+})
+
 onMounted(async () => {
   await presetStore.loadPresets()
   
@@ -84,11 +98,17 @@ onMounted(async () => {
     sessionStore.isActive = state.active
     sessionStore.isPaused = state.paused
   })
+  
+  // 初始选项卡是录屏，如果模式需要，显示区域选择器
+  // RecordingPanel 会在 onMounted 中处理
 })
 
 onUnmounted(() => {
   if (unlistenKey) unlistenKey()
   if (unlistenState) unlistenState()
+  
+  // 组件卸载时隐藏区域选择器
+  ipc.closeRegionSelector().catch(err => console.error('Failed to close region selector on unmount:', err))
 })
 </script>
 

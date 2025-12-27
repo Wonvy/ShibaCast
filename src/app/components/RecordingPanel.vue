@@ -11,11 +11,11 @@
       </div>
 
       <div v-if="recordingMode === 'fullscreen'" class="screen-selector">
-        <label>选择显示器：</label>
+        <label>选择屏幕：</label>
         <select v-model="selectedScreenId" class="screen-select">
-          <option :value="null">所有显示器（主显示器）</option>
+          <option :value="null">所有屏幕（主屏幕）</option>
           <option v-for="screen in screens" :key="screen.id" :value="screen.id">
-            {{ screen.name }} {{ screen.is_primary ? '(主显示器)' : '' }} - {{ screen.width }}×{{ screen.height }}
+            {{ screen.name }} {{ screen.is_primary ? '(主屏幕)' : '' }} - {{ screen.width }}×{{ screen.height }}
           </option>
         </select>
         <button @click="refreshScreens" class="btn btn-secondary btn-sm">
@@ -175,19 +175,13 @@
       </div>
     </div>
 
-    <RecordingSelector 
-      v-if="isSelectingRegion"
-      :isSelecting="isSelectingRegion"
-      @select="handleRegionSelected"
-      @cancel="isSelectingRegion = false"
-    />
+    <!-- 区域选择器现在在独立的全屏窗口中显示 -->
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
-import RecordingSelector from './RecordingSelector.vue'
 import { 
   VideoCameraIcon, 
   StopIcon, 
@@ -298,53 +292,69 @@ const refreshWindows = async () => {
   }
 }
 
-const handleStartRecording = async () => {
-  if (recordingMode.value === 'region') {
-    // 显示全屏区域选择窗口
-    try {
-      await ipc.showRegionSelector()
-      // 监听区域选择结果
-      const unlistenSelected = await ipc.onRegionSelected((rect) => {
-        selectedRegion.value = rect
-        isSelectingRegion.value = false
-        setTimeout(() => {
-          startRecording()
-        }, 100)
-        unlistenSelected()
-      })
-      const unlistenCancelled = await ipc.onRegionSelectionCancelled(() => {
-        isSelectingRegion.value = false
-        unlistenCancelled()
-      })
-    } catch (error) {
-      console.error('Failed to show region selector:', error)
-      alert('无法显示区域选择器：' + error)
-    }
-    return
+const refreshScreens = async () => {
+  try {
+    const screenList = await ipc.getScreens()
+    screens.value = screenList.map(screen => ({
+      id: screen.id,
+      name: screen.name,
+      width: screen.width,
+      height: screen.height,
+      is_primary: screen.is_primary
+    }))
+  } catch (error) {
+    console.error('Failed to get screens:', error)
   }
+}
 
+const handleStartRecording = async () => {
+  // 直接开始录制，区域选择器会在 startRecording 中隐藏
   await startRecording()
 }
 
 const handleRegionSelected = (rect: { x: number; y: number; width: number; height: number }) => {
   selectedRegion.value = rect
+  // 不立即隐藏，等待点击录制按钮
+}
+
+const handleCancelRegionSelection = () => {
   isSelectingRegion.value = false
-  // 延迟一下再开始录制，让选择器完全关闭
-  setTimeout(() => {
-    startRecording()
-  }, 100)
+  selectedRegion.value = null
 }
 
 const startRecording = async () => {
   try {
+    // 区域模式必须选择区域
+    if (recordingMode.value === 'region' && !selectedRegion.value) {
+      alert('请先选择录制区域')
+      return
+    }
+
     // 确保录屏目录存在，使用选择的文件夹或默认文件夹
     const timestamp = Date.now()
     const format = recordingOptions.value.format || 'mp4'
     const folder = outputFolder.value || 'recordings'
     const outputPath = `${folder}/recording_${timestamp}.${format}`
     
+    // 隐藏区域选择器窗口（点击录制后才隐藏）
+    if (isSelectingRegion.value) {
+      try {
+        await ipc.closeRegionSelector()
+      } catch (error) {
+        console.error('Failed to close region selector:', error)
+      }
+      isSelectingRegion.value = false
+    }
+    
+    // 确定录制模式
+    let finalMode: 'fullscreen' | 'region' | 'window' = recordingMode.value
+    if (recordingMode.value === 'fullscreen' && selectedRegion.value) {
+      // 如果全屏模式下选择了区域，则使用区域模式
+      finalMode = 'region'
+    }
+    
     await ipc.startRecording({
-      mode: recordingMode.value,
+      mode: finalMode,
       rect: selectedRegion.value ? {
         x: Math.round(selectedRegion.value.x),
         y: Math.round(selectedRegion.value.y),
@@ -355,7 +365,7 @@ const startRecording = async () => {
       output_path: outputPath,
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
       quality: recordingOptions.value.quality || 'high', // 清晰度设置
-      screen_id: recordingMode.value === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
+      screen_id: finalMode === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
       record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
     })
     
@@ -420,6 +430,23 @@ const handleStopRecording = async () => {
   }
 }
 
+// 先注册 onUnmounted，避免在异步函数中注册导致的问题
+let unlistenSelected: (() => void) | null = null
+let unlistenCancelled: (() => void) | null = null
+
+onUnmounted(() => {
+  if (unlistenSelected) unlistenSelected()
+  if (unlistenCancelled) unlistenCancelled()
+  
+  // 组件卸载时隐藏区域选择器窗口
+  // 注意：如果切换到其他选项卡，MainView 也会处理隐藏
+  // 但这里作为保险，确保组件销毁时窗口也被隐藏
+  if (isSelectingRegion.value) {
+    ipc.closeRegionSelector().catch(err => console.error('Failed to close region selector on unmount:', err))
+    isSelectingRegion.value = false
+  }
+})
+
 onMounted(async () => {
   // 从本地存储加载保存文件夹
   const savedFolder = localStorage.getItem('recording_output_folder')
@@ -427,17 +454,77 @@ onMounted(async () => {
     outputFolder.value = savedFolder
   }
   
+  // 延迟一下，确保后端 setup 完成
+  await new Promise(resolve => setTimeout(resolve, 100))
+  
   // 加载窗口列表和显示器列表
-  await refreshWindows()
-  await refreshScreens()
+  try {
+    await refreshWindows()
+  } catch (error) {
+    console.error('Failed to refresh windows:', error)
+  }
+  try {
+    await refreshScreens()
+  } catch (error) {
+    console.error('Failed to refresh screens:', error)
+  }
+  
+  // 监听区域选择事件
+  try {
+    unlistenSelected = await ipc.onRegionSelected((rect) => {
+      selectedRegion.value = rect
+      // 不关闭窗口，保持显示直到点击录制
+    })
+    
+    unlistenCancelled = await ipc.onRegionSelectionCancelled(() => {
+      isSelectingRegion.value = false
+      selectedRegion.value = null
+    })
+  } catch (error) {
+    console.error('Failed to set up region selection listeners:', error)
+  }
+  
+  // 初始模式为全屏，显示区域选择器窗口
+  if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
+    try {
+      // 再延迟一下，确保窗口已创建
+      await new Promise(resolve => setTimeout(resolve, 200))
+      await ipc.showRegionSelector()
+      isSelectingRegion.value = true
+    } catch (error) {
+      console.error('Failed to show region selector:', error)
+    }
+  }
 })
 
 // 监听模式变化
-watch(recordingMode, (newMode) => {
+watch(recordingMode, async (newMode, oldMode) => {
   if (newMode === 'window') {
     refreshWindows()
+    // 窗口模式隐藏区域选择器窗口
+    try {
+      await ipc.closeRegionSelector()
+    } catch (error) {
+      console.error('Failed to close region selector:', error)
+    }
+    isSelectingRegion.value = false
+    // 窗口模式不清空区域，保留之前的选择
+    // selectedRegion.value = null
+  } else if (newMode === 'fullscreen' || newMode === 'region') {
+    // 全屏或区域模式立即显示区域选择器窗口
+    try {
+      await ipc.showRegionSelector()
+      isSelectingRegion.value = true
+      
+      // 如果从窗口模式切换过来，且之前没有选择区域，初始化一个默认区域
+      if (oldMode === 'window' && !selectedRegion.value) {
+        // 区域会在 RegionSelectorView 的 onMounted 中自动初始化
+      }
+    } catch (error) {
+      console.error('Failed to show region selector:', error)
+    }
   }
-})
+}, { immediate: false })
 </script>
 
 <style scoped>

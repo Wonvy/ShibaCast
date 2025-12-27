@@ -191,6 +191,15 @@ unsafe extern "system" fn mouse_hook_proc(
                 button: Some(MouseButton::Left),
                 delta: None,
             }),
+            WM_LBUTTONUP => Some(MouseEvent {
+                // 用于识别拖拽结束（region-selector 需要依赖这个来恢复点击穿透）
+                event_type: MouseEventType::DragEnd,
+                x,
+                y,
+                timestamp,
+                button: Some(MouseButton::Left),
+                delta: None,
+            }),
             WM_RBUTTONDOWN => Some(MouseEvent {
                 event_type: MouseEventType::RightClick,
                 x,
@@ -237,8 +246,13 @@ unsafe extern "system" fn mouse_hook_proc(
         };
 
         if let Some(e) = event {
-            if let Some(sender) = &GLOBAL_MOUSE_SENDER {
-                let _ = sender.send(e);
+            unsafe {
+                // SAFETY: This is safe because we only read from the static and don't create
+                // a mutable reference. The static is only modified during initialization.
+                let sender_ptr = &raw const GLOBAL_MOUSE_SENDER;
+                if let Some(sender) = (*sender_ptr).as_ref() {
+                    let _ = sender.send(e);
+                }
             }
         }
     }

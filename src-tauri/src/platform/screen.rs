@@ -13,6 +13,7 @@ pub struct ScreenInfo {
 
 pub trait ScreenDetector: Send {
     fn get_screens(&self) -> Result<Vec<ScreenInfo>, Box<dyn std::error::Error>>;
+    #[allow(dead_code)]
     fn get_screen_at_point(&self, x: i32, y: i32) -> Result<Option<ScreenInfo>, Box<dyn std::error::Error>>;
 }
 
@@ -36,6 +37,7 @@ pub fn create_screen_detector() -> Box<dyn ScreenDetector> {
     Box::new(UnsupportedScreenDetector)
 }
 
+#[allow(dead_code)]
 struct UnsupportedScreenDetector;
 
 impl ScreenDetector for UnsupportedScreenDetector {

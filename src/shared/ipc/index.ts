@@ -82,6 +82,8 @@ export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | nul
 export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
 export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')
 export const cancelRegionSelection = (): Promise<void> => invoke('cancel_region_selection')
+export const setRegionSelectorClickThrough = (ignore: boolean): Promise<void> => 
+  invoke('set_region_selector_click_through', { ignore })
 
 export const onRegionSelected = (callback: (rect: RecordingRect) => void) => {
   return listen<{ rect: RecordingRect }>('region-selected', (event) => {

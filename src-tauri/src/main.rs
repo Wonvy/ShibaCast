@@ -8,7 +8,7 @@ mod services;
 
 use crate::commands::debug::EventBusState;
 use crate::commands::preset::PresetState;
-use crate::commands::recording::RecordingState;
+use crate::commands::recording::{RecordingState, RegionSelectorControllerState};
 use crate::commands::session::SessionState;
 use crate::core::event_bus::EventBus;
 use crate::services::recording_service::RecordingService;
@@ -75,9 +75,26 @@ fn main() {
                 service: recording_service,
             });
             log::debug!("录制服务已初始化");
+
+            // region-selector 交互控制状态（用于点击穿透 + 仅交互区域可拖拽）
+            app.manage(RegionSelectorControllerState::new());
             
             // 设置窗口事件监听
             setup_window_handlers(app)?;
+            
+            // 设置主窗口在主屏幕居中（窗口初始为隐藏，设置位置后显示）
+            if let Some(main_window) = app.get_webview_window("main") {
+                // 设置居中位置
+                if let Err(e) = center_main_window_internal(app.handle()) {
+                    log::warn!("设置窗口居中位置失败: {}", e);
+                } else {
+                    // 位置设置成功后显示窗口
+                    if let Err(e) = main_window.show() {
+                        log::warn!("显示窗口失败: {}", e);
+                    }
+                }
+            }
+            
             log::info!("应用初始化完成");
             
             Ok(())
@@ -108,6 +125,7 @@ fn main() {
             commands::recording::show_region_selector,
             commands::recording::close_region_selector,
             commands::recording::cancel_region_selection,
+            commands::recording::set_region_selector_click_through,
             commands::recording::region_selected,
             commands::recording::get_log_file_path,
             commands::recording::read_log_file,
@@ -138,5 +156,52 @@ fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Err
     }
     
     Ok(())
+}
+
+fn center_main_window_internal(app_handle: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::platform::screen::create_screen_detector;
+    
+    // 获取主窗口
+    let main_window = app_handle.get_webview_window("main")
+        .ok_or("Main window not found")?;
+    
+    // 获取窗口大小
+    let window_size = main_window.inner_size()
+        .map_err(|e| format!("Failed to get window size: {}", e))?;
+    let window_width = window_size.width as i32;
+    let window_height = window_size.height as i32;
+    
+    // 获取屏幕信息
+    let detector = create_screen_detector();
+    let screens = detector.get_screens()
+        .map_err(|e| format!("Failed to get screens: {}", e))?;
+    
+    // 找到主屏幕
+    let primary_screen = screens.iter()
+        .find(|s| s.is_primary)
+        .or_else(|| screens.first())
+        .ok_or("No screen found")?;
+    
+    // 计算居中位置
+    // 注意：ScreenInfo 中的 x, y 是屏幕在工作区中的位置
+    let center_x = primary_screen.x + (primary_screen.width as i32 - window_width) / 2;
+    let center_y = primary_screen.y + (primary_screen.height as i32 - window_height) / 2;
+    
+    // 设置窗口位置
+    main_window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+        x: center_x,
+        y: center_y,
+    }))
+    .map_err(|e| format!("Failed to set window position: {}", e))?;
+    
+    log::debug!("主窗口已居中到主屏幕: ({}, {})", center_x, center_y);
+    
+    Ok(())
+}
+
+// 保留原函数以保持兼容性（如果需要）
+#[allow(dead_code)]
+fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    center_main_window_internal(app.handle())
 }
 

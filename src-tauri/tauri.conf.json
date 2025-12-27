@@ -16,6 +16,7 @@
         "height": 800,
         "resizable": true,
         "fullscreen": false,
+        "visible": false,
         "label": "main"
       },
       {
@@ -35,7 +36,7 @@
         "url": "overlay.html"
       },
       {
-        "title": "ShibaCast Region Selector",
+        "title": "",
         "width": 1920,
         "height": 1080,
         "resizable": false,

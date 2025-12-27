@@ -1,10 +1,243 @@
 use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService, WindowInfo};
+use crate::platform::mouse_hook::{create_mouse_hook, MouseButton, MouseEventType, MouseHook};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct RecordingState {
     pub service: Arc<Mutex<RecordingService>>,
+}
+
+/// 控制 region-selector 窗口“仅交互区域可点”的逻辑：
+/// - 默认窗口点击穿透（不影响下层窗口操作）
+/// - 鼠标在控制点/边框/中间图标附近时，自动取消点击穿透以便拖拽
+/// - 鼠标左键按下后，保持不穿透直到松开，避免拖拽过程中被重新穿透打断
+pub struct RegionSelectorControllerState {
+    rect: Arc<Mutex<Option<RecordingRect>>>,
+    running: Arc<AtomicBool>,
+    hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
+    worker: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+impl RegionSelectorControllerState {
+    pub fn new() -> Self {
+        Self {
+            rect: Arc::new(Mutex::new(None)),
+            running: Arc::new(AtomicBool::new(false)),
+            hook: Arc::new(Mutex::new(None)),
+            worker: Mutex::new(None),
+        }
+    }
+}
+
+fn is_point_in_interactive_area(
+    mouse_x: i32,
+    mouse_y: i32,
+    window_x: i32,
+    window_y: i32,
+    scale_factor: f64,
+    rect: &RecordingRect,
+) -> bool {
+    // 前端 CSS 常量（单位：CSS px）
+    let handle_size_css: f64 = 10.0;
+    let handle_offset_css: f64 = 4.0;
+    let icon_size_css: f64 = 24.0;
+    let border_band_css: f64 = 6.0; // selection-resize-border 的厚度
+
+    // 转为屏幕物理像素
+    let rx = window_x + (rect.x as f64 * scale_factor).round() as i32;
+    let ry = window_y + (rect.y as f64 * scale_factor).round() as i32;
+    let rw = ((rect.width as f64) * scale_factor).round() as i32;
+    let rh = ((rect.height as f64) * scale_factor).round() as i32;
+
+    if rw <= 0 || rh <= 0 {
+        return false;
+    }
+
+    let handle_half = ((handle_size_css * scale_factor).round() as i32).max(6) / 2;
+    let icon_half = ((icon_size_css * scale_factor).round() as i32).max(10) / 2;
+    let off = (handle_offset_css * scale_factor).round() as i32;
+    let band = (border_band_css * scale_factor).round() as i32;
+
+    // 中间移动图标：以中心点为基准命中
+    let cx = rx + rw / 2;
+    let cy = ry + rh / 2;
+    if (mouse_x - cx).abs() <= icon_half && (mouse_y - cy).abs() <= icon_half {
+        return true;
+    }
+
+    // 8 个控制点：以控制点中心为基准命中
+    let points = [
+        (rx + off, ry + off),                     // nw
+        (rx + rw / 2, ry + off),                  // n
+        (rx + rw - off, ry + off),                // ne
+        (rx + off, ry + rh / 2),                  // w
+        (rx + rw - off, ry + rh / 2),             // e
+        (rx + off, ry + rh - off),                // sw
+        (rx + rw / 2, ry + rh - off),             // s
+        (rx + rw - off, ry + rh - off),           // se
+    ];
+
+    for (px, py) in points {
+        if (mouse_x - px).abs() <= handle_half && (mouse_y - py).abs() <= handle_half {
+            return true;
+        }
+    }
+
+    // 边框拖拽区域（用于“区域模式”的边框调整）
+    // 上边
+    if mouse_x >= rx && mouse_x <= rx + rw && mouse_y >= ry - band / 2 && mouse_y <= ry + band / 2 {
+        return true;
+    }
+    // 下边
+    if mouse_x >= rx && mouse_x <= rx + rw && mouse_y >= ry + rh - band / 2 && mouse_y <= ry + rh + band / 2 {
+        return true;
+    }
+    // 左边
+    if mouse_y >= ry && mouse_y <= ry + rh && mouse_x >= rx - band / 2 && mouse_x <= rx + band / 2 {
+        return true;
+    }
+    // 右边
+    if mouse_y >= ry && mouse_y <= ry + rh && mouse_x >= rx + rw - band / 2 && mouse_x <= rx + rw + band / 2 {
+        return true;
+    }
+
+    false
+}
+
+fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
+    // 已在运行则直接返回
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+
+    // 初始化并启动鼠标钩子（注意：该项目的 WindowsMouseHook 使用全局静态变量，只允许单实例运行）
+    {
+        let mut hook_guard = state.hook.lock().map_err(|_| "Failed to lock hook state".to_string())?;
+        if hook_guard.is_none() {
+            let mut hook = create_mouse_hook();
+            hook.start().map_err(|e| format!("Failed to start mouse hook: {}", e))?;
+            *hook_guard = Some(hook);
+        }
+    }
+
+    let running = state.running.clone();
+    let rect = state.rect.clone();
+    let hook_arc = state.hook.clone();
+
+    let worker = thread::spawn(move || {
+        let mut locked = false;
+        let mut last_ignore: Option<bool> = None;
+
+        while running.load(Ordering::SeqCst) {
+            // 尝试从 hook 读取事件
+            let event_opt = {
+                let hook_guard = match hook_arc.lock() {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+
+                if let Some(ref h) = *hook_guard {
+                    match h.receiver().try_recv() {
+                        Ok(e) => Some(e),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                } else {
+                    break
+                }
+            };
+
+            if let Some(e) = event_opt {
+                let mouse_x = e.x;
+                let mouse_y = e.y;
+
+                // 读取当前 rect
+                let rect_opt = {
+                    let g = rect.lock().ok();
+                    g.and_then(|v| (*v).clone())
+                };
+
+                // 如果没有 rect，就保持完全穿透
+                if rect_opt.is_none() {
+                    if let Some(win) = app.get_webview_window("region-selector") {
+                        let _ = win.set_ignore_cursor_events(true);
+                    }
+                    last_ignore = Some(true);
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+
+                let rect_val = rect_opt.unwrap();
+
+                let win = match app.get_webview_window("region-selector") {
+                    Some(w) => w,
+                    None => {
+                        thread::sleep(Duration::from_millis(20));
+                        continue;
+                    }
+                };
+
+                // 获取窗口屏幕位置与缩放
+                let (wx, wy, sf) = match (win.outer_position(), win.scale_factor()) {
+                    (Ok(pos), Ok(sf)) => (pos.x, pos.y, sf),
+                    _ => (0, 0, 1.0),
+                };
+
+                let is_over = is_point_in_interactive_area(mouse_x, mouse_y, wx, wy, sf, &rect_val);
+
+                // 锁定逻辑：左键按下时如果命中交互区域，则锁定到左键松开
+                if matches!(e.event_type, MouseEventType::Click) && matches!(e.button, Some(MouseButton::Left)) {
+                    if is_over {
+                        locked = true;
+                    }
+                }
+                if matches!(e.event_type, MouseEventType::DragEnd) && matches!(e.button, Some(MouseButton::Left)) {
+                    locked = false;
+                }
+
+                let should_ignore = if locked { false } else { !is_over };
+
+                if last_ignore != Some(should_ignore) {
+                    let _ = win.set_ignore_cursor_events(should_ignore);
+                    last_ignore = Some(should_ignore);
+                }
+            } else {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        // 退出时恢复穿透（避免残留）
+        if let Some(win) = app.get_webview_window("region-selector") {
+            let _ = win.set_ignore_cursor_events(true);
+        }
+    });
+
+    if let Ok(mut w) = state.worker.lock() {
+        *w = Some(worker);
+    }
+
+    Ok(())
+}
+
+fn stop_region_selector_controller(state: &RegionSelectorControllerState) {
+    state.running.store(false, Ordering::SeqCst);
+
+    if let Ok(mut w) = state.worker.lock() {
+        if let Some(handle) = w.take() {
+            let _ = handle.join();
+        }
+    }
+
+    // 停止并释放 hook，避免与录制时的鼠标钩子冲突
+    if let Ok(mut hook_guard) = state.hook.lock() {
+        if let Some(mut hook) = hook_guard.take() {
+            let _ = hook.stop();
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -24,8 +257,12 @@ pub fn start_recording(
     request: StartRecordingRequest,
     _app: AppHandle,
     state: State<'_, RecordingState>,
+    region_selector_controller: State<'_, RegionSelectorControllerState>,
 ) -> Result<(), String> {
     log::info!("收到开始录制请求 - 模式: {}, 输出路径: {}", request.mode, request.output_path);
+
+    // 开始录制前，确保 region-selector 控制线程与鼠标钩子已停止，避免 Windows 钩子单实例冲突
+    stop_region_selector_controller(region_selector_controller.inner());
     
     let mode = match request.mode.as_str() {
         "fullscreen" => RecordingMode::FullScreen,
@@ -93,25 +330,56 @@ pub fn get_windows(state: State<'_, RecordingState>) -> Result<Vec<WindowInfo>, 
 }
 
 #[tauri::command]
-pub fn show_region_selector(app: AppHandle) -> Result<(), String> {
-    // 如果窗口不存在，返回错误（窗口应该在配置中定义）
-    // 注意：窗口可能在 setup 完成前就存在，但此时 AppState 可能还未初始化
-    let window = app.get_webview_window("region-selector")
-        .ok_or_else(|| "Region selector window not found".to_string())?;
+pub fn show_region_selector(
+    app: AppHandle,
+    controller: State<'_, RegionSelectorControllerState>,
+) -> Result<(), String> {
+    // 如果窗口不存在，尝试创建它
+    let window = if let Some(w) = app.get_webview_window("region-selector") {
+        w
+    } else {
+        // 窗口不存在，尝试从配置创建
+        // 注意：在 Tauri 2.0 中，窗口应该在配置中定义，但如果不存在，我们可以尝试创建
+        return Err("Region selector window not found. Please ensure the window is defined in tauri.conf.json".to_string());
+    };
     
+    // 禁用标题栏（装饰）
+    window.set_decorations(false)
+        .map_err(|e| e.to_string())?;
     // 设置为全屏并显示
     window.set_fullscreen(true)
         .map_err(|e| e.to_string())?;
     window.show()
         .map_err(|e| e.to_string())?;
-    window.set_focus()
+
+    // 默认开启窗口点击穿透；具体是否需要接收鼠标事件由 Rust 侧全局鼠标钩子动态决定
+    // （前端无法在穿透开启时接收 mouseenter/mousedown，因此必须由后端判断）
+    window.set_ignore_cursor_events(true)
         .map_err(|e| e.to_string())?;
+
+    // 启动控制线程（如果已启动则是 no-op）
+    start_region_selector_controller(app.clone(), controller.inner())?;
     
     Ok(())
 }
 
 #[tauri::command]
-pub fn close_region_selector(app: AppHandle) -> Result<(), String> {
+pub fn set_region_selector_click_through(ignore: bool, app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("region-selector") {
+        window.set_ignore_cursor_events(ignore)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn close_region_selector(
+    app: AppHandle,
+    controller: State<'_, RegionSelectorControllerState>,
+) -> Result<(), String> {
+    // 先停控制线程与鼠标钩子，避免资源占用/影响其他功能
+    stop_region_selector_controller(controller.inner());
+
     if let Some(window) = app.get_webview_window("region-selector") {
         window.hide()
             .map_err(|e| e.to_string())?;
@@ -135,7 +403,16 @@ pub struct RegionSelectedEvent {
 }
 
 #[tauri::command]
-pub fn region_selected(rect: RecordingRect, app: AppHandle) -> Result<(), String> {
+pub fn region_selected(
+    rect: RecordingRect,
+    app: AppHandle,
+    controller: State<'_, RegionSelectorControllerState>,
+) -> Result<(), String> {
+    // 更新控制器中的当前 rect（用于命中测试）
+    if let Ok(mut g) = controller.rect.lock() {
+        *g = Some(rect.clone());
+    }
+
     // 发送选择结果到主窗口
     if let Some(main_window) = app.get_webview_window("main") {
         main_window.emit("region-selected", RegionSelectedEvent { rect })

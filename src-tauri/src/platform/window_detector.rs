@@ -11,6 +11,7 @@ pub struct WindowInfo {
 }
 
 pub trait WindowDetector: Send {
+    #[allow(dead_code)]
     fn get_windows(&self) -> Result<Vec<WindowInfo>, Box<dyn std::error::Error>>;
     fn get_window_at_point(&self, x: i32, y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>>;
 }
@@ -35,6 +36,7 @@ pub fn create_window_detector() -> Box<dyn WindowDetector> {
     Box::new(UnsupportedWindowDetector)
 }
 
+#[allow(dead_code)]
 struct UnsupportedWindowDetector;
 
 impl WindowDetector for UnsupportedWindowDetector {
@@ -58,6 +60,7 @@ mod windows_impl {
     };
 
     pub struct WindowsWindowDetector {
+        #[allow(dead_code)]
         windows: std::sync::Mutex<Vec<WindowInfo>>,
     }
 
@@ -133,6 +136,7 @@ mod windows_impl {
         }
     }
 
+    #[allow(dead_code)]
     unsafe extern "system" fn enum_window_callback(
         hwnd: HWND,
         lparam: LPARAM,

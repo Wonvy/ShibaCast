@@ -67,6 +67,7 @@ pub fn create_mouse_hook() -> Box<dyn MouseHook> {
     Box::new(UnsupportedMouseHook)
 }
 
+#[allow(dead_code)]
 struct UnsupportedMouseHook;
 
 impl MouseHook for UnsupportedMouseHook {

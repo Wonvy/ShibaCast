@@ -1,9 +1,9 @@
 <template>
   <div v-if="isSelecting" class="recording-selector-overlay" @mousedown="startSelection" @mousemove="updateSelection" @mouseup="endSelection" @mouseleave="endSelection">
-    <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
+      <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
       <div class="selection-info">
         <div class="selection-size">{{ selectionSize }}</div>
-        <div class="selection-hint">按 ESC 取消，松开鼠标确认选择</div>
+        <div class="selection-hint">按 ESC 取消，拖动边框调整大小，拖动中心移动位置，点击录制按钮开始</div>
       </div>
       <div class="selection-handles">
         <div class="handle handle-nw" @mousedown.stop="startResize('nw', $event)"></div>
@@ -11,6 +11,7 @@
         <div class="handle handle-sw" @mousedown.stop="startResize('sw', $event)"></div>
         <div class="handle handle-se" @mousedown.stop="startResize('se', $event)"></div>
       </div>
+      <div class="selection-drag-area" @mousedown.stop="startDrag($event)"></div>
     </div>
     <div v-if="hoveredWindow" class="window-highlight" :style="windowStyle"></div>
   </div>
@@ -38,8 +39,10 @@ const emit = defineEmits<{
 const selectionRect = ref<Rect | null>(null)
 const startPos = ref<{ x: number; y: number } | null>(null)
 const isResizing = ref(false)
+const isDragging = ref(false)
 const resizeHandle = ref<string | null>(null)
 const resizeStart = ref<{ x: number; y: number; rect: Rect } | null>(null)
+const dragStart = ref<{ x: number; y: number; rect: Rect } | null>(null)
 const hoveredWindow = ref<Rect | null>(null)
 
 const rectStyle = computed(() => {
@@ -68,7 +71,11 @@ const selectionSize = computed(() => {
 })
 
 const startSelection = (e: MouseEvent) => {
-  if (isResizing.value) return
+  if (isResizing.value || isDragging.value) return
+  // 如果已经有选择区域，不重新创建
+  if (selectionRect.value && selectionRect.value.width > 0 && selectionRect.value.height > 0) {
+    return
+  }
   startPos.value = { x: e.clientX, y: e.clientY }
   selectionRect.value = {
     x: e.clientX,
@@ -78,7 +85,50 @@ const startSelection = (e: MouseEvent) => {
   }
 }
 
+const startDrag = (e: MouseEvent) => {
+  if (!selectionRect.value || isResizing.value) return
+  e.stopPropagation()
+  e.preventDefault()
+  isDragging.value = true
+  dragStart.value = {
+    x: e.clientX,
+    y: e.clientY,
+    rect: { ...selectionRect.value },
+  }
+  
+  // 添加全局鼠标事件监听
+  const handleMouseMove = (e: MouseEvent) => {
+    if (!isDragging.value || !dragStart.value || !selectionRect.value) return
+    const dx = e.clientX - dragStart.value.x
+    const dy = e.clientY - dragStart.value.y
+    
+    selectionRect.value = {
+      ...dragStart.value.rect,
+      x: dragStart.value.rect.x + dx,
+      y: dragStart.value.rect.y + dy,
+    }
+    
+    // 实时更新选择
+    emit('select', selectionRect.value)
+  }
+  
+  const handleMouseUp = () => {
+    isDragging.value = false
+    dragStart.value = null
+    document.removeEventListener('mousemove', handleMouseMove)
+    document.removeEventListener('mouseup', handleMouseUp)
+  }
+  
+  document.addEventListener('mousemove', handleMouseMove)
+  document.addEventListener('mouseup', handleMouseUp)
+}
+
 const updateSelection = (e: MouseEvent) => {
+  if (isDragging.value) {
+    // 拖动逻辑在 startDrag 中处理
+    return
+  }
+  
   if (isResizing.value && resizeHandle.value && resizeStart.value && selectionRect.value) {
     const dx = e.clientX - resizeStart.value.x
     const dy = e.clientY - resizeStart.value.y
@@ -101,6 +151,8 @@ const updateSelection = (e: MouseEvent) => {
     
     if (newRect.width > 10 && newRect.height > 10 && newRect.x >= 0 && newRect.y >= 0) {
       selectionRect.value = newRect
+      // 实时更新选择
+      emit('select', selectionRect.value)
     }
     return
   }
@@ -125,15 +177,26 @@ const endSelection = (e: MouseEvent) => {
     isResizing.value = false
     resizeHandle.value = null
     resizeStart.value = null
+    if (selectionRect.value) {
+      emit('select', selectionRect.value)
+    }
+    return
+  }
+  
+  if (isDragging.value) {
+    isDragging.value = false
+    dragStart.value = null
+    if (selectionRect.value) {
+      emit('select', selectionRect.value)
+    }
     return
   }
   
   if (selectionRect.value && selectionRect.value.width > 10 && selectionRect.value.height > 10) {
-    // 双击确认选择
-    if (e.detail === 2) {
-      emit('select', selectionRect.value)
-    }
-  } else {
+    // 选择完成后自动确认
+    emit('select', selectionRect.value)
+  } else if (!isDragging.value && !isResizing.value) {
+    // 只有在不是拖动或调整大小时才清除
     selectionRect.value = null
   }
   
@@ -161,6 +224,9 @@ const startResize = (handle: string, e: MouseEvent) => {
     isResizing.value = false
     resizeHandle.value = null
     resizeStart.value = null
+    if (selectionRect.value) {
+      emit('select', selectionRect.value)
+    }
     document.removeEventListener('mousemove', handleMouseMove)
     document.removeEventListener('mouseup', handleMouseUp)
   }
@@ -223,10 +289,11 @@ onUnmounted(() => {
 
 .selection-rect {
   position: absolute;
-  border: 2px solid var(--accent);
-  background: rgba(74, 158, 255, 0.1);
-  box-shadow: 0 0 0 1px rgba(74, 158, 255, 0.3), inset 0 0 20px rgba(74, 158, 255, 0.1);
+  border: 3px solid #4caf50; /* 绿色边框，类似 OCam */
+  background: rgba(76, 175, 80, 0.1); /* 绿色半透明背景 */
+  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3), inset 0 0 20px rgba(76, 175, 80, 0.1);
   pointer-events: none;
+  animation: pulse-border-green 1.5s ease-in-out infinite;
 }
 
 .selection-info {
@@ -244,7 +311,7 @@ onUnmounted(() => {
 
 .selection-size {
   font-weight: 600;
-  color: var(--accent);
+  color: #4caf50; /* 绿色文字 */
 }
 
 .selection-hint {
@@ -261,16 +328,27 @@ onUnmounted(() => {
   bottom: 0;
 }
 
+.selection-drag-area {
+  position: absolute;
+  top: 30px; /* 避开信息栏 */
+  left: 0;
+  right: 0;
+  bottom: 0;
+  cursor: move;
+  pointer-events: all;
+}
+
 .handle {
   position: absolute;
   width: 12px;
   height: 12px;
-  background: var(--accent);
+  background: #4caf50; /* 绿色调整手柄 */
   border: 2px solid rgba(26, 26, 26, 0.9);
   border-radius: 50%;
   cursor: pointer;
   pointer-events: all;
   transition: transform 0.2s;
+  box-shadow: 0 0 4px rgba(76, 175, 80, 0.5);
 }
 
 .handle:hover {

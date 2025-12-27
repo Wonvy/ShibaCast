@@ -1,44 +1,141 @@
 <template>
   <div
     class="region-selector-view"
-    @mousedown="startSelection"
-    @mousemove="updateSelection"
-    @mouseup="endSelection"
-    @mouseleave="endSelection"
+    style="pointer-events: none;"
   >
+    <!-- 区域模式：添加透明覆盖层用于捕获鼠标事件创建新区域 -->
+    <div
+      v-if="!isFullscreenMode"
+      class="region-selection-overlay"
+      @mousedown="startSelection"
+      @mousemove="updateSelection"
+      @mouseup="endSelection"
+      @mouseleave="endSelection"
+      style="pointer-events: auto;"
+    ></div>
+    <!-- 全屏模式：只在锚点区域响应鼠标事件 -->
+    <div
+      v-if="isFullscreenMode"
+      class="region-selection-overlay"
+      @mousemove="updateSelection"
+      style="pointer-events: none;"
+    ></div>
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
       <div class="selection-info">
         <div class="selection-size">{{ selectionSize }}</div>
-        <div class="selection-hint">拖动可移动，拖拽角可缩放；Enter 确认，ESC 取消</div>
-        <div class="selection-actions">
-          <button class="action-btn action-confirm" type="button" @click.stop="confirmSelection">
-            确认
-          </button>
-          <button class="action-btn action-cancel" type="button" @click.stop="cancelSelection">
-            取消
-          </button>
-        </div>
+        <div class="selection-hint">拖动可移动，拖拽角可缩放；点击录制按钮开始录制，ESC 取消</div>
+        <!-- 移除确认按钮，点击录制按钮后才会隐藏 -->
+      </div>
+      <!-- 中间的移动图标 -->
+      <div 
+        class="move-icon"
+        @mousedown.stop.prevent="startMove"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      >
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 2V6M12 18V22M2 12H6M18 12H22" stroke="#4caf50" stroke-width="2" stroke-linecap="round"/>
+          <path d="M12 2L10 4L12 6L14 4L12 2Z" fill="#4caf50"/>
+          <path d="M12 18L10 20L12 22L14 20L12 18Z" fill="#4caf50"/>
+          <path d="M2 12L4 10L6 12L4 14L2 12Z" fill="#4caf50"/>
+          <path d="M18 12L20 10L22 12L20 14L18 12Z" fill="#4caf50"/>
+        </svg>
       </div>
       <div class="selection-handles">
-        <div class="handle handle-nw" @mousedown.stop="startResize('nw', $event)"></div>
-        <div class="handle handle-ne" @mousedown.stop="startResize('ne', $event)"></div>
-        <div class="handle handle-sw" @mousedown.stop="startResize('sw', $event)"></div>
-        <div class="handle handle-se" @mousedown.stop="startResize('se', $event)"></div>
+        <!-- 全屏模式：显示8个锚点（四个角 + 上下左右），锚点在边框内 -->
+        <template v-if="isFullscreenMode">
+          <div 
+            class="handle handle-nw" 
+            @mousedown.stop="startResize('nw', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-ne" 
+            @mousedown.stop="startResize('ne', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-sw" 
+            @mousedown.stop="startResize('sw', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-se" 
+            @mousedown.stop="startResize('se', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-n" 
+            @mousedown.stop="startResize('n', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-s" 
+            @mousedown.stop="startResize('s', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-w" 
+            @mousedown.stop="startResize('w', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+          <div 
+            class="handle handle-e" 
+            @mousedown.stop="startResize('e', $event)"
+            @mouseenter="handleMouseEnterInteractive"
+            @mouseleave="handleMouseLeaveInteractive"
+          ></div>
+        </template>
+        <!-- 区域模式：不显示锚点，只能通过拖拽边框调整大小 -->
       </div>
     </div>
-    <div
-      v-if="selectionRect"
-      class="selection-drag-area"
-      :style="rectStyle"
-      @mousedown.stop.prevent="startMove"
-    ></div>
-    <div v-if="hoveredWindow" class="window-highlight" :style="windowStyle"></div>
+    <!-- 区域模式：可以通过拖拽边框调整大小 -->
+    <template v-if="!isFullscreenMode && selectionRect">
+      <div
+        class="selection-resize-border selection-resize-n"
+        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y - 3}px`, width: `${selectionRect.width}px`, height: '6px' }"
+        @mousedown.stop="startResize('n', $event)"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      ></div>
+      <div
+        class="selection-resize-border selection-resize-s"
+        :style="{ left: `${selectionRect.x}px`, top: `${selectionRect.y + selectionRect.height - 3}px`, width: `${selectionRect.width}px`, height: '6px' }"
+        @mousedown.stop="startResize('s', $event)"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      ></div>
+      <div
+        class="selection-resize-border selection-resize-w"
+        :style="{ left: `${selectionRect.x - 3}px`, top: `${selectionRect.y}px`, width: '6px', height: `${selectionRect.height}px` }"
+        @mousedown.stop="startResize('w', $event)"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      ></div>
+      <div
+        class="selection-resize-border selection-resize-e"
+        :style="{ left: `${selectionRect.x + selectionRect.width - 3}px`, top: `${selectionRect.y}px`, width: '6px', height: `${selectionRect.height}px` }"
+        @mousedown.stop="startResize('e', $event)"
+        @mouseenter="handleMouseEnterInteractive"
+        @mouseleave="handleMouseLeaveInteractive"
+      ></div>
+    </template>
+    <!-- 拖动区域已移除，改用中间的移动图标 -->
+    <!-- 移除窗口高亮显示（蓝色虚线） -->
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import * as ipc from '@/shared/ipc'
 
 interface Rect {
   x: number
@@ -56,6 +153,8 @@ const resizeStart = ref<{ x: number; y: number; rect: Rect } | null>(null)
 const isMoving = ref(false)
 const moveStart = ref<{ x: number; y: number; rect: Rect } | null>(null)
 const hoveredWindow = ref<Rect | null>(null)
+// 检测是否为全屏模式（通过检查是否有初始区域，如果没有则是全屏模式）
+const isFullscreenMode = ref(false)
 
 const rectStyle = computed(() => {
   if (!selectionRect.value) return {}
@@ -83,8 +182,18 @@ const selectionSize = computed(() => {
 })
 
 const startSelection = (e: MouseEvent) => {
+  // 如果点击的不是空白区域（比如点击了锚点、边框等），不处理
+  if (e.target !== e.currentTarget) {
+    return
+  }
+  
   if (isResizing.value || isMoving.value) return
-  // 点击空白处重新开始选择
+  // 全屏模式不允许通过拖拽创建新区域，只能通过锚点调整
+  if (isFullscreenMode.value && !selectionRect.value) {
+    return
+  }
+  
+  // 区域模式：点击空白处重新开始选择
   startPos.value = { x: e.clientX, y: e.clientY }
   isDrawing.value = true
   selectionRect.value = {
@@ -93,6 +202,8 @@ const startSelection = (e: MouseEvent) => {
     width: 0,
     height: 0,
   }
+  // 区域模式
+  isFullscreenMode.value = false
 }
 
 const updateSelection = (e: MouseEvent) => {
@@ -101,19 +212,37 @@ const updateSelection = (e: MouseEvent) => {
     const dy = e.clientY - resizeStart.value.y
     let newRect = { ...resizeStart.value.rect }
     
-    if (resizeHandle.value.includes('n')) {
+    // 处理8个方向的调整
+    if (resizeHandle.value === 'n') {
+      // 上边
       newRect.y += dy
       newRect.height -= dy
-    }
-    if (resizeHandle.value.includes('s')) {
+    } else if (resizeHandle.value === 's') {
+      // 下边
       newRect.height += dy
-    }
-    if (resizeHandle.value.includes('w')) {
+    } else if (resizeHandle.value === 'w') {
+      // 左边
       newRect.x += dx
       newRect.width -= dx
-    }
-    if (resizeHandle.value.includes('e')) {
+    } else if (resizeHandle.value === 'e') {
+      // 右边
       newRect.width += dx
+    } else {
+      // 四个角的处理
+      if (resizeHandle.value.includes('n')) {
+        newRect.y += dy
+        newRect.height -= dy
+      }
+      if (resizeHandle.value.includes('s')) {
+        newRect.height += dy
+      }
+      if (resizeHandle.value.includes('w')) {
+        newRect.x += dx
+        newRect.width -= dx
+      }
+      if (resizeHandle.value.includes('e')) {
+        newRect.width += dx
+      }
     }
     
     // clamp
@@ -122,6 +251,15 @@ const updateSelection = (e: MouseEvent) => {
     newRect.width = Math.max(10, newRect.width)
     newRect.height = Math.max(10, newRect.height)
     selectionRect.value = newRect
+    // 实时发送更新事件
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(selectionRect.value.x),
+        y: Math.round(selectionRect.value.y),
+        width: Math.round(selectionRect.value.width),
+        height: Math.round(selectionRect.value.height),
+      },
+    }).catch(err => console.error('Failed to update region:', err))
     return
   }
   
@@ -137,6 +275,15 @@ const updateSelection = (e: MouseEvent) => {
       width: r.width,
       height: r.height,
     }
+    // 实时发送更新事件
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(selectionRect.value.x),
+        y: Math.round(selectionRect.value.y),
+        width: Math.round(selectionRect.value.width),
+        height: Math.round(selectionRect.value.height),
+      },
+    }).catch(err => console.error('Failed to update region:', err))
     return
   }
 
@@ -153,6 +300,18 @@ const updateSelection = (e: MouseEvent) => {
   const height = Math.abs(e.clientY - startPos.value.y)
   
   selectionRect.value = { x, y, width, height }
+  
+  // 实时发送更新事件
+  if (selectionRect.value.width > 10 && selectionRect.value.height > 10) {
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(selectionRect.value.x),
+        y: Math.round(selectionRect.value.y),
+        width: Math.round(selectionRect.value.width),
+        height: Math.round(selectionRect.value.height),
+      },
+    }).catch(err => console.error('Failed to update region:', err))
+  }
 }
 
 const endSelection = (e: MouseEvent) => {
@@ -180,21 +339,64 @@ const endSelection = (e: MouseEvent) => {
   startPos.value = null
 }
 
-const startMove = (e: MouseEvent) => {
+const startMove = async (e: MouseEvent) => {
   if (!selectionRect.value) return
-  // 点击选框内部拖动移动
+  e.stopPropagation()
+  e.preventDefault()
+  
+  // 取消窗口点击穿透，让拖动可以正常工作
+  try {
+    await ipc.setRegionSelectorClickThrough(false)
+  } catch (err) {
+    console.error('Failed to set click through:', err)
+  }
+  
+  // 点击移动图标拖动移动
   isMoving.value = true
   moveStart.value = {
     x: e.clientX,
     y: e.clientY,
     rect: { ...selectionRect.value },
   }
+  
+  // 添加全局鼠标事件监听
+  const handleMouseMove = (e: MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    updateSelection(e)
+  }
+  const handleMouseUp = async () => {
+    isMoving.value = false
+    moveStart.value = null
+    // 恢复窗口点击穿透
+    try {
+      await ipc.setRegionSelectorClickThrough(true)
+    } catch (err) {
+      console.error('Failed to restore click through:', err)
+    }
+    document.removeEventListener('mousemove', handleMouseMove)
+    document.removeEventListener('mouseup', handleMouseUp)
+  }
+  document.addEventListener('mousemove', handleMouseMove, { passive: false })
+  document.addEventListener('mouseup', handleMouseUp)
 }
 
-const startResize = (handle: string, e: MouseEvent) => {
+const startResize = async (handle: string, e: MouseEvent) => {
+  console.log('startResize called', handle, e)
   e.stopPropagation()
   e.preventDefault()
-  if (!selectionRect.value) return
+  if (!selectionRect.value) {
+    console.log('No selection rect, returning')
+    return
+  }
+  
+  // 取消窗口点击穿透，让调整大小可以正常工作
+  try {
+    await ipc.setRegionSelectorClickThrough(false)
+    console.log('Click through disabled for resize')
+  } catch (err) {
+    console.error('Failed to set click through:', err)
+  }
   
   isResizing.value = true
   resizeHandle.value = handle
@@ -206,42 +408,40 @@ const startResize = (handle: string, e: MouseEvent) => {
   
   // 添加全局鼠标事件监听
   const handleMouseMove = (e: MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
     updateSelection(e)
   }
-  const handleMouseUp = () => {
+  const handleMouseUp = async () => {
+    console.log('Mouse up, ending resize')
     isResizing.value = false
     resizeHandle.value = null
     resizeStart.value = null
+    // 恢复窗口点击穿透
+    try {
+      await ipc.setRegionSelectorClickThrough(true)
+      console.log('Click through restored')
+    } catch (err) {
+      console.error('Failed to restore click through:', err)
+    }
     document.removeEventListener('mousemove', handleMouseMove)
     document.removeEventListener('mouseup', handleMouseUp)
   }
-  document.addEventListener('mousemove', handleMouseMove)
+  document.addEventListener('mousemove', handleMouseMove, { passive: false })
   document.addEventListener('mouseup', handleMouseUp)
+  console.log('Event listeners added')
 }
 
 const detectWindow = async (e: MouseEvent) => {
-  try {
-    const { getWindowAtPoint } = await import('@/shared/ipc')
-    const window = await getWindowAtPoint(e.clientX, e.clientY)
-    if (window) {
-      hoveredWindow.value = {
-        x: window.rect.x,
-        y: window.rect.y,
-        width: window.rect.width,
-        height: window.rect.height,
-      }
-    } else {
-      hoveredWindow.value = null
-    }
-  } catch (err) {
-    console.error('Failed to detect window:', err)
-    hoveredWindow.value = null
-  }
+  // 移除窗口检测功能，不再显示蓝色虚线高亮
+  // 这个功能已被禁用，因为用户不需要看到窗口高亮
+  hoveredWindow.value = null
 }
 
 const confirmSelection = async () => {
   if (!selectionRect.value) return
   try {
+    // 发送区域选择事件，但不关闭窗口（等待点击录制按钮）
     await invoke('region_selected', {
       rect: {
         x: Math.round(selectionRect.value.x),
@@ -250,7 +450,7 @@ const confirmSelection = async () => {
         height: Math.round(selectionRect.value.height),
       },
     })
-    await invoke('close_region_selector')
+    // 不关闭窗口，保持显示
   } catch (err) {
     console.error('Failed to confirm region selection:', err)
   }
@@ -273,28 +473,182 @@ const cancelSelection = async () => {
   }
 }
 
+const handleMouseEnterInteractive = async (e?: MouseEvent) => {
+  // 鼠标进入可交互区域（锚点、边框、移动图标）时，立即取消窗口点击穿透
+  console.log('Mouse entered interactive element')
+  try {
+    await ipc.setRegionSelectorClickThrough(false)
+    console.log('Click through disabled')
+  } catch (err) {
+    console.error('Failed to disable click through on interactive element:', err)
+  }
+}
+
+const handleMouseLeaveInteractive = async () => {
+  // 鼠标离开可交互区域时，恢复窗口点击穿透
+  // 但只有在没有正在拖拽或调整大小时才恢复
+  if (!isResizing.value && !isMoving.value) {
+    console.log('Mouse left interactive element, restoring click through')
+    try {
+      await ipc.setRegionSelectorClickThrough(true)
+    } catch (err) {
+      console.error('Failed to enable click through:', err)
+    }
+  }
+}
+
 const handleKeyDown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     cancelSelection()
   }
-  if (e.key === 'Enter') {
-    confirmSelection()
+  // 移除 Enter 确认，等待点击录制按钮
+}
+
+// 检测鼠标是否在可交互区域（控制点或中间图标）
+const isMouseOverInteractiveArea = (x: number, y: number): boolean => {
+  if (!selectionRect.value) return false
+  
+  const rect = selectionRect.value
+  const handleSize = 10
+  const iconSize = 24
+  
+  // 检查是否在中间图标区域
+  const centerX = rect.x + rect.width / 2
+  const centerY = rect.y + rect.height / 2
+  if (Math.abs(x - centerX) < iconSize / 2 && Math.abs(y - centerY) < iconSize / 2) {
+    return true
+  }
+  
+  // 检查是否在8个控制点区域
+  const handles = [
+    { x: rect.x + 4, y: rect.y + 4 }, // nw
+    { x: rect.x + rect.width / 2, y: rect.y + 4 }, // n
+    { x: rect.x + rect.width - 4, y: rect.y + 4 }, // ne
+    { x: rect.x + 4, y: rect.y + rect.height / 2 }, // w
+    { x: rect.x + rect.width - 4, y: rect.y + rect.height / 2 }, // e
+    { x: rect.x + 4, y: rect.y + rect.height - 4 }, // sw
+    { x: rect.x + rect.width / 2, y: rect.y + rect.height - 4 }, // s
+    { x: rect.x + rect.width - 4, y: rect.y + rect.height - 4 }, // se
+  ]
+  
+  for (const handle of handles) {
+    if (Math.abs(x - handle.x) < handleSize / 2 && Math.abs(y - handle.y) < handleSize / 2) {
+      return true
+    }
+  }
+  
+  return false
+}
+
+// 定时检测鼠标位置并动态控制窗口点击穿透
+let mouseCheckInterval: ReturnType<typeof setInterval> | null = null
+let lastMousePosition = { x: 0, y: 0 }
+let isCurrentlyInteractive = false
+
+const checkMousePosition = async () => {
+  // 如果正在拖拽或调整大小，不进行自动检测，避免冲突
+  if (isResizing.value || isMoving.value) {
+    return
+  }
+  
+  // 使用 document.elementFromPoint 检测鼠标下的元素
+  try {
+    const element = document.elementFromPoint(lastMousePosition.x, lastMousePosition.y)
+    if (!element) {
+      // 鼠标不在任何元素上，检查是否在可交互区域
+      const isInteractive = isMouseOverInteractiveArea(lastMousePosition.x, lastMousePosition.y)
+      if (isInteractive !== isCurrentlyInteractive) {
+        isCurrentlyInteractive = isInteractive
+        await ipc.setRegionSelectorClickThrough(!isInteractive)
+      }
+      return
+    }
+    
+    // 检查元素是否是控制点、中间图标或边框调整区域
+    const isHandle = element.classList.contains('handle') || 
+                     element.classList.contains('move-icon') ||
+                     element.classList.contains('selection-resize-border')
+    
+    if (isHandle !== isCurrentlyInteractive) {
+      isCurrentlyInteractive = isHandle
+      await ipc.setRegionSelectorClickThrough(!isHandle)
+    }
+  } catch (err) {
+    console.error('Failed to check mouse position:', err)
   }
 }
 
-onMounted(() => {
+// 鼠标移动事件处理函数
+let mouseMoveHandler: ((e: MouseEvent) => void) | null = null
+
+onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
-  document.body.style.cursor = 'crosshair'
   // 确保 body 和 html 背景完全透明
   document.body.style.background = 'transparent'
   document.documentElement.style.background = 'transparent'
+  
+  // 监听鼠标移动，更新鼠标位置
+  mouseMoveHandler = (e: MouseEvent) => {
+    lastMousePosition.x = e.clientX
+    lastMousePosition.y = e.clientY
+  }
+  document.addEventListener('mousemove', mouseMoveHandler)
+  
+  // 初始时设置点击穿透为 true（空白区域可穿透）
+  try {
+    await ipc.setRegionSelectorClickThrough(true)
+  } catch (err) {
+    console.error('Failed to set initial click through:', err)
+  }
+  
+  // 定时检测鼠标位置并控制窗口点击穿透
+  mouseCheckInterval = setInterval(checkMousePosition, 50) // 每50ms检测一次
+  
+  // 检查是否有初始区域，如果没有则认为是全屏模式
+  // 全屏模式会初始化一个覆盖整个屏幕的区域
+  if (!selectionRect.value) {
+    // 全屏模式：初始化一个覆盖整个屏幕的区域
+    isFullscreenMode.value = true
+    selectionRect.value = {
+      x: 0,
+      y: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }
+    // 发送初始区域
+    invoke('region_selected', {
+      rect: {
+        x: 0,
+        y: 0,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      },
+    }).catch(err => console.error('Failed to set initial region:', err))
+  }
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
   document.body.style.cursor = ''
   document.body.style.background = ''
+  document.body.style.pointerEvents = ''
   document.documentElement.style.background = ''
+  document.documentElement.style.pointerEvents = ''
+  
+  // 清理鼠标移动监听器
+  if (mouseMoveHandler) {
+    document.removeEventListener('mousemove', mouseMoveHandler)
+    mouseMoveHandler = null
+  }
+  
+  // 清理鼠标检测定时器
+  if (mouseCheckInterval) {
+    clearInterval(mouseCheckInterval)
+    mouseCheckInterval = null
+  }
+  
+  // 恢复窗口点击穿透
+  ipc.setRegionSelectorClickThrough(true).catch(err => console.error('Failed to restore click through:', err))
 })
 </script>
 
@@ -309,29 +663,26 @@ onUnmounted(() => {
   height: 100vh;
   min-width: 100vw;
   min-height: 100vh;
-  background: transparent;
+  background: transparent; /* 完全透明，不显示半透明背景 */
   z-index: 9999;
   cursor: crosshair;
   overflow: hidden;
   margin: 0;
   padding: 0;
   border: none;
+  pointer-events: none; /* 默认点击穿透，不影响下层窗口 */
 }
 
-.selection-drag-area {
-  position: absolute;
-  cursor: move;
-  background: transparent;
-  z-index: 2;
-}
+/* 拖动区域已移除，改用中间的移动图标 */
 
 .selection-rect {
   position: absolute;
-  border: 2px solid #4a9eff;
-  background: rgba(74, 158, 255, 0.1);
-  box-shadow: 0 0 0 1px rgba(74, 158, 255, 0.3), inset 0 0 20px rgba(74, 158, 255, 0.1);
-  pointer-events: none; /* 交互由 selection-drag-area 和 handles 负责 */
+  border: 3px solid #4caf50; /* 绿色边框，类似 OCam */
+  background: transparent; /* 完全透明，不显示背景 */
+  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3);
+  pointer-events: none; /* 边框本身不响应点击 */
   z-index: 3;
+  animation: pulse-border-green 1.5s ease-in-out infinite;
 }
 
 .selection-info {
@@ -346,11 +697,12 @@ onUnmounted(() => {
   white-space: nowrap;
   backdrop-filter: blur(10px);
   z-index: 3;
+  pointer-events: auto; /* 信息栏可以响应点击 */
 }
 
 .selection-size {
   font-weight: 600;
-  color: #4a9eff;
+  color: #4caf50; /* 绿色文字 */
 }
 
 .selection-hint {
@@ -394,48 +746,146 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  pointer-events: none;
+  pointer-events: none; /* 容器不响应，但子元素会响应 */
+}
+
+/* 确保控制点可以接收鼠标事件，即使父容器设置了 pointer-events: none */
+.selection-handles .handle {
+  pointer-events: auto !important;
+}
+
+/* 中间的移动图标 */
+.move-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  cursor: move;
+  pointer-events: auto;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s;
+}
+
+.move-icon:hover {
+  transform: translate(-50%, -50%) scale(1.2);
+}
+
+.move-icon svg {
+  filter: drop-shadow(0 0 2px rgba(76, 175, 80, 0.8));
 }
 
 .handle {
   position: absolute;
-  width: 12px;
-  height: 12px;
-  background: #4a9eff;
-  border: 2px solid rgba(26, 26, 26, 0.9);
-  border-radius: 50%;
-  cursor: pointer;
+  width: 10px;
+  height: 10px;
+  background: #4caf50;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 2px;
+  /* 不设置默认 cursor，让每个具体的 handle 类设置自己的 cursor */
   pointer-events: all;
   transition: transform 0.2s;
   z-index: 3;
+  box-shadow: 0 0 3px rgba(76, 175, 80, 0.6);
 }
 
 .handle:hover {
-  transform: scale(1.3);
+  transform: scale(1.2);
+  background: #66bb6a;
 }
 
+/* 四个角的锚点，在边框内 */
 .handle-nw {
-  top: -6px;
-  left: -6px;
-  cursor: nw-resize;
+  top: 4px;
+  left: 4px;
+  cursor: nw-resize !important;
 }
 
 .handle-ne {
-  top: -6px;
-  right: -6px;
-  cursor: ne-resize;
+  top: 4px;
+  right: 4px;
+  cursor: ne-resize !important;
 }
 
 .handle-sw {
-  bottom: -6px;
-  left: -6px;
-  cursor: sw-resize;
+  bottom: 4px;
+  left: 4px;
+  cursor: sw-resize !important;
 }
 
 .handle-se {
-  bottom: -6px;
-  right: -6px;
-  cursor: se-resize;
+  bottom: 4px;
+  right: 4px;
+  cursor: se-resize !important;
+}
+
+/* 全屏模式的上下左右锚点，在边框内 */
+.handle-n {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: n-resize !important;
+}
+
+.handle-s {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: s-resize !important;
+}
+
+.handle-w {
+  top: 50%;
+  left: 4px;
+  transform: translateY(-50%);
+  cursor: w-resize !important;
+}
+
+.handle-e {
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  cursor: e-resize !important;
+}
+
+/* 区域模式的边框调整区域 */
+.selection-resize-border {
+  position: absolute;
+  background: transparent;
+  z-index: 4;
+  pointer-events: auto; /* 边框调整区域可以响应点击 */
+}
+
+.selection-resize-n {
+  cursor: n-resize !important;
+}
+
+.selection-resize-s {
+  cursor: s-resize !important;
+}
+
+.selection-resize-w {
+  cursor: w-resize !important;
+}
+
+.selection-resize-e {
+  cursor: e-resize !important;
+}
+
+.region-selection-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100vh;
+  background: transparent;
+  z-index: 1;
 }
 
 .window-highlight {
