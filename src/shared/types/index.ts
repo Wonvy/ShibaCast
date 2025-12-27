@@ -60,7 +60,7 @@ export interface ActiveAppInfo {
   app_name: string
 }
 
-export type KeyDisplayStyle = 'default' | '3d' | 'apple'
+export type KeyDisplayStyle = 'default' | '3d' | 'apple' | 'keyboard-win' | 'keyboard-mac'
 
 export interface KeyDisplaySettings {
   style: KeyDisplayStyle

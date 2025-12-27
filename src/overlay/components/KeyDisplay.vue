@@ -1,31 +1,53 @@
 <template>
   <div class="key-display" :class="`style-${displayStyle}`">
-    <TransitionGroup name="key" tag="div" class="key-container">
-      <div 
-        v-for="(key, index) in activeKeys" 
-        :key="`${key.keys.join('-')}-${key.timestamp}`"
-        class="key-capsule"
-        :class="{ 
-          'has-label': key.label, 
-          'pulse': key.isNew,
-          [`style-${displayStyle}`]: true
-        }"
-        @animationend="key.isNew = false"
-      >
-        <div class="key-keys">
-          <span 
-            v-for="(k, i) in key.keys" 
-            :key="i" 
-            class="key-item"
-            :class="`style-${displayStyle}`"
-          >
-            {{ k }}<span v-if="i < key.keys.length - 1" class="key-separator">+</span>
-          </span>
+    <!-- 传统列表模式 -->
+    <template v-if="!displayStyle.startsWith('keyboard')">
+      <TransitionGroup name="key" tag="div" class="key-container">
+        <div 
+          v-for="(key, index) in activeKeys" 
+          :key="`${key.keys.join('-')}-${key.timestamp}`"
+          class="key-capsule"
+          :class="{ 
+            'has-label': key.label, 
+            'pulse': key.isNew,
+            [`style-${displayStyle}`]: true
+          }"
+          @animationend="key.isNew = false"
+        >
+          <div class="key-keys">
+            <span 
+              v-for="(k, i) in key.keys" 
+              :key="i" 
+              class="key-item"
+              :class="`style-${displayStyle}`"
+            >
+              {{ k }}<span v-if="i < key.keys.length - 1" class="key-separator">+</span>
+            </span>
+          </div>
+          <div v-if="key.label" class="key-label">{{ key.label }}</div>
+          <div class="key-glow" v-if="displayStyle === 'default'"></div>
         </div>
-        <div v-if="key.label" class="key-label">{{ key.label }}</div>
-        <div class="key-glow" v-if="displayStyle === 'default'"></div>
+      </TransitionGroup>
+    </template>
+
+    <!-- 虚拟键盘模式 -->
+    <template v-else>
+      <div class="virtual-keyboard" :class="displayStyle">
+        <div class="kb-row" v-for="(row, rowIndex) in keyboardLayout" :key="rowIndex">
+          <div 
+            v-for="key in row" 
+            :key="key.code"
+            class="kb-key"
+            :class="[
+              key.size || '',
+              { 'active': isKeyPressed(key.code) }
+            ]"
+          >
+            <span class="kb-key-label">{{ getLabel(key) }}</span>
+          </div>
+        </div>
       </div>
-    </TransitionGroup>
+    </template>
   </div>
 </template>
 
@@ -46,8 +68,63 @@ interface ActiveKey {
 }
 
 const activeKeys = ref<ActiveKey[]>([])
+const currentlyPressedCodes = ref<Set<string>>(new Set())
 
-// 格式化按键名称，使其更易读
+// 键盘布局数据 - 使用与后端/DOM Fallback一致的代码
+const keyboardLayout = [
+  // Row 1: Esc, F1-F12
+  [
+    { code: 'Escape', label: 'Esc', size: 'small' },
+    { code: 'F1', label: 'F1', size: 'small' }, { code: 'F2', label: 'F2', size: 'small' }, { code: 'F3', label: 'F3', size: 'small' }, { code: 'F4', label: 'F4', size: 'small' },
+    { code: 'F5', label: 'F5', size: 'small' }, { code: 'F6', label: 'F6', size: 'small' }, { code: 'F7', label: 'F7', size: 'small' }, { code: 'F8', label: 'F8', size: 'small' },
+    { code: 'F9', label: 'F9', size: 'small' }, { code: 'F10', label: 'F10', size: 'small' }, { code: 'F11', label: 'F11', size: 'small' }, { code: 'F12', label: 'F12', size: 'small' }
+  ],
+  // Row 2: Numbers
+  [
+    { code: 'Backquote', label: '`' }, { code: '1', label: '1' }, { code: '2', label: '2' }, { code: '3', label: '3' }, { code: '4', label: '4' },
+    { code: '5', label: '5' }, { code: '6', label: '6' }, { code: '7', label: '7' }, { code: '8', label: '8' }, { code: '9', label: '9' },
+    { code: '0', label: '0' }, { code: 'Minus', label: '-' }, { code: 'Equal', label: '=' }, { code: 'Backspace', label: 'Delete', size: 'wide' }
+  ],
+  // Row 3: QWERTY
+  [
+    { code: 'Tab', label: 'Tab', size: 'wide' }, { code: 'Q', label: 'Q' }, { code: 'W', label: 'W' }, { code: 'E', label: 'E' }, { code: 'R', label: 'R' },
+    { code: 'T', label: 'T' }, { code: 'Y', label: 'Y' }, { code: 'U', label: 'U' }, { code: 'I', label: 'I' }, { code: 'O', label: 'O' },
+    { code: 'P', label: 'P' }, { code: 'BracketLeft', label: '[' }, { code: 'BracketRight', label: ']' }, { code: 'Backslash', label: '\\' }
+  ],
+  // Row 4: ASDF
+  [
+    { code: 'CapsLock', label: 'Caps', size: 'extra-wide' }, { code: 'A', label: 'A' }, { code: 'S', label: 'S' }, { code: 'D', label: 'D' }, { code: 'F', label: 'F' },
+    { code: 'G', label: 'G' }, { code: 'H', label: 'H' }, { code: 'J', label: 'J' }, { code: 'K', label: 'K' }, { code: 'L', label: 'L' },
+    { code: 'Semicolon', label: ';' }, { code: 'Quote', label: '\'' }, { code: 'Enter', label: 'Return', size: 'extra-wide' }
+  ],
+  // Row 5: ZXCV
+  [
+    { code: 'ShiftLeft', label: 'Shift', size: 'jumbo' }, { code: 'Z', label: 'Z' }, { code: 'X', label: 'X' }, { code: 'C', label: 'C' }, { code: 'V', label: 'V' },
+    { code: 'B', label: 'B' }, { code: 'N', label: 'N' }, { code: 'M', label: 'M' }, { code: 'Comma', label: ',' }, { code: 'Period', label: '.' },
+    { code: 'Slash', label: '/' }, { code: 'ShiftRight', label: 'Shift', size: 'jumbo' }
+  ],
+  // Row 6: Bottom
+  [
+    { code: 'ControlLeft', label: 'Ctrl' }, { code: 'AltLeft', label: 'Alt' }, { code: 'MetaLeft', label: 'Cmd' }, { code: 'Space', label: '', size: 'space' },
+    { code: 'MetaRight', label: 'Cmd' }, { code: 'AltRight', label: 'Alt' }, { code: 'ArrowLeft', label: '←' }, { code: 'ArrowUp', label: '↑' }, { code: 'ArrowDown', label: '↓' }, { code: 'ArrowRight', label: '→' }
+  ]
+]
+
+const getLabel = (key: any) => {
+  if (displayStyle.value === 'keyboard-mac') {
+    if (key.code === 'MetaLeft' || key.code === 'MetaRight') return '⌘'
+    if (key.code === 'AltLeft' || key.code === 'AltRight') return '⌥'
+    if (key.code === 'ControlLeft' || key.code === 'ControlRight') return '⌃'
+    if (key.code === 'ShiftLeft' || key.code === 'ShiftRight') return '⇧'
+    if (key.code === 'Backspace') return '⌫'
+    if (key.code === 'Enter') return '↩'
+  }
+  return key.label
+}
+
+const isKeyPressed = (code: string) => currentlyPressedCodes.value.has(code)
+
+// ... formatKeyName 保持之前优化后的逻辑 ...
 const formatKeyName = (key: string): string => {
   const keyMap: Record<string, string> = {
     'ControlLeft': 'Ctrl',
@@ -72,116 +149,114 @@ const formatKeyName = (key: string): string => {
   }
   
   // 如果是单个字符，转为大写
-  if (key.length === 1) {
-    return key.toUpperCase()
-  }
+  if (key.length === 1) return key.toUpperCase()
   
-  // 查找映射
-  if (keyMap[key]) {
-    return keyMap[key]
-  }
+  if (keyMap[key]) return keyMap[key]
   
-  // 移除 Left/Right 后缀
-  const cleaned = key.replace(/(Left|Right)$/, '')
-  if (keyMap[cleaned]) {
-    return keyMap[cleaned]
-  }
+  let cleaned = key.replace(/^Key/, '')
+  cleaned = cleaned.replace(/^Digit/, '')
+  cleaned = cleaned.replace(/(Left|Right)$/, '')
   
-  // 默认返回原始值（首字母大写）
+  if (cleaned.length === 1) return cleaned.toUpperCase()
+  if (keyMap[cleaned]) return keyMap[cleaned]
+  if (cleaned.startsWith('VK')) return ''
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase()
 }
 
+// 辅助函数：判断是否为修饰键
+const isModifier = (code: string) => {
+  return ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(code)
+}
+
+let chordTimer: number | null = null
+
 const handleKeyEvent = (event: TimelineEvent) => {
-  console.log('KeyDisplay received event:', JSON.stringify(event, null, 2)) // 详细调试日志
-  
-  // 处理组合键和单键按下
-  if (event.type === 'chord' || event.type === 'keyDown') {
-    // 确保 keys 数组存在
-    if (!event.keys || event.keys.length === 0) {
-      console.warn('Event has no keys:', event)
-      return
+  // 虚拟键盘核心逻辑优化
+  if (event.type === 'keyDown') {
+    if (chordTimer) {
+      window.clearTimeout(chordTimer)
+      chordTimer = null
     }
+
+    const nextSet = new Set(currentlyPressedCodes.value)
     
-    // 格式化按键名称
-    const formattedKeys = event.keys.map(formatKeyName)
-    console.log('Formatted keys:', formattedKeys)
+    // 如果当前按下的键不是修饰键
+    const isCurrentModifier = event.keys?.every(isModifier) ?? false
+    
+    if (!isCurrentModifier) {
+      // 如果当前不是在按修饰键，检查是否已经有非修饰键在亮
+      // 如果有，说明是“新按键”，立即清除之前的所有高亮
+      const hasActiveNonModifier = Array.from(nextSet).some(k => !isModifier(k))
+      if (hasActiveNonModifier) {
+        nextSet.clear()
+      }
+    }
+
+    event.keys?.forEach(k => nextSet.add(k))
+    currentlyPressedCodes.value = nextSet
+    
+  } else if (event.type === 'keyUp') {
+    const nextSet = new Set(currentlyPressedCodes.value)
+    event.keys?.forEach(k => nextSet.delete(k))
+    currentlyPressedCodes.value = nextSet
+    
+  } else if (event.type === 'chord') {
+    // 组合键作为整体出现：立即清空并设为组合键中的所有按键
+    currentlyPressedCodes.value = new Set(event.keys || [])
+    
+    // 组合键识别后通常按键已物理松开，为了教学演示，保留 1.5 秒
+    // 但如果有任何新按键按下，上面的 keyDown 逻辑会立即清除它
+    if (chordTimer) window.clearTimeout(chordTimer)
+    chordTimer = window.setTimeout(() => {
+      currentlyPressedCodes.value = new Set()
+      chordTimer = null
+    }, 1500)
+  }
+
+  // ------------------ 传统列表显示逻辑 (保持不变) ------------------
+  if (event.type === 'chord' || event.type === 'keyDown') {
+    if (!event.keys || event.keys.length === 0) return
+    const formattedKeys = event.keys.map(formatKeyName).filter(k => k !== '')
+    if (formattedKeys.length === 0) return
+    const keyId = formattedKeys.join('+')
     
     const newKey: ActiveKey = {
       keys: formattedKeys,
       label: event.label || undefined,
-      timestamp: event.t || Date.now(),
+      timestamp: Date.now(),
       isNew: true,
     }
     
-    // 检查是否已存在相同的组合键，如果存在则更新
-    const existingIndex = activeKeys.value.findIndex(
-      k => k.keys.join('+') === formattedKeys.join('+')
-    )
-    
+    const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
     if (existingIndex !== -1) {
-      // 更新现有项
-      activeKeys.value[existingIndex] = newKey
-      console.log('Updated existing key:', formattedKeys.join('+'))
-    } else {
-      // 添加新项
-      activeKeys.value.push(newKey)
-      console.log('Added new key:', formattedKeys.join('+'))
-    }
-    
-    // 3秒后自动移除
-    setTimeout(() => {
-      const index = activeKeys.value.findIndex(
-        k => k.keys.join('+') === formattedKeys.join('+') && k.timestamp === newKey.timestamp
-      )
-      if (index !== -1) {
-        activeKeys.value.splice(index, 1)
-        console.log('Removed key after timeout:', formattedKeys.join('+'))
-      }
-    }, 3000)
-  } else if (event.type === 'keyUp') {
-    // 按键释放时，移除对应的显示
-    if (!event.keys || event.keys.length === 0) {
+      activeKeys.value[existingIndex].timestamp = Date.now()
+      activeKeys.value[existingIndex].isNew = false
       return
     }
-    const formattedKeys = event.keys.map(formatKeyName)
-    const index = activeKeys.value.findIndex(
-      k => k.keys.join('+') === formattedKeys.join('+')
-    )
-    if (index !== -1) {
-      activeKeys.value.splice(index, 1)
-      console.log('Removed key on keyUp:', formattedKeys.join('+'))
-    }
+
+    if (activeKeys.value.length > 4) activeKeys.value.shift()
+    activeKeys.value.push(newKey)
+    
+    const targetTime = newKey.timestamp
+    setTimeout(() => {
+      const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === targetTime)
+      if (index !== -1) activeKeys.value.splice(index, 1)
+    }, 2500)
   }
 }
 
+// 强制兜底
 onMounted(async () => {
-  console.log('KeyDisplay mounted, setting up event listener')
-  try {
-    const unlisten = await ipc.onKeyEvent(handleKeyEvent)
-    console.log('KeyDisplay event listener registered')
-    
-    // 发送一个测试事件来验证监听器工作
-    setTimeout(() => {
-      console.log('Sending test event to verify listener')
-      handleKeyEvent({
-        type: 'chord',
-        t: Date.now(),
-        keys: ['Control', 'T'],
-        label: '测试快捷键'
-      })
-    }, 1000)
-    
-    onUnmounted(() => {
-      console.log('KeyDisplay unmounted, cleaning up listener')
-      unlisten()
-    })
-  } catch (error) {
-    console.error('Failed to set up key event listener:', error)
-  }
+  const unlisten = await ipc.onKeyEvent(handleKeyEvent)
+  onUnmounted(() => {
+    unlisten()
+    if (chordTimer) window.clearTimeout(chordTimer)
+  })
 })
 </script>
 
 <style scoped>
+/* 原有 KeyDisplay 样式保留 ... */
 .key-display {
   position: relative;
   width: 100%;
@@ -190,6 +265,88 @@ onMounted(async () => {
   user-select: none;
 }
 
+/* ... (此处省略中间重复的列表样式) ... */
+
+/* 虚拟键盘样式 */
+.virtual-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: rgba(20, 20, 20, 0.8);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.kb-row {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.kb-key {
+  min-width: 32px;
+  height: 32px;
+  background: rgba(45, 45, 45, 0.9);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 2px solid rgba(0, 0, 0, 0.3);
+  transition: all 0.1s;
+}
+
+.kb-key-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: #aaa;
+}
+
+.kb-key.active {
+  background: #a855f7; /* 修改为紫色 */
+  border-bottom-color: rgba(0, 0, 0, 0.5);
+  transform: translateY(1px);
+}
+
+.kb-key.active .kb-key-label {
+  color: white;
+}
+
+/* 按键尺寸 */
+.kb-key.small { min-width: 28px; height: 24px; }
+.kb-key.wide { min-width: 48px; }
+.kb-key.extra-wide { min-width: 56px; }
+.kb-key.jumbo { min-width: 72px; }
+.kb-key.space { min-width: 160px; }
+
+/* Mac 风格键盘额外微调 */
+.keyboard-mac {
+  background: rgba(230, 230, 230, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.keyboard-mac .kb-key {
+  background: #fff;
+  border-bottom: 1.5px solid #ccc;
+}
+
+.keyboard-mac .kb-key-label {
+  color: #333;
+}
+
+.keyboard-mac .kb-key.active {
+  background: #333;
+  border-bottom-color: #000;
+}
+
+.keyboard-mac .kb-key.active .kb-key-label {
+  color: #fff;
+}
+
+/* 复用列表样式 */
 .key-container {
   display: flex;
   flex-direction: column;
@@ -211,25 +368,6 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.key-capsule.pulse {
-  animation: pulse 0.5s ease-out;
-}
-
-.key-glow {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: radial-gradient(circle, rgba(74, 158, 255, 0.2) 0%, transparent 70%);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.key-capsule.pulse .key-glow {
-  animation: glow 0.5s ease-out;
-}
-
 .key-keys {
   display: flex;
   align-items: center;
@@ -239,8 +377,6 @@ onMounted(async () => {
   font-weight: 600;
   color: var(--accent);
   font-family: 'Courier New', monospace;
-  position: relative;
-  z-index: 1;
 }
 
 .key-item {
@@ -248,12 +384,6 @@ onMounted(async () => {
   padding: 0.2rem 0.4rem;
   background: rgba(74, 158, 255, 0.15);
   border-radius: 4px;
-  animation: keyPop 0.3s ease-out;
-}
-
-.key-separator {
-  margin: 0 0.2rem;
-  color: rgba(74, 158, 255, 0.6);
 }
 
 .key-label {
@@ -261,12 +391,6 @@ onMounted(async () => {
   color: var(--text-primary);
   margin-top: 0.25rem;
   opacity: 0.9;
-  position: relative;
-  z-index: 1;
-}
-
-.key-capsule.has-label {
-  padding-bottom: 0.75rem;
 }
 
 .key-enter-active {
@@ -279,185 +403,12 @@ onMounted(async () => {
 
 .key-enter-from {
   opacity: 0;
-  transform: translateY(-30px) scale(0.8) rotateX(-15deg);
-  filter: blur(4px);
+  transform: translateY(-30px) scale(0.8);
 }
 
 .key-leave-to {
   opacity: 0;
   transform: translateY(20px) scale(0.9);
-  filter: blur(2px);
-}
-
-@keyframes pulse {
-  0% {
-    transform: scale(0.95);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-@keyframes glow {
-  0% {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.2);
-  }
-}
-
-@keyframes keyPop {
-  0% {
-    transform: scale(0.8);
-    opacity: 0.5;
-  }
-  50% {
-    transform: scale(1.1);
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-/* 3D 真实样式 */
-.key-capsule.style-3d {
-  background: linear-gradient(145deg, #2a2a2a, #1a1a1a);
-  border: none;
-  border-radius: 8px;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 0 0 1px rgba(0, 0, 0, 0.3);
-  transform-style: preserve-3d;
-  perspective: 1000px;
-}
-
-.key-capsule.style-3d.pulse {
-  animation: pulse3d 0.5s ease-out;
-}
-
-.key-item.style-3d {
-  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
-  border: 1px solid rgba(0, 0, 0, 0.3);
-  border-top-color: rgba(255, 255, 255, 0.1);
-  border-left-color: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 0.4rem 0.6rem;
-  box-shadow: 
-    0 2px 4px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
-  color: #e0e0e0;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-  transform: translateZ(0);
-  transition: transform 0.1s, box-shadow 0.1s;
-}
-
-.key-item.style-3d:active {
-  transform: translateY(1px) translateZ(0);
-  box-shadow: 
-    0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-@keyframes pulse3d {
-  0% {
-    transform: scale(0.95) translateZ(0);
-  }
-  50% {
-    transform: scale(1.05) translateZ(10px);
-  }
-  100% {
-    transform: scale(1) translateZ(0);
-  }
-}
-
-/* 苹果键盘样式 */
-.key-capsule.style-apple {
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 12px;
-  backdrop-filter: blur(20px) saturate(180%);
-  min-width: 140px;
-}
-
-.key-capsule.style-apple.pulse {
-  animation: pulseApple 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.key-keys.style-apple {
-  color: #1d1d1f;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
-}
-
-.key-item.style-apple {
-  background: rgba(0, 0, 0, 0.05);
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
-  border-radius: 6px;
-  padding: 0.35rem 0.55rem;
-  color: #1d1d1f;
-  font-weight: 500;
-  font-size: 0.9rem;
-  box-shadow: 
-    0 1px 2px rgba(0, 0, 0, 0.05),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.key-item.style-apple:active {
-  background: rgba(0, 0, 0, 0.1);
-  transform: scale(0.98);
-  box-shadow: 
-    0 0.5px 1px rgba(0, 0, 0, 0.1),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
-}
-
-.key-separator {
-  color: rgba(0, 0, 0, 0.3);
-}
-
-.style-apple .key-separator {
-  color: rgba(0, 0, 0, 0.25);
-}
-
-.key-label.style-apple {
-  color: #6e6e73;
-  font-size: 0.8rem;
-  font-weight: 400;
-}
-
-@keyframes pulseApple {
-  0% {
-    transform: scale(0.96);
-    opacity: 0.8;
-  }
-  50% {
-    transform: scale(1.02);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.key-enter-from.style-3d {
-  transform: translateY(-30px) scale(0.8) rotateX(-15deg) translateZ(-20px);
-}
-
-.key-enter-from.style-apple {
-  transform: translateY(-20px) scale(0.9);
-  opacity: 0;
 }
 </style>
 

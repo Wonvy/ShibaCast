@@ -82,12 +82,29 @@
         <div class="style-preview-box">
           <div class="preview-stage" :class="`preview-${selectedStyle}`">
             <div class="key-preview-item" :class="`key-${selectedStyle}`">
-              <div class="preview-keys">
-                <span class="pk">Ctrl</span>
-                <span class="ps">+</span>
-                <span class="pk">S</span>
-              </div>
-              <div class="preview-label">保存文件</div>
+              <template v-if="selectedStyle.startsWith('keyboard')">
+                <div class="virtual-keyboard-mini" :class="selectedStyle">
+                  <div class="kb-row-mini">
+                    <div class="kb-key-mini">Q</div>
+                    <div class="kb-key-mini active">W</div>
+                    <div class="kb-key-mini">E</div>
+                    <div class="kb-key-mini">R</div>
+                  </div>
+                  <div class="kb-row-mini">
+                    <div class="kb-key-mini">A</div>
+                    <div class="kb-key-mini">S</div>
+                    <div class="kb-key-mini">D</div>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <div class="preview-keys">
+                  <span class="pk">Ctrl</span>
+                  <span class="ps">+</span>
+                  <span class="pk">S</span>
+                </div>
+                <div class="preview-label">保存文件</div>
+              </template>
             </div>
           </div>
           <div class="preview-hint">实时风格预览</div>
@@ -160,6 +177,8 @@ const keyDisplayStyles = [
   { value: 'default' as KeyDisplayStyle, label: '默认' },
   { value: '3d' as KeyDisplayStyle, label: '3D' },
   { value: 'apple' as KeyDisplayStyle, label: '苹果' },
+  { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
+  { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
 ]
 
 const selectedStyle = ref<KeyDisplayStyle>(settingsStore.keyDisplayStyle)
@@ -519,7 +538,6 @@ onUnmounted(() => {
   background: rgba(26, 26, 26, 0.95);
   border: 2px solid var(--accent);
   border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(74, 158, 255, 0.3), 0 0 0 1px rgba(74, 158, 255, 0.1);
 }
 
 .key-default .pk {
@@ -544,7 +562,6 @@ onUnmounted(() => {
   border: none;
   border-radius: 8px;
   box-shadow: 
-    0 8px 16px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 0 0 1px rgba(0, 0, 0, 0.3);
 }
@@ -562,7 +579,6 @@ onUnmounted(() => {
   border-radius: 6px;
   padding: 0.4rem 0.6rem;
   box-shadow: 
-    0 2px 4px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.15),
     inset 0 -1px 0 rgba(0, 0, 0, 0.2);
   color: #e0e0e0;
@@ -583,9 +599,6 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.95);
   border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 12px;
-  box-shadow: 
-    0 4px 12px rgba(0, 0, 0, 0.15),
-    0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
 
 .key-apple .preview-keys {
@@ -603,7 +616,6 @@ onUnmounted(() => {
   font-weight: 500;
   font-size: 0.9rem;
   box-shadow: 
-    0 1px 2px rgba(0, 0, 0, 0.05),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
 }
 
@@ -615,6 +627,79 @@ onUnmounted(() => {
   color: #6e6e73;
   font-size: 0.8rem;
   font-weight: 400;
+}
+
+/* Keyboard Mode Preview */
+.preview-keyboard-win .key-preview-item,
+.preview-keyboard-mac .key-preview-item {
+  background: rgba(20, 20, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 220px;
+  align-items: center;
+}
+
+.preview-keyboard-mac .key-preview-item {
+  background: rgba(230, 230, 230, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.virtual-keyboard-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kb-row-mini {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.kb-key-mini {
+  width: 20px;
+  height: 20px;
+  background: rgba(45, 45, 45, 0.9);
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: #aaa;
+  border-bottom: 1.5px solid rgba(0, 0, 0, 0.3);
+}
+
+.preview-keyboard-win .kb-key-mini.active {
+  background: #a855f7; /* 修改为紫色 */
+  color: white;
+  border-bottom-color: rgba(0,0,0,0.5);
+  transform: translateY(1px);
+}
+
+.preview-keyboard-mac .kb-key-mini {
+  background: #fff;
+  color: #333;
+  border-bottom-color: #ccc;
+}
+
+.preview-keyboard-mac .kb-key-mini.active {
+  background: #333;
+  color: #fff;
+  border-bottom-color: #000;
+  transform: translateY(1px);
+}
+
+.preview-keyboard-win .preview-label, .preview-keyboard-mac .preview-label {
+  font-size: 0.7rem;
+  color: #aaa;
+}
+
+.preview-keyboard-mac .preview-label {
+  color: #666;
 }
 
 /* Inventory Section */
