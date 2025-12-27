@@ -41,6 +41,7 @@ import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
+import { emit } from '@tauri-apps/api/event'
 import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
@@ -64,6 +65,78 @@ const tabs = [
 
 let unlistenKey: (() => void) | null = null
 let unlistenState: (() => void) | null = null
+let unlistenDomKeydown: (() => void) | null = null
+
+const normalizeDomCode = (code: string): string => {
+  // 将 DOM code 映射为后端统一的按键名
+  const map: Record<string, string> = {
+    'ControlLeft': 'ControlLeft',
+    'ControlRight': 'ControlRight',
+    'AltLeft': 'AltLeft',
+    'AltRight': 'AltRight',
+    'ShiftLeft': 'ShiftLeft',
+    'ShiftRight': 'ShiftRight',
+    'MetaLeft': 'MetaLeft',
+    'MetaRight': 'MetaRight',
+    'Space': 'Space',
+    'Escape': 'Escape',
+    'Backspace': 'Backspace',
+    'Enter': 'Enter',
+    'Tab': 'Tab',
+    'Delete': 'Delete',
+    'ArrowUp': 'ArrowUp',
+    'ArrowDown': 'ArrowDown',
+    'ArrowLeft': 'ArrowLeft',
+    'ArrowRight': 'ArrowRight',
+  }
+  
+  if (map[code]) return map[code]
+  
+  // 处理 KeyS -> S
+  if (code.startsWith('Key')) return code.slice(3)
+  // 处理 Digit1 -> 1
+  if (code.startsWith('Digit')) return code.slice(5)
+  
+  return code
+}
+
+const setupDomKeyFallback = () => {
+  const handler = async (e: KeyboardEvent) => {
+    // 只有在监听开启且未暂停时处理
+    if (!sessionStore.isActive || sessionStore.isPaused) return
+    
+    // 如果是输入框等元素获取焦点，可能不希望显示
+    if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return
+
+    const keys: string[] = []
+    if (e.ctrlKey) keys.push('ControlLeft')
+    if (e.altKey) keys.push('AltLeft')
+    if (e.shiftKey) keys.push('ShiftLeft')
+    if (e.metaKey) keys.push('MetaLeft')
+
+    const mainKey = normalizeDomCode(e.code)
+    const modifierCodes = ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']
+    
+    if (mainKey && !modifierCodes.includes(e.code)) {
+      keys.push(mainKey)
+    }
+
+    if (keys.length === 0) return
+
+    const evt = {
+      type: keys.length >= 2 ? 'chord' : 'keyDown',
+      t: Date.now(),
+      keys,
+      label: '' 
+    }
+
+    // 直接发送全局事件，悬浮层会自动接收
+    await emit('key-event', evt)
+  }
+
+  window.addEventListener('keydown', handler, { capture: true })
+  return () => window.removeEventListener('keydown', handler, { capture: true } as any)
+}
 
 // 监听选项卡切换，控制区域选择器窗口的显示/隐藏
 watch(activeTab, async (newTab, oldTab) => {
@@ -89,7 +162,7 @@ onMounted(async () => {
   }
   
   // 监听事件
-  unlistenKey = await ipc.onKeyEvent((event) => {
+  unlistenKey = await ipc.onKeyEvent(async (event) => {
     console.log('MainView received key event:', event)
     sessionStore.addEvent(event)
   })
@@ -98,6 +171,9 @@ onMounted(async () => {
     sessionStore.isActive = state.active
     sessionStore.isPaused = state.paused
   })
+
+  // 主窗口 DOM 键盘兜底（只影响本窗口焦点时）
+  unlistenDomKeydown = setupDomKeyFallback()
   
   // 初始选项卡是录屏，如果模式需要，显示区域选择器
   // RecordingPanel 会在 onMounted 中处理
@@ -106,6 +182,7 @@ onMounted(async () => {
 onUnmounted(() => {
   if (unlistenKey) unlistenKey()
   if (unlistenState) unlistenState()
+  if (unlistenDomKeydown) unlistenDomKeydown()
   
   // 组件卸载时隐藏区域选择器
   ipc.closeRegionSelector().catch(err => console.error('Failed to close region selector on unmount:', err))

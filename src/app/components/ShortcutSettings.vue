@@ -1,162 +1,118 @@
 <template>
   <div class="shortcut-settings">
-    <div class="settings-section">
-      <h3>监听控制</h3>
-      <div class="control-buttons">
-        <button 
-          v-if="!sessionStore.isActive" 
-          @click="handleStart" 
-          class="btn btn-primary"
-        >
-          <PlayIcon class="btn-icon" />
-          <span>开始监听</span>
-        </button>
+    <!-- 顶部主控栏 -->
+    <div class="top-control-bar">
+      <div class="session-status" :class="getStatusClass()">
+        <span class="status-dot"></span>
+        <span class="status-text">{{ getStatusText() }}</span>
+      </div>
+      
+      <div class="current-app-info" v-if="currentApp">
+        <CommandLineIcon class="icon-xs" />
+        <span class="app-name">{{ currentApp.app_name }}</span>
+      </div>
+
+      <div class="control-actions">
+        <template v-if="!sessionStore.isActive">
+          <button @click="handleStart" class="btn-primary-xs">
+            <PlayIcon class="icon-xs" />
+            <span>开启监听</span>
+          </button>
+        </template>
         <template v-else>
-          <button
-            v-if="!sessionStore.isPaused"
-            @click="handlePause"
-            class="btn btn-warning"
-          >
-            <PauseIcon class="btn-icon" />
-            <span>暂停</span>
-          </button>
-          <button
-            v-else
-            @click="handleResume"
-            class="btn btn-primary"
-          >
-            <PlayIcon class="btn-icon" />
-            <span>继续</span>
-          </button>
-          <button @click="handleStop" class="btn btn-danger">
-            <StopIcon class="btn-icon" />
-            <span>停止</span>
-          </button>
+          <div class="compact-btn-group">
+            <button @click="sessionStore.isPaused ? handleResume() : handlePause()" class="btn-icon-xs">
+              <component :is="sessionStore.isPaused ? PlayIcon : PauseIcon" class="icon-xs" />
+            </button>
+            <button @click="handleStop" class="btn-danger-xs">
+              <StopIcon class="icon-xs" />
+              <span>停止</span>
+            </button>
+          </div>
         </template>
       </div>
     </div>
 
-    <div class="settings-section">
-      <h3>悬浮层控制</h3>
-      <div class="control-buttons">
-        <button
-          @click="showOverlayForTest"
-          class="btn btn-secondary"
-        >
-          <EyeIcon class="btn-icon" />
-          <span>显示悬浮层</span>
-        </button>
-        <button
-          v-if="overlayVisible"
-          @click="toggleOverlay"
-          class="btn btn-secondary"
-        >
-          <EyeSlashIcon class="btn-icon" />
-          <span>隐藏悬浮层</span>
-        </button>
-        <button
-          @click="testShortcut"
-          class="btn btn-secondary"
-        >
-          <CommandLineIcon class="btn-icon" />
-          <span>测试快捷键</span>
-        </button>
+    <!-- 显示选项 - 单独一行 -->
+    <div class="config-card-full">
+      <div class="card-title">
+        <EyeIcon class="icon-xs" />
+        <span>显示选项</span>
       </div>
-      <div class="setting-item">
-        <label class="setting-label">
-          <component :is="settingsStore.overlayLocked ? LockClosedIcon : LockOpenIcon" class="setting-icon" />
-          <span>允许移动悬浮层</span>
-        </label>
-        <label class="toggle-switch">
-          <input 
-            type="checkbox" 
-            :checked="!settingsStore.overlayLocked"
-            @change="handleToggleLocked"
-          />
-          <span class="toggle-slider"></span>
-        </label>
+      <div class="card-content-horizontal">
+        <div class="setting-item-sm">
+          <span>悬浮窗开关</span>
+          <label class="toggle-sm">
+            <input type="checkbox" v-model="overlayVisible" @change="toggleOverlay" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-item-sm">
+          <span>位置锁定</span>
+          <label class="toggle-sm">
+            <input type="checkbox" :checked="settingsStore.overlayLocked" @change="handleToggleLocked" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <button @click="testShortcut" class="btn-ghost-xs">发送测试按键</button>
       </div>
     </div>
 
-    <div class="settings-section">
-      <h3>快捷键样式</h3>
-      <div class="style-selector-wrapper">
-        <select 
-          v-model="selectedStyle" 
-          @change="handleStyleChange"
-          class="style-select"
-        >
-          <option 
-            v-for="style in keyDisplayStyles" 
-            :key="style.value"
-            :value="style.value"
+    <!-- 按键视觉风格 - 单独一行 -->
+    <div class="config-card-full style-card-full">
+      <div class="card-title">
+        <SparklesIcon class="icon-xs" />
+        <span>按键视觉风格</span>
+      </div>
+      <div class="style-layout-vertical">
+        <div class="style-selector-row">
+          <label class="style-label">选择风格：</label>
+          <select 
+            v-model="selectedStyle" 
+            @change="selectStyle(selectedStyle)"
+            class="style-dropdown"
           >
-            {{ style.label }}
-          </option>
-        </select>
-        <div class="style-preview-container">
-          <Transition name="fade" mode="out-in">
-            <div 
-              :key="selectedStyle"
-              class="style-preview"
-              :class="`preview-${selectedStyle}`"
+            <option 
+              v-for="style in keyDisplayStyles" 
+              :key="style.value"
+              :value="style.value"
             >
-              <div class="preview-label">{{ getCurrentStyleLabel() }}</div>
-              <div class="preview-key" :class="`preview-key-${selectedStyle}`">
-                <span class="preview-key-text">Ctrl</span>
-                <span class="preview-key-separator">+</span>
-                <span class="preview-key-text">S</span>
+              {{ style.label }}
+            </option>
+          </select>
+        </div>
+        
+        <div class="style-preview-box">
+          <div class="preview-stage" :class="`preview-${selectedStyle}`">
+            <div class="key-preview-item" :class="`key-${selectedStyle}`">
+              <div class="preview-keys">
+                <span class="pk">Ctrl</span>
+                <span class="ps">+</span>
+                <span class="pk">S</span>
               </div>
+              <div class="preview-label">保存文件</div>
             </div>
-          </Transition>
+          </div>
+          <div class="preview-hint">实时风格预览</div>
         </div>
       </div>
     </div>
 
-    <div class="settings-section">
-      <h3>当前状态</h3>
-      <div class="status-info">
-        <div class="status-item">
-          <span class="status-label">监听状态：</span>
-          <span class="status-value" :class="getStatusClass()">
-            {{ getStatusText() }}
-          </span>
-        </div>
-        <div v-if="sessionStore.currentSessionId" class="status-item">
-          <span class="status-label">会话 ID：</span>
-          <span class="status-value">{{ sessionStore.currentSessionId }}</span>
-        </div>
-        <div v-if="currentApp" class="status-item">
-          <span class="status-label">当前应用：</span>
-          <span class="status-value">{{ currentApp.app_name }}</span>
-        </div>
+    <!-- 底部：快捷键列表 -->
+    <div class="shortcut-inventory-section">
+      <div class="inventory-header">
+        <QueueListIcon class="icon-xs" />
+        <span>可用映射 ({{ currentShortcuts.length }})</span>
       </div>
-    </div>
-
-    <div class="settings-section">
-      <h3>快捷键信息</h3>
-      <div class="shortcut-table-container">
-        <table class="shortcut-table">
-          <thead>
-            <tr>
-              <th>快捷键</th>
-              <th>说明</th>
-              <th>预设</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(mapping, index) in currentShortcuts" :key="index">
-              <td class="shortcut-keys">{{ mapping.keys }}</td>
-              <td class="shortcut-label">{{ mapping.label }}</td>
-              <td class="shortcut-preset">{{ mapping.presetName }}</td>
-            </tr>
-            <tr v-if="currentShortcuts.length === 0">
-              <td colspan="3" class="empty-table">
-                {{ sessionStore.isActive ? '暂无匹配的快捷键' : '请先开始监听' }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="inventory-scroll custom-scrollbar">
+        <div v-for="(mapping, index) in currentShortcuts" :key="index" class="inventory-row">
+          <div class="row-keys">{{ mapping.keys }}</div>
+          <div class="row-label">{{ mapping.label }}</div>
+          <div class="row-preset">{{ mapping.presetName }}</div>
+        </div>
+        <div v-if="currentShortcuts.length === 0" class="row-empty">
+          {{ sessionStore.isActive ? '当前应用未匹配到快捷键' : '开启监听以查看' }}
+        </div>
       </div>
     </div>
   </div>
@@ -174,10 +130,9 @@ import {
   PauseIcon, 
   StopIcon, 
   EyeIcon, 
-  EyeSlashIcon,
-  LockClosedIcon,
-  LockOpenIcon,
-  CommandLineIcon
+  CommandLineIcon,
+  SparklesIcon,
+  QueueListIcon
 } from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
@@ -188,202 +143,74 @@ const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
 
 const keyDisplayStyles = [
-  { value: 'default' as KeyDisplayStyle, label: '默认样式' },
-  { value: '3d' as KeyDisplayStyle, label: '3D 真实' },
-  { value: 'apple' as KeyDisplayStyle, label: '苹果键盘' },
+  { value: 'default' as KeyDisplayStyle, label: '默认' },
+  { value: '3d' as KeyDisplayStyle, label: '3D' },
+  { value: 'apple' as KeyDisplayStyle, label: '苹果' },
 ]
 
 const selectedStyle = ref<KeyDisplayStyle>(settingsStore.keyDisplayStyle)
 
-interface ShortcutInfo {
-  keys: string
-  label: string
-  presetName: string
-}
-
-const currentShortcuts = computed<ShortcutInfo[]>(() => {
-  try {
-    if (!currentApp.value) {
-      return []
-    }
-
-    // 获取启用的预设中匹配当前应用的预设
-    const enabledPresets = presetStore.enabledPresets.filter(preset => {
-      try {
-        if (!preset.app_id) return false
-        return preset.app_id === currentApp.value?.app_id
-      } catch (err) {
-        console.error('Error filtering presets:', err)
-        return false
+const currentShortcuts = computed(() => {
+  if (!currentApp.value) return []
+  const enabledPresets = presetStore.enabledPresets.filter(p => p.app_id === currentApp.value?.app_id)
+  const shortcutMap = new Map()
+  enabledPresets.forEach(preset => {
+    preset.mappings?.forEach(mapping => {
+      if (mapping.keys && !shortcutMap.has(mapping.keys)) {
+        shortcutMap.set(mapping.keys, {
+          keys: mapping.keys,
+          label: mapping.label || '',
+          presetName: preset.name
+        })
       }
     })
-
-    if (enabledPresets.length === 0) {
-      return []
-    }
-
-    // 从最近的键盘事件中提取快捷键信息（如果正在监听）
-    const shortcutMap = new Map<string, ShortcutInfo>()
-    
-    if (sessionStore.isActive) {
-      try {
-        recentEvents.value.forEach(event => {
-          try {
-            if (event && (event.type === 'chord' || event.type === 'keyDown')) {
-              const keys = event.keys ? event.keys.join('+') : ''
-              if (event.label && keys) {
-                // 查找是哪个预设的映射
-                for (const preset of enabledPresets) {
-                  try {
-                    const mapping = preset.mappings?.find(m => {
-                      if (!m || !m.keys) return false
-                      const mappingKeys = m.keys.split('+').map(k => k.trim()).join('+')
-                      return mappingKeys.toLowerCase() === keys.toLowerCase()
-                    })
-                    if (mapping && mapping.label === event.label) {
-                      shortcutMap.set(keys, {
-                        keys: keys,
-                        label: event.label,
-                        presetName: preset.name
-                      })
-                      break
-                    }
-                  } catch (err) {
-                    console.error('Error processing preset mapping:', err)
-                  }
-                }
-              }
-            }
-          } catch (err) {
-            console.error('Error processing event:', err)
-          }
-        })
-      } catch (err) {
-        console.error('Error processing recent events:', err)
-      }
-    }
-
-    // 显示预设中的所有快捷键（如果事件中没有或未监听）
-    if (shortcutMap.size === 0 || !sessionStore.isActive) {
-      try {
-        enabledPresets.forEach(preset => {
-          try {
-            preset.mappings?.forEach(mapping => {
-              try {
-                const keys = mapping.keys
-                if (keys && !shortcutMap.has(keys)) {
-                  shortcutMap.set(keys, {
-                    keys: keys,
-                    label: mapping.label || '',
-                    presetName: preset.name
-                  })
-                }
-              } catch (err) {
-                console.error('Error processing mapping:', err)
-              }
-            })
-          } catch (err) {
-            console.error('Error processing preset:', err)
-          }
-        })
-      } catch (err) {
-        console.error('Error processing enabled presets:', err)
-      }
-    }
-
-    return Array.from(shortcutMap.values()).slice(0, 50) // 最多显示50条
-  } catch (error) {
-    console.error('Error in currentShortcuts computed:', error)
-    return []
-  }
+  })
+  return Array.from(shortcutMap.values())
 })
 
 const toggleOverlay = async () => {
   if (overlayVisible.value) {
-    await ipc.overlayHide()
-    overlayVisible.value = false
-  } else {
     await ipc.overlayShow()
     await ipc.overlaySetLocked(settingsStore.overlayLocked)
-    overlayVisible.value = true
+  } else {
+    await ipc.overlayHide()
   }
 }
 
-const showOverlayForTest = async () => {
-  try {
-    // 确保悬浮层未锁定，可以移动
-    await ipc.overlaySetLocked(false)
-    settingsStore.setOverlayLocked(false)
-    
-    // 显示悬浮层
-    await ipc.overlayShow()
-    overlayVisible.value = true
-    
-    // 等待窗口显示后发送测试快捷键事件
-    setTimeout(() => {
-      testShortcut()
-    }, 300)
-  } catch (error) {
-    console.error('Failed to show overlay:', error)
-  }
+import { emit } from '@tauri-apps/api/event'
+
+const selectStyle = async (style: KeyDisplayStyle) => {
+  selectedStyle.value = style
+  settingsStore.setKeyDisplayStyle(style)
+  // 发送全局事件，通知悬浮层立即更新
+  await emit('style-changed', { style })
 }
 
 const testShortcut = async () => {
-  // 如果悬浮层不可见，先显示它
   if (!overlayVisible.value) {
-    await showOverlayForTest()
-    // 等待悬浮层显示后再发送测试事件
+    overlayVisible.value = true
+    await ipc.overlayShow()
     await new Promise(resolve => setTimeout(resolve, 500))
   }
-  
-  // 发送多个测试快捷键事件，展示不同效果
-  try {
-    // 发送第一个测试事件
-    await ipc.testKeyEvent(['Control', 'S'], '保存文件')
-    
-    // 延迟发送第二个测试事件
-    setTimeout(async () => {
-      await ipc.testKeyEvent(['Control', 'Shift', 'P'], '命令面板')
-    }, 800)
-    
-    // 延迟发送第三个测试事件
-    setTimeout(async () => {
-      await ipc.testKeyEvent(['Control', 'C'], '复制')
-    }, 1600)
-  } catch (error) {
-    console.error('Failed to send test key event:', error)
-  }
+  await ipc.testKeyEvent(['Control', 'S'], '测试显示')
 }
 
 const handleStart = async () => {
   try {
     await sessionStore.start()
-    // 自动打开屏幕悬浮层
     await ipc.overlayShow()
-    await ipc.overlaySetLocked(settingsStore.overlayLocked)
     overlayVisible.value = true
-  } catch (e: any) {
-    console.error('startListening failed:', e)
-    window.alert(`开始监听失败：${e?.message ?? e}`)
-  }
+  } catch (e) { console.error(e) }
 }
 
 const handleStop = async () => {
   await sessionStore.stop()
-  try {
-    await ipc.overlayHide()
-  } finally {
-    overlayVisible.value = false
-  }
+  await ipc.overlayHide()
+  overlayVisible.value = false
 }
 
-const handlePause = async () => {
-  await sessionStore.pause()
-}
-
-const handleResume = async () => {
-  await sessionStore.resume()
-}
+const handlePause = () => sessionStore.pause()
+const handleResume = () => sessionStore.resume()
 
 const handleToggleLocked = async () => {
   const newLocked = !settingsStore.overlayLocked
@@ -391,107 +218,34 @@ const handleToggleLocked = async () => {
   await ipc.overlaySetLocked(newLocked)
 }
 
-const handleStyleChange = () => {
-  settingsStore.setKeyDisplayStyle(selectedStyle.value)
-}
-
-const getCurrentStyleLabel = () => {
-  const style = keyDisplayStyles.find(s => s.value === selectedStyle.value)
-  return style?.label || '默认样式'
-}
-
 const getStatusText = () => {
-  if (!sessionStore.isActive) {
-    return '未开始'
-  }
+  if (!sessionStore.isActive) return '未监听'
   return sessionStore.isPaused ? '已暂停' : '监听中'
 }
 
 const getStatusClass = () => {
-  if (!sessionStore.isActive) {
-    return 'status-inactive'
-  }
-  return sessionStore.isPaused ? 'status-paused' : 'status-active'
+  if (!sessionStore.isActive) return 'ready'
+  return sessionStore.isPaused ? 'paused' : 'active'
 }
 
-let unlistenAppFn: (() => void) | null = null
-let unlistenKeyFn: (() => void) | null = null
+let unlistenAppFn: any = null
+let unlistenKeyFn: any = null
 
 onMounted(async () => {
-  // 使用 setTimeout 确保组件完全挂载后再执行异步操作
-  await new Promise(resolve => setTimeout(resolve, 0))
-  
-  try {
-    // 监听当前应用变化
-    unlistenAppFn = await ipc.onActiveAppChanged((info) => {
-      try {
-        if (info && info.app_id && info.app_name) {
-          currentApp.value = { app_id: info.app_id, app_name: info.app_name }
-        }
-      } catch (err) {
-        console.error('Error in active app changed callback:', err)
-      }
-    })
-  } catch (error) {
-    console.error('Failed to listen to active app changes:', error)
-    // 不抛出错误，继续执行
-  }
-
-  try {
-    // 监听键盘事件
-    unlistenKeyFn = await ipc.onKeyEvent((event) => {
-      try {
-        if (event) {
-          console.log('ShortcutSettings received key event:', event)
-          recentEvents.value.unshift(event)
-          if (recentEvents.value.length > 100) {
-            recentEvents.value.pop()
-          }
-        }
-      } catch (err) {
-        console.error('Error in key event callback:', err)
-      }
-    })
-  } catch (error) {
-    console.error('Failed to listen to key events:', error)
-    // 不抛出错误，继续执行
-  }
-
-  // 获取当前应用
-  try {
-    const appInfo = await ipc.getActiveApp()
-    if (appInfo && appInfo.app_id && appInfo.app_name) {
-      currentApp.value = appInfo
-    } else {
-      currentApp.value = { app_id: 'unknown', app_name: '未知应用' }
+  unlistenAppFn = await ipc.onActiveAppChanged(info => { if (info?.app_id) currentApp.value = info })
+  unlistenKeyFn = await ipc.onKeyEvent(event => {
+    if (event) {
+      recentEvents.value.unshift(event)
+      if (recentEvents.value.length > 50) recentEvents.value.pop()
     }
-  } catch (error) {
-    console.error('Failed to get active app:', error)
-    // 设置默认值，避免组件出错
-    currentApp.value = { app_id: 'unknown', app_name: '未知应用' }
-  }
+  })
+  const appInfo = await ipc.getActiveApp()
+  currentApp.value = appInfo || { app_id: 'unknown', app_name: '未知应用' }
 })
 
 onUnmounted(() => {
-  try {
-    if (unlistenAppFn && typeof unlistenAppFn === 'function') {
-      unlistenAppFn()
-    }
-  } catch (error) {
-    console.error('Failed to unlisten app changes:', error)
-  }
-  
-  try {
-    if (unlistenKeyFn && typeof unlistenKeyFn === 'function') {
-      unlistenKeyFn()
-    }
-  } catch (error) {
-    console.error('Failed to unlisten key events:', error)
-  }
-  
-  // 清理引用
-  unlistenAppFn = null
-  unlistenKeyFn = null
+  if (unlistenAppFn) unlistenAppFn()
+  if (unlistenKeyFn) unlistenKeyFn()
 })
 </script>
 
@@ -499,451 +253,440 @@ onUnmounted(() => {
 .shortcut-settings {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  height: 100%;
-  overflow-y: auto;
-}
-
-.settings-section {
-  display: flex;
-  flex-direction: column;
   gap: 0.75rem;
-  padding: 1rem;
-  background: var(--bg-secondary);
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  transition: all 0.2s ease;
+  height: 100%;
+  padding: 0.75rem;
+  background: var(--bg-primary);
+  overflow: hidden;
 }
 
-.settings-section:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-tertiary);
-}
-
-.settings-section h3 {
-  margin: 0 0 0.25rem 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  opacity: 0.8;
-}
-
-.control-buttons {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.btn {
-  padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.15s ease;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-elevated);
-  border-color: var(--border-hover);
-}
-
-.btn-warning {
-  background: var(--warning);
-  color: white;
-}
-
-.btn-warning:hover {
-  background: #ffa726;
-}
-
-.btn-danger {
-  background: var(--error);
-  color: white;
-}
-
-.btn-danger:hover {
-  background: #e53935;
-}
-
-.hint-text {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  padding: 0.5rem 0;
-}
-
-.status-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.status-item {
+/* Top Control Bar */
+.top-control-bar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-}
-
-.status-label {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-.status-value {
-  font-weight: 500;
-  font-size: 0.9rem;
-}
-
-.status-value.status-active {
-  color: #4caf50;
-}
-
-.status-value.status-paused {
-  color: #ff9800;
-}
-
-.status-value.status-inactive {
-  color: var(--text-secondary);
-}
-
-.shortcut-table-container {
-  max-height: 400px;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  gap: 1rem;
+  padding: 0.5rem 0.8rem;
   background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
-.shortcut-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-}
-
-.shortcut-table thead {
+.session-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 20px;
   background: var(--bg-tertiary);
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  color: var(--text-tertiary);
 }
 
-.shortcut-table th {
-  padding: 0.5rem;
-  text-align: left;
-  font-weight: 600;
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--border);
+.session-status.active { color: var(--success); background: rgba(0, 200, 83, 0.1); }
+.session-status.paused { color: var(--warning); background: rgba(255, 171, 0, 0.1); }
+
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.active .status-dot { animation: pulse 1.5s infinite; }
+
+@keyframes pulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.5); opacity: 0.5; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
-.shortcut-table td {
-  padding: 0.5rem;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-secondary);
-}
-
-.shortcut-table tbody tr:hover {
-  background: var(--bg-tertiary);
-}
-
-.shortcut-keys {
-  font-family: 'Courier New', monospace;
-  color: var(--accent);
-  font-weight: 500;
-}
-
-.shortcut-label {
-  color: var(--text-primary);
-}
-
-.shortcut-preset {
+.current-app-info {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
-.empty-table {
-  text-align: center;
-  padding: 2rem;
-  color: var(--text-secondary);
-}
-
-.setting-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0;
-}
-
-.setting-label {
   color: var(--text-primary);
-  font-size: 0.9rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.app-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+
+.control-actions { display: flex; align-items: center; }
+
+.btn-primary-xs, .btn-danger-xs {
+  border: none;
+  padding: 0.35rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-}
-
-.setting-icon {
-  width: 16px;
-  height: 16px;
-  opacity: 0.7;
-}
-
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 0.5rem;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-}
-
-.style-selector-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.style-select {
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-primary);
-  font-size: 0.875rem;
+  gap: 0.3rem;
   cursor: pointer;
-  transition: all 0.15s ease;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b8b8b' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.75rem center;
-  background-size: 10px;
-  padding-right: 2rem;
+  transition: all 0.2s;
 }
 
-.style-select:hover {
-  border-color: var(--border-hover);
-  background-color: var(--bg-elevated);
-}
+.btn-primary-xs { background: var(--accent); color: white; }
+.btn-primary-xs:hover { background: var(--accent-hover); transform: translateY(-1px); }
 
-.style-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-light);
-}
+.btn-danger-xs { background: rgba(255, 82, 82, 0.1); color: #ff5252; border: 1px solid rgba(255, 82, 82, 0.2); }
+.btn-danger-xs:hover { background: rgba(255, 82, 82, 0.2); }
 
-.style-preview-container {
-  margin-top: 1rem;
-  min-height: 120px;
-}
+.compact-btn-group { display: flex; align-items: center; gap: 0.4rem; }
 
-.style-preview {
+.btn-icon-xs {
+  width: 26px;
+  height: 26px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
-  padding: 2rem 1.5rem;
-  background: var(--bg-secondary);
+  background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 6px;
-  transition: all 0.2s ease;
+  color: var(--text-primary);
+  cursor: pointer;
 }
 
-.preview-label {
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.icon-xs { width: 14px; height: 14px; }
+
+/* Full Width Cards */
+.config-card-full {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.preview-key {
+.card-title {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-tertiary);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1.25rem;
+  gap: 0.4rem;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.card-content-horizontal {
+  padding: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.setting-item-sm {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.btn-ghost-xs {
+  padding: 0.4rem 0.8rem;
+  background: transparent;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 1rem;
-  font-weight: 600;
+  color: var(--text-tertiary);
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.btn-ghost-xs:hover { color: var(--text-secondary); border-color: var(--text-secondary); }
+
+/* Style Layout Vertical */
+.style-layout-vertical {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0.75rem;
+}
+
+.style-selector-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.style-label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-weight: 500;
   white-space: nowrap;
 }
 
-/* 默认样式预览 */
-.preview-default {
-  border-color: var(--accent);
-  background: var(--accent-light);
+.style-dropdown {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23cccccc' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: 2.5rem;
 }
 
-.preview-key-default {
+.style-dropdown:hover {
+  border-color: var(--accent);
+  background-color: rgba(94, 106, 210, 0.05);
+}
+
+.style-dropdown:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
+/* 下拉选项样式 */
+.style-dropdown option {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  padding: 0.5rem;
+}
+
+/* 修复下拉列表在深色主题下的显示 */
+.style-dropdown::-ms-expand {
+  display: none;
+}
+
+/* Preview Stage */
+.style-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.preview-stage {
+  width: 100%;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  min-height: 120px;
+}
+
+.preview-default {
+  background: #1a1a1a;
+}
+
+.preview-3d {
+  background: #1a1a1a;
+}
+
+.preview-apple {
+  background: #f5f5f7;
+}
+
+.preview-hint { text-align: center; font-size: 0.65rem; color: var(--text-tertiary); }
+
+/* Key Preview Styles - 匹配实际KeyDisplay组件 */
+.key-preview-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  min-width: 140px;
+}
+
+.preview-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  font-family: 'Courier New', monospace;
+}
+
+.preview-label {
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+  opacity: 0.9;
+}
+
+.ps {
+  margin: 0 0.2rem;
+}
+
+/* Default Style Preview */
+.preview-default .key-preview-item {
   background: rgba(26, 26, 26, 0.95);
   border: 2px solid var(--accent);
-  border-radius: 8px;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(74, 158, 255, 0.3), 0 0 0 1px rgba(74, 158, 255, 0.1);
+}
+
+.key-default .pk {
+  display: inline-block;
+  padding: 0.2rem 0.4rem;
+  background: rgba(74, 158, 255, 0.15);
+  border-radius: 4px;
   color: var(--accent);
 }
 
-.preview-key-default .preview-key-text {
-  padding: 0.3rem 0.5rem;
-  background: rgba(94, 106, 210, 0.15);
-  border-radius: 4px;
+.key-default .ps {
+  color: rgba(74, 158, 255, 0.6);
 }
 
-.preview-key-default .preview-key-separator {
-  color: rgba(94, 106, 210, 0.6);
+.key-default .preview-label {
+  color: var(--text-primary);
 }
 
-/* 3D样式预览 */
-.preview-3d {
-  border-color: var(--border-hover);
+/* 3D Style Preview */
+.preview-3d .key-preview-item {
+  background: linear-gradient(145deg, #2a2a2a, #1a1a1a);
+  border: none;
+  border-radius: 8px;
+  box-shadow: 
+    0 8px 16px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(0, 0, 0, 0.3);
 }
 
-.preview-key-3d {
+.key-3d .preview-keys {
+  gap: 0.1rem;
+}
+
+.key-3d .pk {
+  display: inline-block;
   background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
   border: 1px solid rgba(0, 0, 0, 0.3);
   border-top-color: rgba(255, 255, 255, 0.1);
   border-left-color: rgba(255, 255, 255, 0.1);
-  color: #e0e0e0;
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
   box-shadow: 
     0 2px 4px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  color: #e0e0e0;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
-.preview-key-3d .preview-key-text {
-  padding: 0.4rem 0.6rem;
-  background: linear-gradient(145deg, #4a4a4a, #3a3a3a);
-  border: 1px solid rgba(0, 0, 0, 0.3);
-  border-radius: 4px;
-  box-shadow: 
-    0 1px 2px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.preview-key-3d .preview-key-separator {
+.key-3d .ps {
   color: rgba(255, 255, 255, 0.5);
 }
 
-/* 苹果样式预览 */
-.preview-apple {
-  border-color: var(--border-hover);
-  background: rgba(255, 255, 255, 0.05);
+.key-3d .preview-label {
+  color: #e0e0e0;
 }
 
-.preview-key-apple {
+/* Apple Style Preview */
+.preview-apple .key-preview-item {
   background: rgba(255, 255, 255, 0.95);
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  box-shadow: 
+    0 4px 12px rgba(0, 0, 0, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+
+.key-apple .preview-keys {
   color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+}
+
+.key-apple .pk {
+  display: inline-block;
+  background: rgba(0, 0, 0, 0.05);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  padding: 0.35rem 0.55rem;
+  color: #1d1d1f;
+  font-weight: 500;
+  font-size: 0.9rem;
   box-shadow: 
     0 1px 2px rgba(0, 0, 0, 0.05),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
 }
 
-.preview-key-apple .preview-key-text {
-  padding: 0.35rem 0.55rem;
-  background: rgba(0, 0, 0, 0.05);
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
-  border-radius: 4px;
-  color: #1d1d1f;
-  font-weight: 500;
-}
-
-.preview-key-apple .preview-key-separator {
+.key-apple .ps {
   color: rgba(0, 0, 0, 0.25);
 }
 
-.preview-key-text {
-  display: inline-block;
-  font-family: 'Courier New', monospace;
+.key-apple .preview-label {
+  color: #6e6e73;
+  font-size: 0.8rem;
+  font-weight: 400;
 }
 
-.preview-key-separator {
-  margin: 0 0.15rem;
-  font-weight: 600;
-}
-
-.toggle-switch {
-  position: relative;
-  display: inline-block;
-  width: 36px;
-  height: 20px;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: var(--bg-tertiary);
+/* Inventory Section */
+.shortcut-inventory-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
-  transition: all 0.15s ease;
-  border-radius: 10px;
+  border-radius: 12px;
+  min-height: 0;
 }
 
-.toggle-slider:before {
-  position: absolute;
-  content: "";
-  height: 14px;
-  width: 14px;
-  left: 2px;
-  bottom: 2px;
-  background-color: var(--text-primary);
-  transition: all 0.15s ease;
-  border-radius: 50%;
+.inventory-header {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.01);
 }
 
-.toggle-switch input:checked + .toggle-slider {
-  background-color: var(--accent);
-  border-color: var(--accent);
+.inventory-scroll { flex: 1; overflow-y: auto; padding: 0.5rem; }
+
+.inventory-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 100px;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  gap: 1rem;
+  transition: background 0.2s;
 }
 
-.toggle-switch input:checked + .toggle-slider:before {
-  transform: translateX(16px);
+.inventory-row:hover { background: var(--bg-tertiary); }
+
+.row-keys {
+  font-family: ui-monospace, monospace;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.75rem;
+  background: rgba(94, 106, 210, 0.1);
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  text-align: center;
 }
 
-/* 预览切换动画 */
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.3s ease;
-}
+.row-label { font-size: 0.8rem; color: var(--text-primary); font-weight: 500; }
+.row-preset { font-size: 0.7rem; color: var(--text-tertiary); text-align: right; font-style: italic; }
 
-.fade-enter-from {
-  opacity: 0;
-  transform: translateY(10px) scale(0.95);
-}
+.row-empty { padding: 3rem 1rem; text-align: center; color: var(--text-tertiary); font-size: 0.8rem; }
 
-.fade-leave-to {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.95);
-}
+/* Toggle Slider */
+.toggle-sm { position: relative; width: 30px; height: 16px; cursor: pointer; }
+.toggle-sm input { opacity: 0; width: 0; height: 0; }
+.slider { position: absolute; inset: 0; background: var(--bg-tertiary); border-radius: 20px; transition: 0.3s; border: 1px solid var(--border); }
+.slider::before { content: ""; position: absolute; height: 10px; width: 10px; left: 2px; top: 2px; background: var(--text-tertiary); border-radius: 50%; transition: 0.3s; }
+input:checked + .slider { background: var(--success); border-color: var(--success); }
+input:checked + .slider::before { transform: translateX(14px); background: white; }
+
+.custom-scrollbar::-webkit-scrollbar { width: 5px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
 </style>
-

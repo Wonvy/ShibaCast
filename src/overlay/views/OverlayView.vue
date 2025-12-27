@@ -16,8 +16,10 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import KeyDisplay from '../components/KeyDisplay.vue'
 import CameraFrame from '../components/CameraFrame.vue'
 import * as ipc from '@/shared/ipc'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useSettingsStore } from '@/shared/stores/settings'
+import type { KeyDisplayStyle } from '@/shared/types'
 
 const settingsStore = useSettingsStore()
 const cameraEnabled = ref(false)
@@ -106,10 +108,18 @@ const endDrag = () => {
   handleDragEnd()
 }
 
+import { listen } from '@tauri-apps/api/event'
+
 onMounted(async () => {
   // 监听键盘事件
   const unlisten = await ipc.onKeyEvent((event) => {
     // 事件由 KeyDisplay 组件处理
+  })
+  
+  // 监听风格变化事件
+  const unlistenStyle = await listen<{ style: KeyDisplayStyle }>('style-changed', (event) => {
+    console.log('Style changed event received:', event.payload.style)
+    settingsStore.setKeyDisplayStyle(event.payload.style)
   })
   
   // 获取初始窗口位置
@@ -131,16 +141,28 @@ onMounted(async () => {
       clearTimeout(positionUpdateTimer)
     }
     unlisten()
+    unlistenStyle()
   })
 })
 </script>
 
+<style>
+/* 全局样式，不使用 scoped 确保作用于 body */
+body {
+  background-color: transparent !important;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+</style>
+
 <style scoped>
 .overlay-view {
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
   position: relative;
   pointer-events: none;
+  background-color: transparent;
 }
 
 .drag-handle {
