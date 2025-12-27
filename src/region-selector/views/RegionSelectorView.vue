@@ -63,16 +63,22 @@
         @mouseenter="handleMouseEnterInteractive"
         @mouseleave="handleMouseLeaveInteractive"
       >
-        <!-- 录制/暂停（仅切换图标；暂停能力后续再接入） -->
+        <!-- 录制 / 暂停 / 继续（暂停时显示“播放”图标） -->
         <button
           class="toolbar-btn"
           type="button"
           @click.stop.prevent="handleRecordOrPause"
           :disabled="isStartingRecording"
         >
+          <!-- 未录制：红点 -->
           <svg v-if="!isRecording" width="18" height="18" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="12" r="7" fill="#ff3b30" />
           </svg>
+          <!-- 暂停中：播放 -->
+          <svg v-else-if="isPaused" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M9 7.5V16.5L17 12L9 7.5Z" fill="#ffffff" />
+          </svg>
+          <!-- 录制中：暂停 -->
           <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none">
             <rect x="7" y="6" width="4" height="12" rx="1" fill="#ffffff" />
             <rect x="13" y="6" width="4" height="12" rx="1" fill="#ffffff" />
@@ -241,6 +247,7 @@ let overlayCanvasInitialized = false
 
 // 工具栏：录制/停止/窗口拾取
 const isRecording = ref(false)
+const isPaused = ref(false)
 const isStartingRecording = ref(false)
 const isStoppingRecording = ref(false)
 const isPickingWindow = ref(false)
@@ -712,8 +719,18 @@ const buildOutputPath = () => {
 }
 
 const handleRecordOrPause = async () => {
-  // 录制中：只显示“暂停图标”（录制暂停能力暂未接入）
-  if (isRecording.value) return
+  // 录制中：点击 = 暂停（仅 UI 同步；真正暂停能力后续接入）
+  if (isRecording.value && !isPaused.value) {
+    isPaused.value = true
+    ipc.setRecordingUiState(true, true).catch(err => console.error('Failed to set recording ui state (pause from toolbar):', err))
+    return
+  }
+  // 暂停中：点击 = 继续（仅 UI 同步）
+  if (isRecording.value && isPaused.value) {
+    isPaused.value = false
+    ipc.setRecordingUiState(true, false).catch(err => console.error('Failed to set recording ui state (resume from toolbar):', err))
+    return
+  }
   if (!selectionRect.value) return
   if (isStartingRecording.value) return
 
@@ -1208,6 +1225,7 @@ onMounted(async () => {
   try {
     unlistenRecordingState = await ipc.onRecordingStateChanged((state) => {
       isRecording.value = !!state.recording
+      isPaused.value = !!state.paused
     })
   } catch (err) {
     console.warn('Failed to listen recording state in region-selector:', err)

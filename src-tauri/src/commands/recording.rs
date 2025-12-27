@@ -13,6 +13,15 @@ pub struct RecordingUiStateEvent {
     pub paused: bool,
 }
 
+#[tauri::command]
+pub fn set_recording_ui_state(app: AppHandle, recording: bool, paused: bool) -> Result<(), String> {
+    let _ = app.emit(
+        "recording-state-changed",
+        RecordingUiStateEvent { recording, paused },
+    );
+    Ok(())
+}
+
 pub struct RecordingState {
     pub service: Arc<Mutex<RecordingService>>,
 }

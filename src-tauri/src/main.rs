@@ -130,6 +130,7 @@ fn main() {
             commands::debug::test_key_event,
             commands::recording::start_recording,
             commands::recording::stop_recording,
+            commands::recording::set_recording_ui_state,
             commands::recording::get_windows,
             commands::recording::show_region_selector,
             commands::recording::close_region_selector,

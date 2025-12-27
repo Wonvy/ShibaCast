@@ -63,6 +63,9 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 
+export const setRecordingUiState = (recording: boolean, paused: boolean): Promise<void> =>
+  invoke('set_recording_ui_state', { recording, paused })
+
 export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
 
 export interface ScreenInfo {

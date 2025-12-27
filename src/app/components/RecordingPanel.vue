@@ -353,7 +353,7 @@ const startRecording = async () => {
         window_id: null,
         output_path: outputPath,
         show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
-        quality: recordingOptions.value.quality || 'high', // 清晰度设置
+        quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
         record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
       })
       
@@ -403,7 +403,7 @@ const startRecording = async () => {
       window_id: recordingMode.value === 'window' ? selectedWindowId.value : null,
       output_path: outputPath,
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
-      quality: recordingOptions.value.quality || 'high', // 清晰度设置
+      quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
       screen_id: finalMode === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
       record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
     })
@@ -438,6 +438,8 @@ const handlePauseRecording = async () => {
   try {
     // TODO: 实现暂停功能
     isPaused.value = true
+    // 广播 UI 状态（region-selector 工具栏需要切换成“播放”）
+    ipc.setRecordingUiState(true, true).catch(err => console.error('Failed to set recording ui state (pause):', err))
     // 暂停时继续显示绿色边框窗口，方便调整区域
     if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
       try {
@@ -456,6 +458,8 @@ const handleResumeRecording = async () => {
   try {
     // TODO: 实现恢复功能
     isPaused.value = false
+    // 广播 UI 状态（工具栏切回“暂停/停止”）
+    ipc.setRecordingUiState(true, false).catch(err => console.error('Failed to set recording ui state (resume):', err))
     // 继续录制时隐藏绿色边框窗口，避免遮挡/干扰
     try {
       await ipc.closeRegionSelector()
