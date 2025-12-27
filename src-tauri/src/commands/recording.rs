@@ -599,6 +599,29 @@ pub fn get_window_at_point(x: i32, y: i32) -> Result<Option<crate::platform::win
 }
 
 #[tauri::command]
+pub fn get_global_mouse_position() -> Result<(i32, i32), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        
+        let mut point = POINT { x: 0, y: 0 };
+        unsafe {
+            if GetCursorPos(&mut point).as_bool() {
+                Ok((point.x, point.y))
+            } else {
+                Err("Failed to get cursor position".to_string())
+            }
+        }
+    }
+    
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Not implemented for this platform".to_string())
+    }
+}
+
+#[tauri::command]
 pub fn capture_screen_region(x: i32, y: i32, width: u32, height: u32) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {

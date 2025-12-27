@@ -101,7 +101,7 @@
         <button
           class="toolbar-btn"
           type="button"
-          @mousedown.stop.prevent="startWindowPick"
+          @click.stop.prevent="toggleWindowPick"
           :class="{ active: isPickingWindow }"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -257,6 +257,8 @@ let unlistenRecordingState: (() => void) | null = null
 // region-selector 窗口屏幕位置与缩放（用于把 client 坐标转成屏幕坐标做窗口拾取）
 const windowOrigin = ref({ x: 0, y: 0 })
 const windowScaleFactor = ref(1)
+// 所有屏幕信息（用于多屏幕坐标转换）
+const allScreens = ref<ipc.ScreenInfo[]>([])
 
 const rectStyle = computed(() => {
   if (!selectionRect.value) return {}
@@ -778,9 +780,59 @@ const handleStopRecording = async () => {
 
 const toScreenPoint = (clientX: number, clientY: number) => {
   const sf = windowScaleFactor.value || 1
+  // 计算相对于窗口的物理坐标
+  const relativeX = clientX * sf
+  const relativeY = clientY * sf
+  
+  // 基础转换：窗口位置 + 相对坐标
+  let screenX = Math.round(windowOrigin.value.x + relativeX)
+  let screenY = Math.round(windowOrigin.value.y + relativeY)
+  
+  // 多屏幕处理：检查转换后的坐标是否在窗口所在屏幕的范围内
+  // 如果不在，说明窗口可能只覆盖了部分屏幕，需要找到鼠标实际所在的屏幕
+  const screens = allScreens.value
+  if (screens.length > 1) {
+    // 找到窗口所在的屏幕
+    const windowScreen = screens.find(s => 
+      windowOrigin.value.x >= s.x && windowOrigin.value.x < s.x + s.width &&
+      windowOrigin.value.y >= s.y && windowOrigin.value.y < s.y + s.height
+    )
+    
+    if (windowScreen) {
+      // 检查转换后的坐标是否在窗口所在屏幕范围内
+      const inWindowScreen = screenX >= windowScreen.x && 
+                            screenX < windowScreen.x + windowScreen.width &&
+                            screenY >= windowScreen.y && 
+                            screenY < windowScreen.y + windowScreen.height
+      
+      // 如果不在窗口所在屏幕，说明鼠标可能在另一个屏幕上
+      // 这种情况下，我们需要找到包含该 client 坐标的屏幕
+      // 但由于窗口可能只覆盖主屏幕，clientX/clientY 可能无法直接映射到副屏幕
+      // 我们需要使用全局鼠标位置，或者确保窗口覆盖所有屏幕
+      
+      if (!inWindowScreen) {
+        // 尝试找到包含该坐标的屏幕
+        // 注意：如果窗口只覆盖主屏幕，而鼠标在副屏幕上，
+        // clientX/clientY 可能是负数或超出窗口范围
+        // 这种情况下，我们需要使用全局鼠标位置 API
+        
+        // 暂时先使用基础转换，如果检测不到窗口，可能是坐标转换的问题
+        // 后续可以考虑使用全局鼠标位置 API
+        console.warn('坐标不在窗口所在屏幕范围内，可能鼠标在另一个屏幕上', {
+          screenX,
+          screenY,
+          windowScreen: windowScreen,
+          clientX,
+          clientY,
+          windowOrigin: windowOrigin.value
+        })
+      }
+    }
+  }
+  
   return {
-    x: Math.round(windowOrigin.value.x + clientX * sf),
-    y: Math.round(windowOrigin.value.y + clientY * sf),
+    x: screenX,
+    y: screenY,
     sf,
   }
 }
@@ -812,7 +864,26 @@ const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
   }
 }
 
-const startWindowPick = async (e: MouseEvent) => {
+// 窗口拾取相关变量
+let windowPickMoveHandler: ((e: MouseEvent) => void) | null = null
+let windowPickClickHandler: ((e: MouseEvent) => void) | null = null
+let lastDetectedWindow: ipc.WindowInfo | null = null
+let windowPickRafId: number | null = null
+let windowPickPendingDetection: { clientX: number; clientY: number } | null = null
+let windowPickIsDetecting = false
+
+const toggleWindowPick = async () => {
+  // 如果已经在捕捉状态，结束捕捉
+  if (isPickingWindow.value) {
+    await stopWindowPick()
+    return
+  }
+
+  // 开始捕捉
+  await startWindowPick()
+}
+
+const startWindowPick = async () => {
   if (isPickingWindow.value) return
   isPickingWindow.value = true
 
@@ -822,36 +893,126 @@ const startWindowPick = async (e: MouseEvent) => {
     console.error('Failed to disable click through for window pick:', err)
   }
 
-  const prevCursor = document.body.style.cursor
   document.body.style.cursor = 'crosshair'
 
-  const onMove = (ev: MouseEvent) => {
-    lastMousePosition.x = ev.clientX
-    lastMousePosition.y = ev.clientY
-  }
-
-  const onUp = async (ev: MouseEvent) => {
+  // 鼠标移动时实时检测窗口
+  const performDetection = async () => {
+    if (!isPickingWindow.value || !windowPickPendingDetection) {
+      windowPickRafId = null
+      return
+    }
+    
+    windowPickPendingDetection = null
+    
+    windowPickIsDetecting = true
     try {
-      const { x, y } = toScreenPoint(ev.clientX, ev.clientY)
-      const win = await ipc.getWindowAtPoint(x, y)
-      if (win) await applyWindowRectToSelection(win)
+      // 使用全局鼠标位置，而不是窗口内的 client 坐标
+      // 这样可以正确处理多屏幕的情况
+      const globalPos = await ipc.getGlobalMousePosition()
+      const win = await ipc.getWindowAtPoint(globalPos.x, globalPos.y)
+      if (win) {
+        // 只有当窗口信息发生变化时才更新，避免频繁更新
+        if (!lastDetectedWindow || 
+            lastDetectedWindow.id !== win.id ||
+            lastDetectedWindow.rect.x !== win.rect.x ||
+            lastDetectedWindow.rect.y !== win.rect.y ||
+            lastDetectedWindow.rect.width !== win.rect.width ||
+            lastDetectedWindow.rect.height !== win.rect.height) {
+          lastDetectedWindow = win
+          await applyWindowRectToSelection(win)
+        }
+      }
     } catch (err) {
-      console.error('Failed to pick window at point:', err)
+      console.error('Failed to detect window at point:', err)
     } finally {
-      isPickingWindow.value = false
-      document.body.style.cursor = prevCursor
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
-      try {
-        await ipc.setRegionSelectorClickThrough(true)
-      } catch (err) {
-        console.error('Failed to restore click through after window pick:', err)
+      windowPickIsDetecting = false
+      // 如果还有待处理的检测，继续处理
+      if (windowPickPendingDetection && isPickingWindow.value) {
+        windowPickRafId = requestAnimationFrame(performDetection)
+      } else {
+        windowPickRafId = null
       }
     }
   }
+  
+  windowPickMoveHandler = (ev: MouseEvent) => {
+    if (!isPickingWindow.value) return
+    
+    lastMousePosition.x = ev.clientX
+    lastMousePosition.y = ev.clientY
+    
+    // 保存最新的鼠标位置
+    windowPickPendingDetection = { clientX: ev.clientX, clientY: ev.clientY }
+    
+    // 如果正在检测，跳过本次（避免并发）
+    if (windowPickIsDetecting) {
+      return
+    }
+    
+    // 如果还没有安排检测，使用 requestAnimationFrame 获得更流畅的响应
+    if (!windowPickRafId) {
+      windowPickRafId = requestAnimationFrame(performDetection)
+    }
+  }
 
-  document.addEventListener('mousemove', onMove, { passive: true })
-  document.addEventListener('mouseup', onUp, { passive: true })
+  // 点击时结束捕捉（包括点击按钮）
+  windowPickClickHandler = async (ev: MouseEvent) => {
+    if (!isPickingWindow.value) return
+    
+    // 点击任意位置都结束捕捉状态
+    await stopWindowPick()
+  }
+
+  document.addEventListener('mousemove', windowPickMoveHandler, { passive: true })
+  document.addEventListener('click', windowPickClickHandler, { passive: true })
+  
+  // 立即检测一次当前鼠标位置的窗口
+  try {
+    // 使用全局鼠标位置
+    const globalPos = await ipc.getGlobalMousePosition()
+    const win = await ipc.getWindowAtPoint(globalPos.x, globalPos.y)
+    if (win) {
+      lastDetectedWindow = win
+      await applyWindowRectToSelection(win)
+    }
+  } catch (err) {
+    console.error('Failed to detect initial window:', err)
+  }
+}
+
+const stopWindowPick = async () => {
+  if (!isPickingWindow.value) return
+  
+  isPickingWindow.value = false
+  lastDetectedWindow = null
+
+  // 取消待处理的检测
+  if (windowPickRafId !== null) {
+    cancelAnimationFrame(windowPickRafId)
+    windowPickRafId = null
+  }
+  windowPickPendingDetection = null
+  windowPickIsDetecting = false
+
+  // 移除事件监听器
+  if (windowPickMoveHandler) {
+    document.removeEventListener('mousemove', windowPickMoveHandler)
+    windowPickMoveHandler = null
+  }
+  if (windowPickClickHandler) {
+    document.removeEventListener('click', windowPickClickHandler)
+    windowPickClickHandler = null
+  }
+
+  // 恢复光标
+  document.body.style.cursor = ''
+
+  // 恢复点击穿透
+  try {
+    await ipc.setRegionSelectorClickThrough(true)
+  } catch (err) {
+    console.error('Failed to restore click through after window pick:', err)
+  }
 }
 
 // 放大镜相关函数
@@ -1247,6 +1408,15 @@ onMounted(async () => {
     const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()])
     windowOrigin.value = { x: pos.x, y: pos.y }
     windowScaleFactor.value = sf
+    
+    // 获取所有屏幕信息（用于多屏幕坐标转换）
+    try {
+      const screens = await ipc.getScreens()
+      allScreens.value = screens
+      console.log('获取到屏幕信息:', screens)
+    } catch (err) {
+      console.warn('Failed to get screens:', err)
+    }
   } catch (err) {
     console.warn('Failed to get region-selector window origin/scaleFactor:', err)
     windowOrigin.value = { x: 0, y: 0 }
@@ -1333,6 +1503,9 @@ onUnmounted(() => {
     document.removeEventListener('mousemove', mouseMoveHandler)
     mouseMoveHandler = null
   }
+  
+  // 清理窗口拾取事件监听器
+  stopWindowPick()
   
   // 清理放大镜更新定时器
   stopMagnifierUpdate()

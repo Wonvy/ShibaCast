@@ -81,6 +81,8 @@ export interface ScreenInfo {
 export const getScreens = (): Promise<ScreenInfo[]> => invoke('get_screens')
 export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | null> => 
   invoke('get_window_at_point', { x, y })
+export const getGlobalMousePosition = (): Promise<{ x: number; y: number }> =>
+  invoke('get_global_mouse_position')
 export const captureScreenRegion = (x: number, y: number, width: number, height: number): Promise<string> =>
   invoke('capture_screen_region', { x, y, width, height })
 
