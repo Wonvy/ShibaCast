@@ -13,18 +13,6 @@
       @pointercancel.stop.prevent="handleDragEnd"
     ></div>
 
-    <!-- 调整模式下的背景指示 -->
-    <div v-if="isAdjustmentMode" class="adjustment-overlay">
-      <div class="adjustment-label">
-        <SparklesIcon class="icon-sm" />
-        <span>布局调整模式：拖拽移动，边缘可拉伸缩放</span>
-        <span class="pos-text">pos=({{ currentPos.x }}, {{ currentPos.y }})</span>
-        <span class="pos-text" v-if="debug.dragging">dragging</span>
-        <span class="pos-text" v-if="debug.req">req=({{ debug.req.x }}, {{ debug.req.y }})</span>
-        <span class="pos-text error-text" v-if="debug.err">err={{ debug.err }}</span>
-      </div>
-    </div>
-
     <div 
       class="key-center"
       :class="{ 'draggable': canDrag || isAdjustmentMode, 'locked': !canDrag && !isAdjustmentMode }"
@@ -43,7 +31,6 @@ import * as ipc from '@/shared/ipc'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useSettingsStore } from '@/shared/stores/settings'
-import { SparklesIcon } from '@heroicons/vue/24/outline'
 import type { KeyDisplayStyle } from '@/shared/types'
 
 const settingsStore = useSettingsStore()
@@ -60,13 +47,6 @@ let dragStartWinY = 0
 let rafPending = false
 let latestScreenX = 0
 let latestScreenY = 0
-const currentPos = ref({ x: 0, y: 0 })
-let posPollTimer: number | null = null
-const debug = ref<{ dragging: boolean; req: null | { x: number; y: number }; err: string }>({
-  dragging: false,
-  req: null,
-  err: '',
-})
 let unlistenKey: null | (() => void) = null
 let unlistenStyle: null | (() => void) = null
 let unlistenAdjustment: null | (() => void) = null
@@ -79,11 +59,7 @@ const applyMove = () => {
   // 通过后端命令移动窗口（对透明/无边框窗口更稳定）
   const targetX = dragStartWinX + dx
   const targetY = dragStartWinY + dy
-  debug.value.req = { x: Math.round(targetX), y: Math.round(targetY) }
-  debug.value.err = ''
   ipc.overlaySetPosition(targetX, targetY).catch((e) => {
-    const msg = typeof e === 'string' ? e : (e?.message || JSON.stringify(e))
-    debug.value.err = msg
     console.error('overlaySetPosition failed:', e)
   })
 }
@@ -107,7 +83,6 @@ const handleDragEnd = (e?: PointerEvent) => {
     }
   } catch (_) {}
   isManualDragging.value = false
-  debug.value.dragging = false
 }
 
 const handleDragStart = async (e: PointerEvent) => {
@@ -123,17 +98,13 @@ const handleDragStart = async (e: PointerEvent) => {
     const pos = await w.outerPosition()
     dragStartWinX = pos.x
     dragStartWinY = pos.y
-    currentPos.value = { x: pos.x, y: pos.y }
     dragStartScreenX = e.screenX
     dragStartScreenY = e.screenY
     latestScreenX = e.screenX
     latestScreenY = e.screenY
     isManualDragging.value = true
-    debug.value.dragging = true
-    debug.value.err = ''
   } catch (err) {
     console.error('Manual drag start failed:', err)
-    debug.value.err = (err as any)?.message || String(err)
   }
 }
 
@@ -162,16 +133,6 @@ onMounted(() => {
         console.error('Failed to set overlay locked from adjustment-mode-changed:', e)
       }
     })
-
-    // 调整模式下轮询窗口位置，便于确认是否真的在移动
-    const w = getCurrentWindow()
-    posPollTimer = window.setInterval(async () => {
-      if (!isAdjustmentMode.value) return
-      try {
-        const pos = await w.outerPosition()
-        currentPos.value = { x: pos.x, y: pos.y }
-      } catch (_) {}
-    }, 120)
   })().catch((e) => console.error('OverlayView init failed:', e))
 })
 
@@ -180,7 +141,6 @@ onUnmounted(() => {
   try { unlistenStyle?.() } catch (_) {}
   try { unlistenAdjustment?.() } catch (_) {}
   handleDragEnd()
-  if (posPollTimer) window.clearInterval(posPollTimer)
 })
 </script>
 
@@ -207,8 +167,6 @@ body {
 /* 调整模式样式 */
 .overlay-view.adjustment-active {
   pointer-events: auto; /* 调整模式下接收点击 */
-  background: rgba(94, 106, 210, 0.05);
-  border: 2px dashed var(--accent);
 }
 
 .drag-layer {
@@ -219,46 +177,6 @@ body {
   pointer-events: auto;
   cursor: move;
   background: rgba(0, 0, 0, 0.01); /* 极低不透明度确保能捕捉点击，解决透明窗口点击穿透问题 */
-}
-
-.adjustment-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none; /* 让位给上面的 drag-layer */
-  z-index: 9999;
-}
-
-.adjustment-label {
-  background: var(--accent);
-  color: white;
-  padding: 0.4rem 0.8rem;
-  border-radius: 20px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  pointer-events: none;
-}
-
-.pos-text {
-  opacity: 0.85;
-  font-variant-numeric: tabular-nums;
-}
-
-.error-text {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  padding: 0.1rem 0.35rem;
-  border-radius: 6px;
-  max-width: 48vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .key-center {
@@ -289,7 +207,6 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  background: rgba(94, 106, 210, 0.1);
   pointer-events: none;
 }
 
@@ -298,6 +215,5 @@ body {
 }
 
 /* 动画 */
-.icon-sm { width: 14px; height: 14px; }
 </style>
 
