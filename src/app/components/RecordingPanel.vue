@@ -94,26 +94,6 @@
     <!-- 底部详细设置区 -->
     <div class="options-section">
       <div class="options-group">
-        <h3 class="group-title">保存设置</h3>
-        <div class="option-row">
-          <div class="option-field full-width">
-            <label><FolderIcon class="field-icon" /> 保存位置</label>
-            <div class="path-input-group">
-              <input 
-                type="text" 
-                v-model="outputFolder" 
-                class="custom-input"
-                readonly
-              />
-              <button @click="selectOutputFolder" class="browse-btn">
-                <span>更改目录</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="options-group">
         <h3 class="group-title">视频参数</h3>
         <div class="options-grid">
           <div class="option-field">

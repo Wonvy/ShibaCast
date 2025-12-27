@@ -166,25 +166,24 @@ onUnmounted(() => {
   display: flex;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
-  padding: 0.25rem;
-  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  gap: 1rem;
 }
 
 .tab-button {
   flex: 1;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.625rem 0.5rem;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   color: var(--text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 500;
   position: relative;
 }
 
@@ -194,42 +193,30 @@ onUnmounted(() => {
 }
 
 .tab-button.active {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-}
-
-.tab-button.active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 24px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
+  background: var(--accent-light);
+  color: var(--accent);
 }
 
 .tab-icon {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   color: currentColor;
+  transition: transform 0.2s ease;
 }
 
-.tab-button.active .tab-icon {
-  opacity: 1;
+.tab-button:hover .tab-icon {
+  transform: translateY(-1px);
 }
 
 .tab-label {
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.2px;
 }
 
 .tabs-content {
   flex: 1;
   overflow: auto;
-  padding: 1rem;
   background: var(--bg-primary);
 }
 
