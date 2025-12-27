@@ -119,10 +119,11 @@
             class="app-selector"
             v-model="selectedApp"
             @change="handleAppSelect"
-            @click.stop.prevent
-            @mousedown.stop.prevent
+            @click.stop
+            @mousedown.stop
           >
             <option value="">选择应用</option>
+            <option v-if="apps.length === 0" value="__no_apps__" disabled>（未检测到窗口，稍后重试…）</option>
             <option
               v-for="app in apps"
               :key="app.name"
@@ -274,6 +275,8 @@ const isPickingWindow = ref(false)
 // 应用列表相关
 const apps = ref<ipc.AppInfo[]>([])
 const selectedApp = ref('')
+let refreshAppsRetryTimer: ReturnType<typeof setTimeout> | null = null
+let refreshAppsRetryCount = 0
 
 let unlistenRecordingState: (() => void) | null = null
 
@@ -954,6 +957,21 @@ const refreshApps = async () => {
   }
 }
 
+const scheduleRefreshAppsRetry = () => {
+  // 最多重试 6 次（约 6 秒），避免一直占用
+  if (refreshAppsRetryCount >= 6) return
+  if (refreshAppsRetryTimer) return
+
+  refreshAppsRetryTimer = setTimeout(async () => {
+    refreshAppsRetryTimer = null
+    refreshAppsRetryCount += 1
+    await refreshApps()
+    if (apps.value.length === 0) {
+      scheduleRefreshAppsRetry()
+    }
+  }, 1000)
+}
+
 // 窗口拾取相关变量
 let windowPickMoveHandler: ((e: MouseEvent) => void) | null = null
 let windowPickClickHandler: ((e: MouseEvent) => void) | null = null
@@ -1564,6 +1582,9 @@ onMounted(async () => {
 
   // 加载应用列表
   await refreshApps()
+  if (apps.value.length === 0) {
+    scheduleRefreshAppsRetry()
+  }
 
   // 同步一次到后端/主窗口（让 RecordingPanel 能拿到初始区域）
   try {
@@ -1595,6 +1616,11 @@ onUnmounted(() => {
   if (mouseMoveHandler) {
     document.removeEventListener('mousemove', mouseMoveHandler)
     mouseMoveHandler = null
+  }
+
+  if (refreshAppsRetryTimer) {
+    clearTimeout(refreshAppsRetryTimer)
+    refreshAppsRetryTimer = null
   }
   
   // 清理窗口拾取事件监听器
@@ -1834,6 +1860,10 @@ onUnmounted(() => {
   max-width: 200px;
   pointer-events: auto;
   z-index: 10;
+  transition: background-color 0.2s ease, outline 0.2s ease, box-shadow 0.2s ease;
+  font-weight: 500;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .app-selector:hover {
@@ -1843,12 +1873,44 @@ onUnmounted(() => {
 .app-selector:focus {
   outline: 1px solid rgba(76, 175, 80, 0.55);
   background-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.2);
 }
 
+/* 美化下拉选项样式 */
 .app-selector option {
-  background: rgba(26, 26, 26, 0.95);
-  color: #ffffff;
-  padding: 4px 8px;
+  background: rgba(20, 20, 20, 0.98) !important;
+  color: #e0e0e0 !important;
+  padding: 8px 12px;
+  font-size: 12px;
+  border: none;
+  cursor: pointer;
+  font-weight: 400;
+}
+
+/* 选中项样式 */
+.app-selector option:checked {
+  background: rgba(76, 175, 80, 0.3) !important;
+  color: #66bb6a !important;
+  font-weight: 600;
+}
+
+/* 悬停项样式（部分浏览器支持） */
+.app-selector option:hover {
+  background: rgba(255, 255, 255, 0.15) !important;
+  color: #ffffff !important;
+}
+
+/* 禁用项样式 */
+.app-selector option:disabled {
+  color: rgba(255, 255, 255, 0.35) !important;
+  font-style: italic;
+  background: rgba(20, 20, 20, 0.6) !important;
+}
+
+/* 第一个选项（占位符）样式 */
+.app-selector option[value=""] {
+  color: rgba(255, 255, 255, 0.6) !important;
+  font-style: italic;
 }
 
 /* 确保下拉列表选项可以正常显示 */
@@ -1858,6 +1920,39 @@ onUnmounted(() => {
 
 .app-selector-wrapper:focus-within {
   z-index: 10000;
+}
+
+/* Windows 系统下拉菜单样式优化（通过伪元素和背景） */
+.app-selector::-ms-expand {
+  display: none;
+}
+
+/* 针对不同浏览器的下拉菜单背景色 */
+.app-selector {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+
+.app-selector:focus {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* 改善下拉菜单的整体视觉效果 */
+.app-selector-wrapper::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  background: linear-gradient(135deg, rgba(76, 175, 80, 0.1) 0%, rgba(76, 175, 80, 0.05) 100%);
+}
+
+.app-selector-wrapper:focus-within::before {
+  opacity: 1;
 }
 
 .handle {

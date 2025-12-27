@@ -65,8 +65,24 @@ fn is_point_in_interactive_area(
     // 左下角工具栏（录制/停止/窗口拾取）
     let toolbar_pad_css: f64 = 8.0;
     let toolbar_gap_css: f64 = 8.0; // 工具栏放到框外时，与边框的间距
-    let toolbar_w_css: f64 = 28.0 * 3.0 + 6.0 * 2.0 + 6.0 * 2.0; // 3 个按钮 + 间距 + 容器 padding
+    // 注意：前端工具栏现在包含 3 个按钮 + “选择应用”下拉框（min 120px / max 200px）
+    // 命中测试必须覆盖下拉框，否则会出现“选择应用点不到/穿透”的问题。
+    let toolbar_btn_w_css: f64 = 28.0;
+    let toolbar_btn_count: f64 = 3.0;
+    let toolbar_item_gap_css: f64 = 6.0; // .selection-toolbar { gap: 6px }
+    let toolbar_container_pad_css: f64 = 6.0; // .selection-toolbar { padding: 6px }
+    let app_selector_margin_left_css: f64 = 6.0; // .app-selector-wrapper { margin-left: 6px }
+    let app_selector_max_w_css: f64 = 200.0; // .app-selector { max-width: 200px }
+    let toolbar_w_css: f64 =
+        toolbar_container_pad_css * 2.0
+        + toolbar_btn_w_css * toolbar_btn_count
+        + toolbar_item_gap_css * 3.0 // btn1-btn2, btn2-btn3, btn3-select
+        + app_selector_margin_left_css
+        + app_selector_max_w_css;
     let toolbar_h_css: f64 = 28.0 + 6.0 * 2.0;
+    // 下拉框展开时（原生/系统菜单）会超出工具栏自身高度；
+    // 为避免鼠标移动到选项列表后又被重新“穿透”导致无法选择，给工具栏一个纵向缓冲热区。
+    let toolbar_dropdown_extra_css: f64 = 260.0;
 
     // 转为屏幕物理像素
     let rx = window_x + (rect.x as f64 * scale_factor).round() as i32;
@@ -86,6 +102,7 @@ fn is_point_in_interactive_area(
     let tb_gap = (toolbar_gap_css * scale_factor).round() as i32;
     let tb_w = (toolbar_w_css * scale_factor).round() as i32;
     let tb_h = (toolbar_h_css * scale_factor).round() as i32;
+    let tb_dd = (toolbar_dropdown_extra_css * scale_factor).round() as i32;
 
     // 中间移动图标：以中心点为基准命中
     let cx = rx + rw / 2;
@@ -104,6 +121,10 @@ fn is_point_in_interactive_area(
         && mouse_x <= tb_in_left + tb_w
         && mouse_y >= tb_in_top
         && mouse_y <= tb_in_top + tb_h;
+    let hit_tb_in_dropdown_band = mouse_x >= tb_in_left
+        && mouse_x <= tb_in_left + tb_w
+        && mouse_y >= tb_in_top - tb_dd
+        && mouse_y <= tb_in_top + tb_h + tb_dd;
 
     // 框外：top-left = (rx, ry + rh + tb_gap)
     let tb_out_left = rx;
@@ -112,8 +133,12 @@ fn is_point_in_interactive_area(
         && mouse_x <= tb_out_left + tb_w
         && mouse_y >= tb_out_top
         && mouse_y <= tb_out_top + tb_h;
+    let hit_tb_out_dropdown_band = mouse_x >= tb_out_left
+        && mouse_x <= tb_out_left + tb_w
+        && mouse_y >= tb_out_top - tb_dd
+        && mouse_y <= tb_out_top + tb_h + tb_dd;
 
-    if hit_tb_in || hit_tb_out {
+    if hit_tb_in || hit_tb_out || hit_tb_in_dropdown_band || hit_tb_out_dropdown_band {
         return true;
     }
 
