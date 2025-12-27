@@ -113,33 +113,75 @@ const setupDomKeyFallback = () => {
   }
 
   const handleKeydown = async (e: KeyboardEvent) => {
-    if (!sessionStore.isActive || sessionStore.isPaused) return
+    // 允许在快捷键选项卡下测试，即使未开启全局监听
+    if ((!sessionStore.isActive || sessionStore.isPaused) && activeTab.value !== 'shortcuts') return
     if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return
 
     const code = normalizeDomCode(e.code)
     if (!code) return
     
+    console.log('[MainView] Keydown captured in Shortcuts tab:', code)
     activeKeys.add(code)
     
     const modifiers = getModifiers(e)
     const allKeys = Array.from(new Set([...modifiers, code]))
 
+    // 尝试从预设中匹配标签
+    let label = ''
+    if (activeTab.value === 'shortcuts') {
+      const pKeys = allKeys.map(k => {
+        const lowerK = k.toLowerCase()
+        if (lowerK.includes('control')) return 'ctrl'
+        if (lowerK.includes('alt')) return 'alt'
+        if (lowerK.includes('shift')) return 'shift'
+        if (lowerK.includes('meta') || lowerK.includes('win')) return 'win'
+        if (k.startsWith('Key')) return k.slice(3).toLowerCase()
+        if (k.startsWith('Digit')) return k.slice(5).toLowerCase()
+        return k.toLowerCase()
+      })
+
+      console.log('[MainView] Attempting to match pKeys:', pKeys)
+
+      for (const preset of presetStore.enabledPresets) {
+        if (!preset.mappings) continue
+        const mapping = preset.mappings.find(m => {
+          if (!m.keys) return false
+          const mKeys = m.keys.split('+').map(mk => mk.trim().toLowerCase())
+          if (mKeys.length !== pKeys.length) return false
+          // 比较两个数组是否包含相同的键（忽略顺序）
+          return mKeys.every(mk => pKeys.includes(mk)) && pKeys.every(pk => mKeys.includes(pk))
+        })
+        if (mapping) {
+          label = mapping.label
+          console.log('[MainView] Preset match found:', label)
+          break
+        }
+      }
+    }
+
     const evt = {
       type: allKeys.length >= 2 ? 'chord' : 'keyDown',
       t: Date.now(),
       keys: allKeys,
-      label: '' 
+      label
     }
-    await emit('key-event', evt)
+    
+    // 使用 testKeyEvent 确保通过后端 EventBus 发送，这样能更可靠地到达所有窗口
+    if (activeTab.value === 'shortcuts') {
+      await ipc.testKeyEvent(allKeys, label)
+    } else {
+      await emit('key-event', evt)
+    }
   }
 
   const handleKeyup = async (e: KeyboardEvent) => {
-    if (!sessionStore.isActive || sessionStore.isPaused) return
+    if ((!sessionStore.isActive || sessionStore.isPaused) && activeTab.value !== 'shortcuts') return
     const code = normalizeDomCode(e.code)
     if (!code) return
     
     activeKeys.delete(code)
     
+    // 对于 keyUp，直接通过 emit 发送即可（虚拟键盘模式需要它）
     const evt = {
       type: 'keyUp',
       t: Date.now(),
@@ -157,16 +199,31 @@ const setupDomKeyFallback = () => {
   }
 }
 
-// 监听选项卡切换，控制区域选择器窗口的显示/隐藏
+// 监听选项卡切换，控制区域选择器窗口和悬浮窗的显示/隐藏
 watch(activeTab, async (newTab, oldTab) => {
+  console.log('[MainView] Tab changed:', oldTab, '->', newTab)
   // 只在从录屏选项卡切换到其他选项卡时隐藏区域选择器
-  // 如果切换到录屏选项卡，RecordingPanel 组件会在 onMounted 中根据模式显示区域选择器
   if (oldTab === 'recording' && newTab !== 'recording') {
-    // 从录屏选项卡切换到其他选项卡时，隐藏区域选择器窗口
     try {
       await ipc.closeRegionSelector()
     } catch (error) {
       console.error('Failed to close region selector:', error)
+    }
+  }
+
+  // 切换到快捷键选项卡时，自动显示悬浮窗以便测试
+  if (newTab === 'shortcuts') {
+    try {
+      await ipc.overlayShow()
+    } catch (error) {
+      console.error('Failed to show overlay on tab change:', error)
+    }
+  } else if (oldTab === 'shortcuts' && !sessionStore.isActive) {
+    // 离开快捷键选项卡时，如果没有开启正式监听，则隐藏悬浮窗
+    try {
+      await ipc.overlayHide()
+    } catch (error) {
+      console.error('Failed to hide overlay on tab change:', error)
     }
   }
 })
@@ -178,6 +235,11 @@ onMounted(async () => {
   const enabledIds = presetStore.presets.filter(p => p.enabled).map(p => p.preset_id)
   if (enabledIds.length > 0) {
     await ipc.updateEnabledPresets(enabledIds)
+  }
+
+  // 如果初始选项卡是快捷键，显示悬浮窗
+  if (activeTab.value === 'shortcuts') {
+    ipc.overlayShow().catch(e => console.error('Failed to show overlay on mount:', e))
   }
   
   // 监听事件

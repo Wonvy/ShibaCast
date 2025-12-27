@@ -1,60 +1,6 @@
 <template>
   <div class="shortcut-settings">
-    <!-- 顶部主控栏 -->
-    <div class="top-control-bar">
-      <div class="session-status" :class="getStatusClass()">
-        <span class="status-dot"></span>
-        <span class="status-text">{{ getStatusText() }}</span>
-      </div>
-      
-      <div class="current-app-info" v-if="currentApp">
-        <CommandLineIcon class="icon-xs" />
-        <span class="app-name">{{ currentApp.app_name }}</span>
-      </div>
-
-      <div class="control-actions">
-        <template v-if="!sessionStore.isActive">
-          <button @click="handleStart" class="btn-primary-xs">
-            <PlayIcon class="icon-xs" />
-            <span>开启监听</span>
-          </button>
-        </template>
-        <template v-else>
-          <div class="compact-btn-group">
-            <button @click="sessionStore.isPaused ? handleResume() : handlePause()" class="btn-icon-xs">
-              <component :is="sessionStore.isPaused ? PlayIcon : PauseIcon" class="icon-xs" />
-            </button>
-            <button @click="handleStop" class="btn-danger-xs">
-              <StopIcon class="icon-xs" />
-              <span>停止</span>
-            </button>
-          </div>
-        </template>
-      </div>
-    </div>
-
-    <!-- 悬浮窗布局调整 - 单独一行 -->
-    <div class="config-card-full">
-      <div class="card-title">
-        <EyeIcon class="icon-xs" />
-        <span>悬浮窗布局调整</span>
-      </div>
-      <div class="card-content-horizontal">
-        <div class="setting-item-sm">
-          <span>进入调整模式</span>
-          <label class="toggle-sm">
-            <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="adjustment-hint" v-if="layoutAdjustmentMode">
-          <SparklesIcon class="icon-xs pulse" />
-          <span>现在可以拖拽悬浮窗位置或拉伸边缘调整大小</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 按键视觉风格 - 单独一行 -->
+    <!-- 按键视觉风格 - 移动到顶部 -->
     <div class="config-card-full style-card-full">
       <div class="card-title">
         <SparklesIcon class="icon-xs" />
@@ -79,9 +25,9 @@
         </div>
         
         <div class="style-preview-box">
-          <div class="preview-stage" :class="`preview-${selectedStyle}`">
-            <div class="key-preview-item" :class="`key-${selectedStyle}`">
-              <template v-if="selectedStyle.startsWith('keyboard')">
+          <div class="preview-stage" :class="selectedStyle ? `preview-${selectedStyle}` : ''">
+            <div class="key-preview-item" :class="selectedStyle ? `key-${selectedStyle}` : ''">
+              <template v-if="selectedStyle && selectedStyle.startsWith('keyboard')">
                 <div class="virtual-keyboard-mini" :class="selectedStyle">
                   <div class="kb-row-mini">
                     <div class="kb-key-mini">Q</div>
@@ -111,6 +57,127 @@
       </div>
     </div>
 
+    <!-- 顶部主控栏 -->
+    <div class="top-control-bar">
+      <div class="session-status" :class="getStatusClass()">
+        <span class="status-dot"></span>
+        <span class="status-text">{{ getStatusText() }}</span>
+      </div>
+      
+      <div class="current-app-info" v-if="currentApp">
+        <CommandLineIcon class="icon-xs" />
+        <span class="app-name">{{ currentApp.app_name }}</span>
+      </div>
+
+      <div class="control-actions">
+        <div class="adjustment-toggle-compact" :class="{ 'adjustment-active': layoutAdjustmentMode }">
+          <span class="toggle-label-xs">调整模式</span>
+          <label class="toggle-sm">
+            <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="vertical-divider"></div>
+        <template v-if="!sessionStore.isActive">
+          <button @click="handleStart" class="btn-primary-xs">
+            <PlayIcon class="icon-xs" />
+            <span>开启监听</span>
+          </button>
+        </template>
+        <template v-else>
+          <div class="compact-btn-group">
+            <button @click="sessionStore.isPaused ? handleResume() : handlePause()" class="btn-icon-xs">
+              <component :is="sessionStore.isPaused ? PlayIcon : PauseIcon" class="icon-xs" />
+            </button>
+            <button @click="handleStop" class="btn-danger-xs">
+              <StopIcon class="icon-xs" />
+              <span>停止</span>
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- 按键视觉参数 - 单独一行 -->
+    <div class="config-card-full">
+      <div class="card-title">
+        <SparklesIcon class="icon-xs" />
+        <span>按键视觉参数</span>
+      </div>
+      <div class="visual-params-grid">
+        <div class="param-item">
+          <label class="param-label">显示时长</label>
+          <div class="param-control">
+            <input 
+              type="range" 
+              v-model.number="displayDuration" 
+              min="500" 
+              max="5000" 
+              step="100"
+              class="param-slider"
+            />
+            <span class="param-value">{{ displayDuration }}ms</span>
+          </div>
+        </div>
+        <div class="param-item">
+          <label class="param-label">最大显示数量</label>
+          <div class="param-control">
+            <input 
+              type="range" 
+              v-model.number="maxDisplayCount" 
+              min="1" 
+              max="8" 
+              step="1"
+              class="param-slider"
+            />
+            <span class="param-value">{{ maxDisplayCount }} 个</span>
+          </div>
+        </div>
+        <div class="param-item">
+          <label class="param-label">淡出时长</label>
+          <div class="param-control">
+            <input 
+              type="range" 
+              v-model.number="fadeOutDuration" 
+              min="0" 
+              max="1000" 
+              step="50"
+              class="param-slider"
+            />
+            <span class="param-value">{{ fadeOutDuration }}ms</span>
+          </div>
+        </div>
+        <div class="param-item">
+          <label class="param-label">字体大小</label>
+          <div class="param-control">
+            <input 
+              type="range" 
+              v-model.number="fontSize" 
+              min="12" 
+              max="24" 
+              step="1"
+              class="param-slider"
+            />
+            <span class="param-value">{{ fontSize }}px</span>
+          </div>
+        </div>
+        <div class="param-item">
+          <label class="param-label">透明度</label>
+          <div class="param-control">
+            <input 
+              type="range" 
+              v-model.number="opacity" 
+              min="0.5" 
+              max="1" 
+              step="0.05"
+              class="param-slider"
+            />
+            <span class="param-value">{{ Math.round(opacity * 100) }}%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 底部：快捷键列表 -->
     <div class="shortcut-inventory-section">
       <div class="inventory-header">
@@ -132,7 +199,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useSessionStore } from '@/shared/stores/session'
 import { usePresetStore } from '@/shared/stores/preset'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -142,33 +210,49 @@ import {
   PlayIcon, 
   PauseIcon, 
   StopIcon, 
-  EyeIcon, 
   CommandLineIcon,
   SparklesIcon,
   QueueListIcon
 } from '@heroicons/vue/24/outline'
+import { emit as emitEvent } from '@tauri-apps/api/event'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
 const settingsStore = useSettingsStore()
+
+// 使用 storeToRefs 确保响应式同步
+const { 
+  displayDuration, 
+  maxDisplayCount, 
+  fadeOutDuration, 
+  fontSize, 
+  opacity,
+  keyDisplayStyle: selectedStyle 
+} = storeToRefs(settingsStore)
+
 const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
 
+// 监听参数变化并通知外部
+watch(displayDuration, (val) => emitEvent('visual-params-changed', { displayDuration: val }))
+watch(maxDisplayCount, (val) => emitEvent('visual-params-changed', { maxDisplayCount: val }))
+watch(fadeOutDuration, (val) => emitEvent('visual-params-changed', { fadeOutDuration: val }))
+watch(fontSize, (val) => emitEvent('visual-params-changed', { fontSize: val }))
+watch(opacity, (val) => emitEvent('visual-params-changed', { opacity: val }))
+
 const handleLayoutAdjustmentChange = async () => {
   if (layoutAdjustmentMode.value) {
-    // 进入调整模式：显示并解锁（允许拖拽和缩放）
     await ipc.overlayShow()
     await ipc.overlaySetLocked(false)
     settingsStore.setOverlayLocked(false)
-    // 通知悬浮层进入调整模式（显示边框等）
-    await emit('adjustment-mode-changed', { active: true })
+    await emitEvent('adjustment-mode-changed', { active: true })
+    await emitEvent('add-test-keys', {})
   } else {
-    // 退出调整模式：锁定
     await ipc.overlaySetLocked(true)
     settingsStore.setOverlayLocked(true)
-    // 通知悬浮层退出调整模式
-    await emit('adjustment-mode-changed', { active: false })
+    await emitEvent('adjustment-mode-changed', { active: false })
+    await emitEvent('clear-test-keys', {})
   }
 }
 
@@ -179,8 +263,6 @@ const keyDisplayStyles = [
   { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
   { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
 ]
-
-const selectedStyle = ref<KeyDisplayStyle>(settingsStore.keyDisplayStyle)
 
 const currentShortcuts = computed(() => {
   if (!currentApp.value) return []
@@ -200,13 +282,10 @@ const currentShortcuts = computed(() => {
   return Array.from(shortcutMap.values())
 })
 
-import { emit } from '@tauri-apps/api/event'
-
 const selectStyle = async (style: KeyDisplayStyle) => {
   selectedStyle.value = style
   settingsStore.setKeyDisplayStyle(style)
-  // 发送全局事件，通知悬浮层立即更新
-  await emit('style-changed', { style })
+  await emitEvent('style-changed', { style })
 }
 
 const handleStart = async () => {
@@ -313,7 +392,33 @@ onUnmounted(() => {
 
 .app-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 
-.control-actions { display: flex; align-items: center; }
+.control-actions { display: flex; align-items: center; gap: 0.75rem; }
+
+.adjustment-toggle-compact {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+
+.adjustment-active {
+  background: rgba(94, 106, 210, 0.1);
+}
+
+.toggle-label-xs {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.vertical-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
 
 .btn-primary-xs, .btn-danger-xs {
   border: none;
@@ -372,30 +477,6 @@ onUnmounted(() => {
   gap: 0.4rem;
   text-transform: uppercase;
   background: rgba(255, 255, 255, 0.02);
-}
-
-.card-content-horizontal {
-  padding: 0.75rem;
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-}
-
-.setting-item-sm {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.adjustment-hint {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.75rem;
-  color: var(--accent);
-  animation: fadeIn 0.3s ease-out;
 }
 
 .pulse {
@@ -756,6 +837,88 @@ onUnmounted(() => {
 .slider::before { content: ""; position: absolute; height: 10px; width: 10px; left: 2px; top: 2px; background: var(--text-tertiary); border-radius: 50%; transition: 0.3s; }
 input:checked + .slider { background: var(--success); border-color: var(--success); }
 input:checked + .slider::before { transform: translateX(14px); background: white; }
+
+/* Visual Parameters */
+.visual-params-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  padding: 0.75rem;
+}
+
+.param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.param-label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.param-control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.param-slider {
+  flex: 1;
+  height: 6px;
+  background: var(--bg-tertiary);
+  border-radius: 3px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  z-index: 10;
+  position: relative;
+  pointer-events: auto;
+}
+
+.param-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  background: var(--accent);
+  border-radius: 50%;
+  cursor: grab;
+  transition: all 0.2s;
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.2);
+}
+
+.param-slider::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.2);
+  background: var(--accent-hover);
+}
+
+.param-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  border-radius: 50%;
+  cursor: pointer;
+  border: none;
+  transition: all 0.2s;
+}
+
+.param-slider::-moz-range-thumb:hover {
+  background: var(--accent-hover);
+  transform: scale(1.1);
+}
+
+.param-value {
+  font-size: 0.75rem;
+  color: var(--text-primary);
+  font-weight: 600;
+  min-width: 60px;
+  text-align: right;
+  font-family: ui-monospace, monospace;
+}
 
 .custom-scrollbar::-webkit-scrollbar { width: 5px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }

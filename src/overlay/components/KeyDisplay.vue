@@ -53,13 +53,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { useSettingsStore } from '@/shared/stores/settings'
+import { listen } from '@tauri-apps/api/event'
 import type { TimelineEvent } from '@/shared/types'
 
 const settingsStore = useSettingsStore()
 const displayStyle = computed(() => settingsStore.keyDisplayStyle)
+
+// 使用 computed 实时响应参数变化
+const displayDuration = computed(() => settingsStore.displayDuration)
+const maxDisplayCount = computed(() => settingsStore.maxDisplayCount)
+const fadeOutDuration = computed(() => settingsStore.fadeOutDuration)
+const fontSize = computed(() => settingsStore.fontSize)
+const opacity = computed(() => settingsStore.opacity)
 
 interface ActiveKey {
   keys: string[]
@@ -169,9 +177,47 @@ const isModifier = (code: string) => {
   return ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(code)
 }
 
+// 按键排序函数：确保修饰键显示在主键之前
+// 标准顺序：Ctrl -> Alt -> Shift -> Win -> 主键
+const sortKeys = (keys: string[]): string[] => {
+  const modifierOrder: Record<string, number> = {
+    'ControlLeft': 1,
+    'ControlRight': 1,
+    'AltLeft': 2,
+    'AltRight': 2,
+    'ShiftLeft': 3,
+    'ShiftRight': 3,
+    'MetaLeft': 4,
+    'MetaRight': 4,
+  }
+  
+  // 创建副本避免修改原数组
+  const sorted = [...keys]
+  
+  return sorted.sort((a, b) => {
+    const aIsModifier = isModifier(a)
+    const bIsModifier = isModifier(b)
+    
+    // 如果都是修饰键，按标准顺序排序
+    if (aIsModifier && bIsModifier) {
+      const aOrder = modifierOrder[a] || 99
+      const bOrder = modifierOrder[b] || 99
+      return aOrder - bOrder
+    }
+    
+    // 修饰键总是在主键前面
+    if (aIsModifier && !bIsModifier) return -1
+    if (!aIsModifier && bIsModifier) return 1
+    
+    // 都不是修饰键，保持原顺序（通常只有一个主键）
+    return 0
+  })
+}
+
 let chordTimer: number | null = null
 
 const handleKeyEvent = (event: TimelineEvent) => {
+  console.log('[Overlay] KeyDisplay received key event:', event)
   // 虚拟键盘核心逻辑优化
   if (event.type === 'keyDown') {
     if (chordTimer) {
@@ -217,40 +263,170 @@ const handleKeyEvent = (event: TimelineEvent) => {
   // ------------------ 传统列表显示逻辑 (保持不变) ------------------
   if (event.type === 'chord' || event.type === 'keyDown') {
     if (!event.keys || event.keys.length === 0) return
-    const formattedKeys = event.keys.map(formatKeyName).filter(k => k !== '')
+    // 先排序，确保修饰键在前
+    const sortedKeys = sortKeys([...event.keys])
+    const formattedKeys = sortedKeys.map(formatKeyName).filter(k => k !== '')
     if (formattedKeys.length === 0) return
     const keyId = formattedKeys.join('+')
+    const now = Date.now()
     
-    const newKey: ActiveKey = {
+    // 1. 查找是否存在完全相同的按键（用于重复触发置底）
+    const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
+    
+    // 2. 查找是否存在“前缀”按键（例如：刚才按了 Ctrl，现在按了 Ctrl+S，应该替换掉 Ctrl）
+    // 条件：新按键包含旧按键的所有键，且旧按键是最近 800ms 内产生的
+    const prefixIndex = activeKeys.value.findIndex(k => 
+      k.keys.length < formattedKeys.length && 
+      k.keys.every(val => formattedKeys.includes(val)) &&
+      (now - k.timestamp < 800)
+    )
+
+    if (existingIndex !== -1) {
+      activeKeys.value.splice(existingIndex, 1)
+    } else if (prefixIndex !== -1) {
+      activeKeys.value.splice(prefixIndex, 1)
+    }
+
+    // 3. 检查数量限制
+    if (activeKeys.value.length >= maxDisplayCount.value) {
+      activeKeys.value.shift()
+    }
+
+    const entry: ActiveKey = {
       keys: formattedKeys,
       label: event.label || undefined,
-      timestamp: Date.now(),
+      timestamp: now,
       isNew: true,
     }
     
-    const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
-    if (existingIndex !== -1) {
-      activeKeys.value[existingIndex].timestamp = Date.now()
-      activeKeys.value[existingIndex].isNew = false
-      return
-    }
-
-    if (activeKeys.value.length > 4) activeKeys.value.shift()
-    activeKeys.value.push(newKey)
+    activeKeys.value.push(entry)
     
-    const targetTime = newKey.timestamp
+    // 4. 设置自动清理计时器
+    // 确保时长有效，防止 NaN 或 0 导致闪现
+    const duration = Math.max(displayDuration.value || 2500, 500)
+    
     setTimeout(() => {
-      const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === targetTime)
+      const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
       if (index !== -1) activeKeys.value.splice(index, 1)
-    }, 2500)
+    }, duration)
   }
 }
 
-// 强制兜底
+// 添加测试按键函数
+const addTestKeys = () => {
+  // 创建测试按键，使用原始代码格式以便正确映射
+  const testKeyData = [
+    { keys: ['ControlLeft', 'S'], label: '保存文件' },
+    { keys: ['ControlLeft', 'C'], label: '复制' },
+    { keys: ['ControlLeft', 'V'], label: '粘贴' },
+    { keys: ['AltLeft', 'Tab'], label: '切换应用' }
+  ]
+  
+  // 格式化并创建 ActiveKey 对象
+  const testKeys: ActiveKey[] = testKeyData.map((data, index) => {
+    const formattedKeys = data.keys.map(formatKeyName).filter(k => k !== '')
+    return {
+      keys: formattedKeys,
+      label: data.label,
+      timestamp: Date.now() + index * 100,
+      isNew: false
+    }
+  })
+  
+  // 限制数量（使用 computed 值）
+  activeKeys.value = testKeys.slice(0, maxDisplayCount.value)
+  
+  // 如果是键盘模式，也高亮对应的按键
+  if (displayStyle.value.startsWith('keyboard')) {
+    const codes = new Set<string>()
+    testKeyData.forEach(data => {
+      data.keys.forEach(code => {
+        codes.add(code)
+      })
+    })
+    currentlyPressedCodes.value = codes
+  }
+}
+
+// 清除测试按键
+const clearTestKeys = () => {
+  activeKeys.value = []
+  currentlyPressedCodes.value = new Set()
+}
+
+// 监听视觉参数变化
 onMounted(async () => {
   const unlisten = await ipc.onKeyEvent(handleKeyEvent)
+  
+  // 监听视觉参数变化事件
+  const unlistenParams = await listen<{
+    displayDuration?: number
+    maxDisplayCount?: number
+    fadeOutDuration?: number
+    fontSize?: number
+    opacity?: number
+  }>('visual-params-changed', (event) => {
+    if (event.payload.displayDuration !== undefined) {
+      settingsStore.setDisplayDuration(event.payload.displayDuration)
+    }
+    if (event.payload.maxDisplayCount !== undefined) {
+      settingsStore.setMaxDisplayCount(event.payload.maxDisplayCount)
+    }
+    if (event.payload.fadeOutDuration !== undefined) {
+      settingsStore.setFadeOutDuration(event.payload.fadeOutDuration)
+    }
+    if (event.payload.fontSize !== undefined) {
+      settingsStore.setFontSize(event.payload.fontSize)
+    }
+    if (event.payload.opacity !== undefined) {
+      settingsStore.setOpacity(event.payload.opacity)
+    }
+  })
+  
+  // 标记是否在测试模式
+  const isInTestMode = ref(false)
+  
+  // 监听测试按键事件
+  const unlistenTestKeys = await listen('add-test-keys', () => {
+    isInTestMode.value = true
+    addTestKeys()
+  })
+  
+  const unlistenClearTestKeys = await listen('clear-test-keys', () => {
+    isInTestMode.value = false
+    clearTestKeys()
+  })
+  
+  // 监听调整模式变化
+  const unlistenAdjustment = await listen<{ active: boolean }>('adjustment-mode-changed', (event) => {
+    isInTestMode.value = event.payload.active
+    if (!event.payload.active) {
+      clearTestKeys()
+    }
+  })
+  
+  // 监听参数变化，实时更新显示
+  watch(maxDisplayCount, (newCount) => {
+    // 如果当前显示的按键数量超过新的最大值，移除多余的
+    if (activeKeys.value.length > newCount) {
+      activeKeys.value = activeKeys.value.slice(0, newCount)
+    }
+    // 如果在测试模式，重新添加测试按键以应用新的数量限制
+    if (isInTestMode.value) {
+      addTestKeys()
+    }
+  })
+  
+  watch([fontSize, opacity, fadeOutDuration], () => {
+    // 这些参数的变化会自动通过 CSS v-bind 实时更新，无需额外操作
+  })
+  
   onUnmounted(() => {
     unlisten()
+    unlistenParams()
+    unlistenTestKeys()
+    unlistenClearTestKeys()
+    unlistenAdjustment()
     if (chordTimer) window.clearTimeout(chordTimer)
   })
 })
@@ -282,7 +458,8 @@ onMounted(async () => {
   padding: 0.75rem 1rem;
   min-width: 140px;
   overflow: hidden;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: v-bind('opacity');
+  transition: all v-bind('`${fadeOutDuration}ms`') cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .key-keys {
@@ -290,7 +467,7 @@ onMounted(async () => {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.1rem;
-  font-size: 1rem;
+  font-size: v-bind('`${fontSize}px`');
   font-weight: 600;
   font-family: 'Courier New', monospace;
 }
@@ -485,59 +662,12 @@ onMounted(async () => {
   color: #fff;
 }
 
-/* 复用列表样式 */
-.key-container {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  align-items: flex-start;
-}
-
-.key-capsule {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
-  background: rgba(26, 26, 26, 0.95);
-  border: 2px solid var(--accent);
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  min-width: 140px;
-  overflow: hidden;
-}
-
-.key-keys {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.1rem;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--accent);
-  font-family: 'Courier New', monospace;
-}
-
-.key-item {
-  display: inline-block;
-  padding: 0.2rem 0.4rem;
-  background: rgba(74, 158, 255, 0.15);
-  border-radius: 4px;
-}
-
-.key-label {
-  font-size: 0.85rem;
-  color: var(--text-primary);
-  margin-top: 0.25rem;
-  opacity: 0.9;
-}
-
 .key-enter-active {
   transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .key-leave-active {
-  transition: all 0.3s ease-in;
+  transition: all v-bind('`${fadeOutDuration}ms`') ease-in;
 }
 
 .key-enter-from {

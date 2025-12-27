@@ -65,5 +65,11 @@ export type KeyDisplayStyle = 'default' | '3d' | 'apple' | 'keyboard-win' | 'key
 export interface KeyDisplaySettings {
   style: KeyDisplayStyle
   overlayLocked: boolean
+  // 视觉参数
+  displayDuration: number  // 按键显示时长（毫秒），默认 2500ms
+  maxDisplayCount: number  // 最大同时显示按键数量，默认 4
+  fadeOutDuration: number  // 淡出动画时长（毫秒），默认 300ms
+  fontSize: number  // 字体大小（px），默认 16px
+  opacity: number  // 透明度（0-1），默认 0.95
 }
 
