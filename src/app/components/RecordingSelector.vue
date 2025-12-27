@@ -169,10 +169,23 @@ const startResize = (handle: string, e: MouseEvent) => {
 }
 
 const detectWindow = async (e: MouseEvent) => {
-  // TODO: 调用 Rust 后端 API 检测窗口
-  // 可以通过鼠标位置检测窗口边缘
-  // 这里先使用占位实现
-  hoveredWindow.value = null
+  try {
+    const { getWindowAtPoint } = await import('@/shared/ipc')
+    const window = await getWindowAtPoint(e.clientX, e.clientY)
+    if (window) {
+      hoveredWindow.value = {
+        x: window.rect.x,
+        y: window.rect.y,
+        width: window.rect.width,
+        height: window.rect.height,
+      }
+    } else {
+      hoveredWindow.value = null
+    }
+  } catch (err) {
+    console.error('Failed to detect window:', err)
+    hoveredWindow.value = null
+  }
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -290,10 +303,11 @@ onUnmounted(() => {
 
 .window-highlight {
   position: absolute;
-  border: 2px dashed rgba(74, 158, 255, 0.6);
-  background: rgba(74, 158, 255, 0.05);
+  border: 3px solid #4caf50; /* 绿色边框 */
+  background: rgba(76, 175, 80, 0.1); /* 绿色半透明背景 */
   pointer-events: none;
-  animation: pulse-border 1.5s ease-in-out infinite;
+  animation: pulse-border-green 1.5s ease-in-out infinite;
+  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3);
 }
 
 @keyframes pulse-border {
@@ -304,6 +318,17 @@ onUnmounted(() => {
   50% {
     border-color: rgba(74, 158, 255, 0.9);
     box-shadow: 0 0 0 4px rgba(74, 158, 255, 0.2);
+  }
+}
+
+@keyframes pulse-border-green {
+  0%, 100% {
+    border-color: rgba(76, 175, 80, 0.8);
+    box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3);
+  }
+  50% {
+    border-color: rgba(76, 175, 80, 1);
+    box-shadow: 0 0 0 6px rgba(76, 175, 80, 0.2);
   }
 }
 </style>

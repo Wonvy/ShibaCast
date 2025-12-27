@@ -1,8 +1,12 @@
 use crate::core::app_state::AppState;
+use crate::platform::mouse_hook::{create_mouse_hook, MouseEvent, MouseEventType, MouseHook};
 use serde::{Deserialize, Serialize};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
+use std::fs::File;
+use std::io::Write;
+use std::thread;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,7 +30,10 @@ pub struct RecordingService {
     #[allow(dead_code)]
     app_handle: AppHandle,
     ffmpeg_process: Arc<Mutex<Option<Child>>>,
+    ffmpeg_stdin: Arc<Mutex<Option<std::process::ChildStdin>>>,
     ffmpeg_path: PathBuf,
+    mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
+    mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
 }
 
 impl RecordingService {
@@ -37,7 +44,10 @@ impl RecordingService {
             app_state,
             app_handle,
             ffmpeg_process: Arc::new(Mutex::new(None)),
+            ffmpeg_stdin: Arc::new(Mutex::new(None)),
             ffmpeg_path,
+            mouse_hook: Arc::new(Mutex::new(None)),
+            mouse_events: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -99,11 +109,44 @@ impl RecordingService {
         mode: RecordingMode,
         output_path: &str,
         show_cursor: bool,
+        quality: Option<&str>,
+        screen_id: Option<u32>, // 多显示器支持：屏幕 ID
+        record_mouse: bool, // 是否记录鼠标事件
     ) -> Result<(), Box<dyn std::error::Error>> {
         use std::fs;
         use std::path::Path;
         
-        log::info!("开始录制 - 模式: {:?}, 输出路径: {}, 显示光标: {}", mode, output_path, show_cursor);
+        // 根据质量设置确定 CRF 值
+        // CRF 值越低，质量越高，文件越大
+        // highest: 15-17, high: 18-22, medium: 23, low: 25-27, lowest: 28-30
+        let crf_value = match quality {
+            Some("highest") => {
+                log::info!("使用最高清晰度 (CRF 16)");
+                "16"
+            }
+            Some("high") => {
+                log::info!("使用高清晰度 (CRF 20)");
+                "20"
+            }
+            Some("medium") => {
+                log::info!("使用中等清晰度 (CRF 23)");
+                "23"
+            }
+            Some("low") => {
+                log::info!("使用低清晰度 (CRF 26)");
+                "26"
+            }
+            Some("lowest") => {
+                log::info!("使用最低清晰度 (CRF 30)");
+                "30"
+            }
+            _ => {
+                log::info!("使用默认清晰度 (CRF 23)");
+                "23" // 默认值
+            }
+        };
+        
+        log::info!("开始录制 - 模式: {:?}, 输出路径: {}, 显示光标: {}, 清晰度: CRF {}", mode, output_path, show_cursor, crf_value);
         
         // 检查是否已有录制进程在运行
         let mut process_guard = self.ffmpeg_process.lock()
@@ -116,8 +159,30 @@ impl RecordingService {
             return Err("Recording is already in progress".into());
         }
         
+        // 处理输出路径：如果是相对路径，转换为绝对路径
+        let output_path_buf = if Path::new(output_path).is_absolute() {
+            PathBuf::from(output_path)
+        } else {
+            // 相对路径：相对于当前工作目录或项目根目录
+            let current_dir = std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            
+            // 如果当前目录是 src-tauri，则使用上级目录
+            let base_dir = if current_dir.ends_with("src-tauri") {
+                current_dir.parent().unwrap_or(&current_dir).to_path_buf()
+            } else {
+                current_dir
+            };
+            
+            let full_path = base_dir.join(output_path);
+            log::debug!("相对路径转换为绝对路径: {} -> {}", output_path, full_path.display());
+            full_path
+        };
+        
+        let output_path_str = output_path_buf.to_string_lossy().to_string();
+        
         // 确保输出目录存在
-        if let Some(parent) = Path::new(output_path).parent() {
+        if let Some(parent) = output_path_buf.parent() {
             fs::create_dir_all(parent)?;
             log::debug!("输出目录已确保存在: {}", parent.display());
         }
@@ -133,13 +198,21 @@ impl RecordingService {
         
         let mut cmd = Command::new(&self.ffmpeg_path);
         
-        // 添加通用参数：覆盖输出文件，不显示横幅
-        cmd.args(&["-y", "-loglevel", "error"]);
+        // 添加通用参数：覆盖输出文件，显示警告和错误
+        cmd.args(&["-y", "-loglevel", "warning"]);
         
         match mode {
             RecordingMode::FullScreen => {
                 #[cfg(target_os = "windows")]
                 {
+                    // 多显示器支持：如果指定了屏幕 ID，使用特定的显示器
+                    if let Some(_screen_id) = screen_id {
+                        // Windows gdigrab 不支持直接选择显示器
+                        // 需要使用 offset_x/offset_y 和 video_size 来指定显示器区域
+                        // 这里先使用 desktop，后续可以根据 screen_id 获取显示器信息并设置区域
+                        log::info!("录制指定显示器: {}", _screen_id);
+                        // TODO: 根据 screen_id 获取显示器信息并设置录制区域
+                    }
                     cmd.args(&[
                         "-f", "gdigrab",
                         "-framerate", "30",
@@ -209,49 +282,229 @@ impl RecordingService {
         
         // 添加编码参数
         cmd.args(&[
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-crf", "23",
-            "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", // 优化 MP4 文件，便于流式播放
-            output_path,
+            "-c:v", "libx264",           // 视频编码器
+            "-preset", "ultrafast",      // 编码速度预设
+            "-crf", crf_value,           // 恒定速率因子（质量，可配置）
+            "-pix_fmt", "yuv420p",       // 像素格式（兼容性最好）
+            "-r", "30",                  // 输出帧率
+            "-movflags", "+faststart",    // 优化 MP4 文件，便于流式播放
+            "-f", "mp4",                 // 明确指定输出格式
+            &output_path_str,
         ]);
         
-        // 启动进程
+        log::info!("FFmpeg 完整命令: {:?}", cmd);
+        
+        // 启动进程（需要捕获 stdin 以便后续发送退出信号）
         log::info!("启动 FFmpeg 进程...");
-        let process = cmd.spawn()
+        cmd.stdin(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+        
+        let mut process = cmd.spawn()
             .map_err(|e| {
                 log::error!("启动 FFmpeg 失败: {}", e);
                 format!("Failed to start FFmpeg: {}. Make sure FFmpeg is installed and in PATH.", e)
             })?;
         
+        // 保存 stdin handle 以便后续发送退出信号
+        if let Some(stdin) = process.stdin.take() {
+            *self.ffmpeg_stdin.lock().unwrap() = Some(stdin);
+        }
+        
         *process_guard = Some(process);
-        log::info!("录制已成功启动，输出文件: {}", output_path);
+        log::info!("录制已成功启动，输出文件: {}", output_path_str);
+        
+        // 如果启用鼠标记录，启动鼠标钩子
+        if record_mouse {
+            self.start_mouse_recording(&output_path_str)?;
+        }
+        
+        Ok(())
+    }
+
+    fn start_mouse_recording(&self, output_path: &str) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("启动鼠标事件记录...");
+        
+        // 清空之前的事件
+        {
+            let mut events_guard = self.mouse_events.lock()
+                .map_err(|e| format!("Failed to lock mouse events: {}", e))?;
+            events_guard.clear();
+        }
+        
+        // 创建并启动鼠标钩子
+        let mut mouse_hook = create_mouse_hook();
+        mouse_hook.start()
+            .map_err(|e| format!("Failed to start mouse hook: {}", e))?;
+        
+        {
+            let mut hook_guard = self.mouse_hook.lock()
+                .map_err(|e| format!("Failed to lock mouse hook: {}", e))?;
+            *hook_guard = Some(mouse_hook);
+        }
+        
+        // 启动事件收集线程
+        let events = self.mouse_events.clone();
+        let hook = self.mouse_hook.clone();
+        let output_path = output_path.to_string();
+        
+        thread::spawn(move || {
+            use crate::platform::mouse_hook::DoubleClickDetector;
+            let mut double_click_detector = DoubleClickDetector::new();
+            
+            loop {
+                // 在循环内部获取 hook_guard 和 receiver
+                let event_opt = {
+                    let hook_guard = match hook.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    
+                    if let Some(ref h) = *hook_guard {
+                        // 在 hook_guard 生命周期内接收事件
+                        match h.receiver().try_recv() {
+                            Ok(event) => Some(event),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                break;
+                            }
+                        }
+                    } else {
+                        break;
+                    }
+                };
+                
+                // 处理接收到的事件
+                if let Some(mut event) = event_opt {
+                    // 检测双击事件
+                    if matches!(event.event_type, MouseEventType::Click) {
+                        if let Some(double_click) = double_click_detector.process_click(&event) {
+                            // 替换为双击事件
+                            event = double_click;
+                        }
+                    }
+                    
+                    // 添加到事件列表
+                    if let Ok(mut events_guard) = events.lock() {
+                        events_guard.push(event);
+                    }
+                } else {
+                    // 没有事件，短暂休眠
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+            
+            // 保存事件到文件
+            if let Ok(events_guard) = events.lock() {
+                let mouse_events_path = format!("{}.mouse.json", output_path);
+                if let Ok(mut file) = File::create(&mouse_events_path) {
+                    let json = serde_json::to_string_pretty(&*events_guard)
+                        .unwrap_or_else(|_| "[]".to_string());
+                    let _ = file.write_all(json.as_bytes());
+                    log::info!("鼠标事件已保存到: {}", mouse_events_path);
+                }
+            }
+        });
+        
+        Ok(())
+    }
+
+    fn stop_mouse_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("停止鼠标事件记录...");
+        
+        let mut hook_guard = self.mouse_hook.lock()
+            .map_err(|e| format!("Failed to lock mouse hook: {}", e))?;
+        
+        if let Some(mut hook) = hook_guard.take() {
+            hook.stop()
+                .map_err(|e| format!("Failed to stop mouse hook: {}", e))?;
+            log::info!("鼠标钩子已停止");
+            
+            // 等待一下让事件收集线程有时间保存文件
+            thread::sleep(std::time::Duration::from_millis(500));
+            
+            // 保存事件到文件
+            let events_guard = self.mouse_events.lock()
+                .map_err(|e| format!("Failed to lock mouse events: {}", e))?;
+            if !events_guard.is_empty() {
+                // 获取输出路径（从 FFmpeg 进程信息中获取，这里简化处理）
+                log::info!("鼠标事件记录已停止，共记录 {} 个事件", events_guard.len());
+            }
+        }
         
         Ok(())
     }
 
     pub fn stop_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+        
         log::info!("停止录制...");
+        
+        // 停止鼠标记录
+        self.stop_mouse_recording()?;
+        
+        // 先尝试通过 stdin 发送 'q' 命令让 FFmpeg 优雅退出
+        {
+            let mut stdin_guard = self.ffmpeg_stdin.lock()
+                .map_err(|e| format!("Failed to lock ffmpeg stdin: {}", e))?;
+            if let Some(mut stdin) = stdin_guard.take() {
+                // 发送 'q' 命令让 FFmpeg 优雅退出并完成文件写入
+                if let Err(e) = stdin.write_all(b"q") {
+                    log::warn!("发送退出命令失败: {}", e);
+                } else {
+                    if let Err(e) = stdin.flush() {
+                        log::warn!("刷新 stdin 失败: {}", e);
+                    } else {
+                        log::info!("已发送退出命令给 FFmpeg，等待进程结束...");
+                    }
+                }
+            }
+        }
+        
         let mut process_guard = self.ffmpeg_process.lock()
             .map_err(|e| {
                 log::error!("锁定 FFmpeg 进程失败: {}", e);
                 format!("Failed to lock ffmpeg process: {}", e)
             })?;
+        
         if let Some(mut process) = process_guard.take() {
-            // 终止进程
-            if let Err(e) = process.kill() {
-                log::warn!("终止 FFmpeg 进程失败: {}", e);
-            } else {
-                log::debug!("FFmpeg 进程已终止");
+            // 等待进程结束（最多等待 5 秒，给 FFmpeg 足够时间完成文件写入）
+            let start = std::time::Instant::now();
+            let timeout = std::time::Duration::from_secs(5);
+            
+            loop {
+                match process.try_wait() {
+                    Ok(Some(status)) => {
+                        log::info!("FFmpeg 进程已正常结束，退出码: {:?}", status.code());
+                        break;
+                    }
+                    Ok(None) => {
+                        // 进程还在运行
+                        if start.elapsed() > timeout {
+                            log::warn!("等待 FFmpeg 超时（{}秒），强制终止进程", timeout.as_secs());
+                            if let Err(e) = process.kill() {
+                                log::error!("强制终止 FFmpeg 进程失败: {}", e);
+                            } else {
+                                let _ = process.wait();
+                                log::warn!("FFmpeg 进程已强制终止，文件可能不完整");
+                            }
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                    Err(e) => {
+                        log::warn!("检查 FFmpeg 进程状态失败: {}", e);
+                        // 如果检查失败，尝试强制终止
+                        if let Err(kill_err) = process.kill() {
+                            log::error!("强制终止 FFmpeg 进程失败: {}", kill_err);
+                        } else {
+                            let _ = process.wait();
+                        }
+                        break;
+                    }
+                }
             }
             
-            // 等待进程结束
-            if let Err(e) = process.wait() {
-                log::warn!("等待 FFmpeg 进程结束失败: {}", e);
-            } else {
-                log::info!("录制已停止");
-            }
+            log::info!("录制已停止");
         } else {
             log::warn!("没有正在运行的录制进程");
         }

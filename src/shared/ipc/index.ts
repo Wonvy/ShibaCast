@@ -46,6 +46,9 @@ export interface StartRecordingRequest {
   window_id: string | null
   output_path: string
   show_cursor?: boolean
+  quality?: 'highest' | 'high' | 'medium' | 'low' | 'lowest' // 清晰度设置
+  screen_id?: number // 多显示器支持：屏幕 ID
+  record_mouse?: boolean // 是否记录鼠标事件
 }
 
 export interface WindowInfo {
@@ -61,6 +64,20 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 
 export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
+
+export interface ScreenInfo {
+  id: number
+  name: string
+  x: number
+  y: number
+  width: number
+  height: number
+  is_primary: boolean
+}
+
+export const getScreens = (): Promise<ScreenInfo[]> => invoke('get_screens')
+export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | null> => 
+  invoke('get_window_at_point', { x, y })
 
 export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
 export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')

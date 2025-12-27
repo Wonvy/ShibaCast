@@ -3,7 +3,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use chrono::Local;
-use log::{Level, LevelFilter, Log, Metadata, Record};
+use log::{LevelFilter, Log, Metadata, Record};
+use tauri::Manager;
 
 /// 自定义日志记录器，同时输出到控制台和文件
 pub struct FileLogger {

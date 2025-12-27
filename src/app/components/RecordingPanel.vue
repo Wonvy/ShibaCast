@@ -10,6 +10,20 @@
         </select>
       </div>
 
+      <div v-if="recordingMode === 'fullscreen'" class="screen-selector">
+        <label>选择显示器：</label>
+        <select v-model="selectedScreenId" class="screen-select">
+          <option :value="null">所有显示器（主显示器）</option>
+          <option v-for="screen in screens" :key="screen.id" :value="screen.id">
+            {{ screen.name }} {{ screen.is_primary ? '(主显示器)' : '' }} - {{ screen.width }}×{{ screen.height }}
+          </option>
+        </select>
+        <button @click="refreshScreens" class="btn btn-secondary btn-sm">
+          <ArrowPathIcon class="btn-icon" />
+          <span>刷新</span>
+        </button>
+      </div>
+
       <div v-if="recordingMode === 'window'" class="window-selector">
         <label>选择窗口：</label>
         <select v-model="selectedWindowId" class="window-select">
@@ -80,12 +94,13 @@
           </div>
           
           <div class="option-item">
-            <label>清晰度</label>
+            <label>清晰度（质量）</label>
             <select v-model="recordingOptions.quality" class="option-select">
-              <option value="1080p">1080p (高清)</option>
-              <option value="720p">720p (标清)</option>
-              <option value="480p">480p (流畅)</option>
-              <option value="360p">360p (低清)</option>
+              <option value="highest">最高 (文件最大)</option>
+              <option value="high">高 (推荐)</option>
+              <option value="medium">中 (平衡)</option>
+              <option value="low">低 (文件较小)</option>
+              <option value="lowest">最低 (文件最小)</option>
             </select>
           </div>
           
@@ -145,6 +160,17 @@
               <span>显示鼠标指针</span>
             </label>
           </div>
+          
+          <div class="option-item option-item-full">
+            <label class="checkbox-label">
+              <input 
+                type="checkbox" 
+                v-model="recordingOptions.recordMouse"
+                class="checkbox-input"
+              />
+              <span>记录鼠标操作（移动、点击、滚轮等，用于后期合成）</span>
+            </label>
+          </div>
         </div>
       </div>
     </div>
@@ -187,7 +213,9 @@ interface WindowInfo {
 
 const recordingMode = ref<'fullscreen' | 'region' | 'window'>('fullscreen')
 const selectedWindowId = ref('')
+const selectedScreenId = ref<number | null>(null)
 const windows = ref<WindowInfo[]>([])
+const screens = ref<Array<{ id: number; name: string; width: number; height: number; is_primary: boolean }>>([])
 const isRecording = ref(false)
 const isPaused = ref(false)
 const isSelectingRegion = ref(false)
@@ -195,13 +223,14 @@ const selectedRegion = ref<{ x: number; y: number; width: number; height: number
 
 const outputFolder = ref('recordings')
 const recordingOptions = ref({
-  quality: '1080p',
+  quality: 'high',  // 清晰度：highest, high, medium, low, lowest
   encoder: 'libx264',
   framerate: '30',
   audio: 'system',
   bitrate: 'medium',
   format: 'mp4',
-  showCursor: true
+  showCursor: true,
+  recordMouse: false // 是否记录鼠标事件
 })
 
 const selectOutputFolder = async () => {
@@ -325,6 +354,9 @@ const startRecording = async () => {
       window_id: recordingMode.value === 'window' ? selectedWindowId.value : null,
       output_path: outputPath,
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
+      quality: recordingOptions.value.quality || 'high', // 清晰度设置
+      screen_id: recordingMode.value === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
+      record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
     })
     
     isRecording.value = true
@@ -388,13 +420,16 @@ const handleStopRecording = async () => {
   }
 }
 
-onMounted(() => {
-  refreshWindows()
+onMounted(async () => {
   // 从本地存储加载保存文件夹
   const savedFolder = localStorage.getItem('recording_output_folder')
   if (savedFolder) {
     outputFolder.value = savedFolder
   }
+  
+  // 加载窗口列表和显示器列表
+  await refreshWindows()
+  await refreshScreens()
 })
 
 // 监听模式变化
@@ -431,21 +466,24 @@ watch(recordingMode, (newMode) => {
 }
 
 .mode-selector,
-.window-selector {
+.window-selector,
+.screen-selector {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
 .mode-selector label,
-.window-selector label {
+.window-selector label,
+.screen-selector label {
   font-size: 0.9rem;
   color: var(--text-secondary);
   min-width: 80px;
 }
 
 .mode-select,
-.window-select {
+.window-select,
+.screen-select {
   flex: 1;
   padding: 0.5rem 0.75rem;
   background: var(--bg-tertiary);

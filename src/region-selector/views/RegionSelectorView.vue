@@ -220,8 +220,23 @@ const startResize = (handle: string, e: MouseEvent) => {
 }
 
 const detectWindow = async (e: MouseEvent) => {
-  // TODO: 调用 Rust 后端 API 检测窗口
-  hoveredWindow.value = null
+  try {
+    const { getWindowAtPoint } = await import('@/shared/ipc')
+    const window = await getWindowAtPoint(e.clientX, e.clientY)
+    if (window) {
+      hoveredWindow.value = {
+        x: window.rect.x,
+        y: window.rect.y,
+        width: window.rect.width,
+        height: window.rect.height,
+      }
+    } else {
+      hoveredWindow.value = null
+    }
+  } catch (err) {
+    console.error('Failed to detect window:', err)
+    hoveredWindow.value = null
+  }
 }
 
 const confirmSelection = async () => {
@@ -440,6 +455,17 @@ onUnmounted(() => {
   50% {
     border-color: rgba(74, 158, 255, 0.9);
     box-shadow: 0 0 0 4px rgba(74, 158, 255, 0.2);
+  }
+}
+
+@keyframes pulse-border-green {
+  0%, 100% {
+    border-color: rgba(76, 175, 80, 0.8);
+    box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3);
+  }
+  50% {
+    border-color: rgba(76, 175, 80, 1);
+    box-shadow: 0 0 0 6px rgba(76, 175, 80, 0.2);
   }
 }
 </style>

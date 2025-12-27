@@ -1,0 +1,137 @@
+use serde::{Deserialize, Serialize};
+use std::sync::mpsc;
+
+#[cfg(target_os = "windows")]
+mod windows_impl;
+
+#[cfg(target_os = "macos")]
+mod macos_impl;
+
+#[cfg(target_os = "linux")]
+mod linux_impl;
+
+pub trait MouseHook: Send {
+    fn start(&mut self) -> Result<(), Box<dyn std::error::Error>>;
+    fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>>;
+    fn receiver(&self) -> &mpsc::Receiver<MouseEvent>;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MouseEvent {
+    pub event_type: MouseEventType,
+    pub x: i32,
+    pub y: i32,
+    pub timestamp: u64, // 相对于录制开始的时间戳（毫秒）
+    pub button: Option<MouseButton>,
+    pub delta: Option<i32>, // 用于滚轮事件
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseEventType {
+    Move,
+    Click,
+    DoubleClick,
+    RightClick,
+    MiddleClick,
+    Wheel,
+    DragStart,
+    DragEnd,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[cfg(target_os = "windows")]
+pub fn create_mouse_hook() -> Box<dyn MouseHook> {
+    Box::new(windows_impl::WindowsMouseHook::new())
+}
+
+#[cfg(target_os = "macos")]
+pub fn create_mouse_hook() -> Box<dyn MouseHook> {
+    Box::new(macos_impl::MacOSMouseHook::new())
+}
+
+#[cfg(target_os = "linux")]
+pub fn create_mouse_hook() -> Box<dyn MouseHook> {
+    Box::new(linux_impl::LinuxMouseHook::new())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+pub fn create_mouse_hook() -> Box<dyn MouseHook> {
+    Box::new(UnsupportedMouseHook)
+}
+
+struct UnsupportedMouseHook;
+
+impl MouseHook for UnsupportedMouseHook {
+    fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        Ok(())
+    }
+
+    fn receiver(&self) -> &mpsc::Receiver<MouseEvent> {
+        panic!("Unsupported platform")
+    }
+}
+
+// 检测双击事件（需要在应用层实现，因为 Windows 钩子不直接提供双击事件）
+pub struct DoubleClickDetector {
+    last_click_time: Option<std::time::Instant>,
+    last_click_pos: Option<(i32, i32)>,
+    double_click_threshold: std::time::Duration,
+    double_click_distance: i32,
+}
+
+impl DoubleClickDetector {
+    pub fn new() -> Self {
+        Self {
+            last_click_time: None,
+            last_click_pos: None,
+            double_click_threshold: std::time::Duration::from_millis(500), // 500ms 内算双击
+            double_click_distance: 5, // 5像素内算同一位置
+        }
+    }
+
+    pub fn process_click(&mut self, event: &MouseEvent) -> Option<MouseEvent> {
+        if matches!(event.event_type, MouseEventType::Click) {
+            let now = std::time::Instant::now();
+            
+            if let Some(last_time) = self.last_click_time {
+                if let Some((last_x, last_y)) = self.last_click_pos {
+                    let time_diff = now.duration_since(last_time);
+                    let distance = ((event.x - last_x).pow(2) + (event.y - last_y).pow(2)) as f64;
+                    let distance = distance.sqrt() as i32;
+                    
+                    if time_diff < self.double_click_threshold && distance < self.double_click_distance {
+                        // 检测到双击
+                        self.last_click_time = None;
+                        self.last_click_pos = None;
+                        return Some(MouseEvent {
+                            event_type: MouseEventType::DoubleClick,
+                            x: event.x,
+                            y: event.y,
+                            timestamp: event.timestamp,
+                            button: event.button.clone(),
+                            delta: None,
+                        });
+                    }
+                }
+            }
+            
+            self.last_click_time = Some(now);
+            self.last_click_pos = Some((event.x, event.y));
+        }
+        
+        None
+    }
+}
+

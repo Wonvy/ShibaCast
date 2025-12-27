@@ -110,6 +110,9 @@ fn main() {
             commands::recording::cancel_region_selection,
             commands::recording::region_selected,
             commands::recording::get_log_file_path,
+            commands::recording::read_log_file,
+            commands::recording::get_screens,
+            commands::recording::get_window_at_point,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {

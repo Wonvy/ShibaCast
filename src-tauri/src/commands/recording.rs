@@ -14,6 +14,9 @@ pub struct StartRecordingRequest {
     pub window_id: Option<String>,
     pub output_path: String,
     pub show_cursor: Option<bool>, // 是否显示鼠标指针，默认为 true
+    pub quality: Option<String>, // 清晰度：highest, high, medium, low, lowest
+    pub screen_id: Option<u32>, // 多显示器支持：屏幕 ID
+    pub record_mouse: Option<bool>, // 是否记录鼠标事件，默认为 false
 }
 
 #[tauri::command]
@@ -49,6 +52,9 @@ pub fn start_recording(
     };
     
     let show_cursor = request.show_cursor.unwrap_or(true);
+    let quality = request.quality.as_deref();
+    let screen_id = request.screen_id;
+    let record_mouse = request.record_mouse.unwrap_or(false);
     
     let service = state.service.lock()
         .map_err(|e| {
@@ -56,7 +62,7 @@ pub fn start_recording(
             format!("Failed to lock recording service: {}", e)
         })?;
     
-    service.start_recording(mode, &request.output_path, show_cursor)
+    service.start_recording(mode, &request.output_path, show_cursor, quality, screen_id, record_mouse)
         .map_err(|e| {
             log::error!("启动录制失败: {}", e);
             e.to_string()
@@ -143,5 +149,49 @@ pub fn get_log_file_path(app: AppHandle) -> Result<String, String> {
     crate::core::logging::get_log_file_path(&app)
         .map(|p| p.to_string_lossy().to_string())
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String> {
+    let detector = crate::platform::screen::create_screen_detector();
+    detector.get_screens()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_window_at_point(x: i32, y: i32) -> Result<Option<crate::platform::window_detector::WindowInfo>, String> {
+    let detector = crate::platform::window_detector::create_window_detector();
+    detector.get_window_at_point(x, y)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> {
+    use std::fs;
+    use std::io::{BufRead, BufReader};
+    
+    let log_path = crate::core::logging::get_log_file_path(&app)
+        .map_err(|e| format!("获取日志文件路径失败: {}", e))?;
+    
+    if !log_path.exists() {
+        return Ok(vec!["日志文件不存在".to_string()]);
+    }
+    
+    let file = fs::File::open(&log_path)
+        .map_err(|e| format!("打开日志文件失败: {}", e))?;
+    
+    let reader = BufReader::new(file);
+    let all_lines: Vec<String> = reader.lines()
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("读取日志文件失败: {}", e))?;
+    
+    let lines_to_read = lines.unwrap_or(100);
+    let start = if all_lines.len() > lines_to_read {
+        all_lines.len() - lines_to_read
+    } else {
+        0
+    };
+    
+    Ok(all_lines[start..].to_vec())
 }
 
