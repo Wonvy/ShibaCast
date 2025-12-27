@@ -15,14 +15,15 @@
           @animationend="key.isNew = false"
         >
           <div class="key-keys">
-            <span 
-              v-for="(k, i) in key.keys" 
-              :key="i" 
-              class="key-item"
-              :class="`style-${displayStyle}`"
-            >
-              {{ k }}<span v-if="i < key.keys.length - 1" class="key-separator">+</span>
-            </span>
+            <template v-for="(k, i) in key.keys" :key="i">
+              <span 
+                class="key-item"
+                :class="`style-${displayStyle}`"
+              >
+                {{ k }}
+              </span>
+              <span v-if="i < key.keys.length - 1" class="key-separator">+</span>
+            </template>
           </div>
           <div v-if="key.label" class="key-label">{{ key.label }}</div>
           <div class="key-glow" v-if="displayStyle === 'default'"></div>
@@ -298,6 +299,13 @@ onMounted(async () => {
   display: inline-block;
   padding: 0.2rem 0.4rem;
   border-radius: 4px;
+}
+
+.key-separator {
+  display: inline-block;
+  margin: 0 0.3rem;
+  font-weight: 500;
+  vertical-align: middle;
 }
 
 .key-label {
