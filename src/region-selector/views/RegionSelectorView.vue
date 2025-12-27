@@ -128,6 +128,13 @@
               v-for="app in apps"
               :key="app.name"
               :value="app.name"
+              :style="app.icon ? {
+                backgroundImage: `url(data:image/png;base64,${app.icon})`,
+                backgroundRepeat: 'no-repeat',
+                backgroundPosition: '6px center',
+                backgroundSize: '14px 14px',
+                paddingLeft: '26px'
+              } : { paddingLeft: '12px' }"
             >
               {{ app.name }} ({{ app.window_count }})
             </option>
@@ -328,8 +335,33 @@ const REGION_SELECTOR_RECT_KEY = 'region_selector_rect'
 
 function clampRectToViewport(r: Rect): Rect {
   const minSize = 20
-  const maxW = Math.max(minSize, Math.floor(window.innerWidth))
-  const maxH = Math.max(minSize, Math.floor(window.innerHeight))
+  
+  // 计算虚拟桌面尺寸（多显示器支持）
+  let maxW = Math.max(minSize, Math.floor(window.innerWidth))
+  let maxH = Math.max(minSize, Math.floor(window.innerHeight))
+  
+  if (allScreens.value.length > 0) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const screen of allScreens.value) {
+      minX = Math.min(minX, screen.x)
+      minY = Math.min(minY, screen.y)
+      maxX = Math.max(maxX, screen.x + screen.width)
+      maxY = Math.max(maxY, screen.y + screen.height)
+    }
+    maxW = Math.max(minSize, maxX - minX)
+    maxH = Math.max(minSize, maxY - minY)
+  } else {
+    maxW = Math.max(minSize, Math.floor(Math.max(
+      window.innerWidth,
+      document.documentElement.clientWidth || window.innerWidth,
+      document.documentElement.scrollWidth || window.innerWidth
+    )))
+    maxH = Math.max(minSize, Math.floor(Math.max(
+      window.innerHeight,
+      document.documentElement.clientHeight || window.innerHeight,
+      document.documentElement.scrollHeight || window.innerHeight
+    )))
+  }
 
   const width = Math.min(Math.max(Math.floor(r.width), minSize), maxW)
   const height = Math.min(Math.max(Math.floor(r.height), minSize), maxH)
@@ -442,11 +474,89 @@ const updateSelection = (e: MouseEvent) => {
     const dx = e.clientX - moveStart.value.x
     const dy = e.clientY - moveStart.value.y
     const r = moveStart.value.rect
-    const maxX = Math.max(0, window.innerWidth - r.width)
-    const maxY = Math.max(0, window.innerHeight - r.height)
+    
+    // 计算虚拟桌面尺寸（多显示器支持）
+    // 优先使用 allScreens 计算，这是最准确的方式
+    let virtualDesktopWidth = 0
+    let virtualDesktopHeight = 0
+    
+    if (allScreens.value.length > 0) {
+      // 计算虚拟桌面的总宽度和高度（所有屏幕的合并区域）
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+      for (const screen of allScreens.value) {
+        minX = Math.min(minX, screen.x)
+        minY = Math.min(minY, screen.y)
+        maxX = Math.max(maxX, screen.x + screen.width)
+        maxY = Math.max(maxY, screen.y + screen.height)
+      }
+      virtualDesktopWidth = maxX - minX
+      virtualDesktopHeight = maxY - minY
+      
+      console.log('虚拟桌面尺寸（从 allScreens）:', { 
+        width: virtualDesktopWidth, 
+        height: virtualDesktopHeight,
+        screens: allScreens.value.map(s => ({ x: s.x, y: s.y, width: s.width, height: s.height }))
+      })
+    } else {
+      // 如果没有屏幕信息，尝试多种方式获取虚拟桌面尺寸
+      // screen.width 和 screen.height 返回主屏幕尺寸
+      // 但我们需要虚拟桌面的总尺寸
+      virtualDesktopWidth = Math.max(
+        window.screen.width || 0,
+        window.innerWidth, 
+        document.documentElement.clientWidth || 0,
+        document.documentElement.scrollWidth || 0,
+        document.body.scrollWidth || 0
+      )
+      virtualDesktopHeight = Math.max(
+        window.screen.height || 0,
+        window.innerHeight, 
+        document.documentElement.clientHeight || 0,
+        document.documentElement.scrollHeight || 0,
+        document.body.scrollHeight || 0
+      )
+      
+      console.warn('使用回退方式计算虚拟桌面尺寸:', { width: virtualDesktopWidth, height: virtualDesktopHeight })
+    }
+    
+    // 如果计算出的虚拟桌面尺寸小于窗口尺寸，使用窗口尺寸
+    // 这确保至少可以使用整个窗口范围
+    virtualDesktopWidth = Math.max(virtualDesktopWidth, window.innerWidth, document.documentElement.scrollWidth || 0)
+    virtualDesktopHeight = Math.max(virtualDesktopHeight, window.innerHeight, document.documentElement.scrollHeight || 0)
+    
+    // 允许移动到虚拟桌面边界，但确保矩形不完全移出
+    // 至少保留一小部分可见（10px），以便用户可以看到和操作
+    const minVisible = 10
+    // 最大可移动位置：虚拟桌面宽度 - 矩形宽度 - 最小可见部分
+    // 例如：虚拟桌面4480，矩形640，则maxX = 4480 - 640 - 10 = 3830
+    const maxX = Math.max(0, virtualDesktopWidth - r.width - minVisible)
+    const maxY = Math.max(0, virtualDesktopHeight - r.height - minVisible)
+    
+    // 计算新位置
+    let newX = r.x + dx
+    let newY = r.y + dy
+    
+    // 限制在虚拟桌面范围内
+    // 最小位置：确保至少保留 minVisible 像素可见
+    newX = Math.max(minVisible - r.width, Math.min(newX, maxX))
+    newY = Math.max(minVisible - r.height, Math.min(newY, maxY))
+    
+    // 调试日志（仅在移动距离较大时输出，避免日志过多）
+    if (Math.abs(dx) > 100 || Math.abs(dy) > 100) {
+      console.log('移动计算:', {
+        dx, dy,
+        oldX: r.x, oldY: r.y,
+        newX, newY,
+        rectWidth: r.width, rectHeight: r.height,
+        virtualDesktopWidth, virtualDesktopHeight,
+        maxX, maxY,
+        screens: allScreens.value.length
+      })
+    }
+    
     selectionRect.value = {
-      x: Math.min(maxX, Math.max(0, r.x + dx)),
-      y: Math.min(maxY, Math.max(0, r.y + dy)),
+      x: newX,
+      y: newY,
       width: r.width,
       height: r.height,
     }
@@ -725,10 +835,37 @@ const handleKeyDown = (e: KeyboardEvent) => {
       changed = true
     }
     
-    // 限制在屏幕范围内
+    // 限制在虚拟桌面范围内（多显示器支持）
     if (selectionRect.value) {
-      const maxX = window.innerWidth - selectionRect.value.width
-      const maxY = window.innerHeight - selectionRect.value.height
+      // 计算虚拟桌面尺寸
+      let virtualDesktopWidth = window.innerWidth
+      let virtualDesktopHeight = window.innerHeight
+      
+      if (allScreens.value.length > 0) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+        for (const screen of allScreens.value) {
+          minX = Math.min(minX, screen.x)
+          minY = Math.min(minY, screen.y)
+          maxX = Math.max(maxX, screen.x + screen.width)
+          maxY = Math.max(maxY, screen.y + screen.height)
+        }
+        virtualDesktopWidth = maxX - minX
+        virtualDesktopHeight = maxY - minY
+      } else {
+        virtualDesktopWidth = Math.max(
+          window.innerWidth, 
+          document.documentElement.clientWidth || window.innerWidth,
+          document.documentElement.scrollWidth || window.innerWidth
+        )
+        virtualDesktopHeight = Math.max(
+          window.innerHeight, 
+          document.documentElement.clientHeight || window.innerHeight,
+          document.documentElement.scrollHeight || window.innerHeight
+        )
+      }
+      
+      const maxX = virtualDesktopWidth - selectionRect.value.width
+      const maxY = virtualDesktopHeight - selectionRect.value.height
       selectionRect.value.x = Math.max(0, Math.min(selectionRect.value.x, maxX))
       selectionRect.value.y = Math.max(0, Math.min(selectionRect.value.y, maxY))
     }
@@ -1069,6 +1206,12 @@ const handleAppSelect = async () => {
   // 从最新列表中查找选中的应用
   const app = apps.value.find(a => a.name === selectedApp.value)
   if (app && app.windows.length > 0) {
+    // 尝试激活应用的第一个窗口，避免被遮挡
+    const firstWin = app.windows[0]
+    if (firstWin?.id) {
+      ipc.focusWindow(firstWin.id).catch((err: unknown) => console.warn('focus window failed:', err))
+    }
+
     await applyAppWindowsToSelection(app.windows)
   } else {
     console.warn('应用未找到或没有窗口:', selectedApp.value)

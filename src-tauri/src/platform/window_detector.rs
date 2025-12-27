@@ -10,6 +10,7 @@ pub struct WindowInfo {
     pub is_visible: bool,
     pub process_name: Option<String>, // 进程名（如 "chrome.exe", "code.exe"）
     pub process_path: Option<String>, // 进程完整路径
+    pub icon: Option<String>,         // base64 PNG
 }
 
 pub trait WindowDetector: Send {
@@ -65,16 +66,24 @@ mod windows_impl {
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowTextW, GetWindowTextLengthW, IsWindowVisible, IsIconic, WindowFromPoint,
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GetWindowLongW,
-        SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON, HICON,
+        SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON,
         GetWindowThreadProcessId,
         GetWindow, GetParent, GetShellWindow, GetDesktopWindow, GW_OWNER,
+        GetIconInfo, DestroyIcon, ICONINFO, HICON,
     };
     use windows::Win32::Graphics::Gdi::MonitorFromWindow;
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_CLOAKED};
+    use windows::Win32::Graphics::Gdi::{
+        GetObjectW, GetDIBits, DeleteObject,
+        BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, RGBQUAD,
+        GetDC, ReleaseDC,
+    };
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
     use windows::Win32::Foundation::HMODULE;
     use std::path::PathBuf;
+    use base64::{Engine, engine::general_purpose::STANDARD as Base64};
+    use image::ImageEncoder;
 
     pub struct WindowsWindowDetector {
         #[allow(dead_code)]
@@ -132,6 +141,141 @@ mod windows_impl {
         (process_name, process_path)
     }
     
+    // 将 HICON 转换为 PNG base64
+    unsafe fn hicon_to_png_base64(hicon: HICON) -> Option<String> {
+        if hicon.is_invalid() {
+            return None;
+        }
+
+        let mut icon_info = ICONINFO::default();
+        if !GetIconInfo(hicon, &mut icon_info).is_ok() {
+            return None;
+        }
+
+        let color_bmp = icon_info.hbmColor;
+        let mask_bmp = icon_info.hbmMask;
+
+        // 获取位图信息
+        let mut bmp = BITMAP::default();
+        if GetObjectW(color_bmp, std::mem::size_of::<BITMAP>() as i32, Some(&mut bmp as *mut _ as *mut std::ffi::c_void)) == 0 {
+            if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+            if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+            let _ = DestroyIcon(hicon);
+            return None;
+        }
+
+        let width = bmp.bmWidth as u32;
+        let height = bmp.bmHeight as u32;
+        if width == 0 || height == 0 {
+            if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+            if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+            let _ = DestroyIcon(hicon);
+            return None;
+        }
+
+        // 准备 DIB 获取像素 (BGRA)
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32), // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0 as u32,
+                ..Default::default()
+            },
+            bmiColors: [RGBQUAD::default(); 1],
+        };
+
+        let mut pixels: Vec<u8> = vec![0u8; (width * height * 4) as usize];
+
+        let hdc = GetDC(HWND(0));
+        if hdc.is_invalid() {
+            if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+            if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+            let _ = DestroyIcon(hicon);
+            return None;
+        }
+
+        let res = GetDIBits(
+            hdc,
+            color_bmp,
+            0,
+            height,
+            Some(pixels.as_mut_ptr() as *mut std::ffi::c_void),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        );
+
+        let _ = ReleaseDC(HWND(0), hdc);
+
+        if res == 0 {
+            if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+            if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+            let _ = DestroyIcon(hicon);
+            return None;
+        }
+
+        // 转换 BGRA -> RGBA
+        for chunk in pixels.chunks_mut(4) {
+            chunk.swap(0, 2); // B <-> R
+        }
+
+        // 编码 PNG
+        let mut buf = Vec::new();
+        {
+            let encoder = image::codecs::png::PngEncoder::new(&mut buf);
+            if encoder.write_image(&pixels, width, height, image::ColorType::Rgba8).is_err() {
+                if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+                if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+                let _ = DestroyIcon(hicon);
+                return None;
+            }
+        }
+
+        // 释放资源
+        if !color_bmp.is_invalid() { let _ = DeleteObject(color_bmp); }
+        if !mask_bmp.is_invalid() { let _ = DeleteObject(mask_bmp); }
+        let _ = DestroyIcon(hicon);
+
+        Some(Base64.encode(buf))
+    }
+
+    // 获取窗口图标（HICON -> base64）
+    unsafe fn get_window_icon_base64(hwnd: HWND) -> Option<String> {
+        // 先尝试获取小图标
+        let hicon = {
+            let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_SMALL as usize), LPARAM(0));
+            if icon.0 != 0 {
+                Some(HICON(icon.0 as isize))
+            } else {
+                // 尝试获取大图标
+                let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0));
+                if icon.0 != 0 {
+                    Some(HICON(icon.0 as isize))
+                } else {
+                    // 尝试获取类图标
+                    let icon = GetClassLongPtrW(hwnd, GCLP_HICONSM);
+                    if icon != 0 {
+                        Some(HICON(icon as isize))
+                    } else {
+                        let icon = GetClassLongPtrW(hwnd, GCLP_HICON);
+                        if icon != 0 {
+                            Some(HICON(icon as isize))
+                        } else {
+                            None
+                        }
+                    }
+                }
+            }
+        };
+
+        match hicon {
+            Some(handle) => hicon_to_png_base64(handle),
+            None => None,
+        }
+    }
+
     // 获取窗口边界（使用 DWM 扩展边界，包含窗口阴影等）
     unsafe fn get_window_bounds(hwnd: HWND) -> Option<windows::Win32::Foundation::RECT> {
         let mut rect = windows::Win32::Foundation::RECT::default();
@@ -217,6 +361,7 @@ mod windows_impl {
                 is_visible: true,
                 process_name,
                 process_path,
+                icon: unsafe { get_window_icon_base64(hwnd) },
             };
 
             Ok(Some(window_info))
@@ -226,7 +371,7 @@ mod windows_impl {
             let hwnd = HWND(window_id.parse::<isize>()?);
             
             // 尝试获取窗口图标
-            let _hicon = unsafe {
+            let hicon = unsafe {
                 // 先尝试获取小图标
                 let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_SMALL as usize), LPARAM(0));
                 if icon.0 != 0 {
@@ -253,10 +398,13 @@ mod windows_impl {
                 }
             };
 
-            // 将图标转换为 base64
-            // 这里简化处理，返回空，后续可以添加图标转换逻辑
-            // TODO: 实现图标到 base64 的转换
-            Ok(None)
+            // 将图标转换为 base64 PNG
+            let icon_base64 = match hicon {
+                Some(handle) => unsafe { hicon_to_png_base64(handle) },
+                None => None,
+            };
+
+            Ok(icon_base64)
         }
     }
 
@@ -439,6 +587,8 @@ mod windows_impl {
             }
         }
 
+        let icon = unsafe { get_window_icon_base64(hwnd) };
+
         windows.push(WindowInfo {
             id: format!("{}", hwnd.0),
             title,
@@ -452,6 +602,7 @@ mod windows_impl {
             is_visible,
             process_name,
             process_path,
+            icon,
         });
 
         BOOL::from(true)

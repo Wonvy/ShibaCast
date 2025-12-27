@@ -52,12 +52,14 @@ export interface StartRecordingRequest {
 }
 
 export interface WindowInfo {
-  is_visible?: boolean
-  is_minimized?: boolean
   id: string
   title: string
   rect: RecordingRect
   is_minimized: boolean
+  is_visible?: boolean
+  process_name?: string | null
+  process_path?: string | null
+  icon?: string | null
 }
 
 export const startRecording = (request: StartRecordingRequest): Promise<void> => 
@@ -69,6 +71,7 @@ export const setRecordingUiState = (recording: boolean, paused: boolean): Promis
   invoke('set_recording_ui_state', { recording, paused })
 
 export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
+export const focusWindow = (windowId: string): Promise<void> => invoke('focus_window', { windowId })
 
 export interface AppInfo {
   name: string

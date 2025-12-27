@@ -145,6 +145,7 @@ fn main() {
             commands::recording::get_window_at_point,
             commands::recording::get_global_mouse_position,
             commands::recording::get_apps,
+            commands::recording::focus_window,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {

@@ -693,6 +693,33 @@ pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String>
 }
 
 #[tauri::command]
+pub fn focus_window(window_id: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
+        use windows::Win32::Foundation::HWND;
+
+        let hwnd_val: isize = window_id.parse::<isize>().map_err(|e| e.to_string())?;
+        let hwnd = HWND(hwnd_val);
+
+        unsafe {
+            // 先恢复窗口（如果最小化）
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            // 再置前
+            if !SetForegroundWindow(hwnd).as_bool() {
+                return Err("SetForegroundWindow failed".into());
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // 非 Windows 平台暂不支持
+        Ok(())
+    }
+}
+
+#[tauri::command]
 pub fn get_window_at_point(x: i32, y: i32) -> Result<Option<crate::platform::window_detector::WindowInfo>, String> {
     let detector = crate::platform::window_detector::create_window_detector();
     detector.get_window_at_point(x, y)
@@ -770,9 +797,10 @@ pub fn get_apps() -> Result<Vec<AppInfo>, String> {
     
     // 转换为 AppInfo 列表
     let mut apps: Vec<AppInfo> = apps_map.into_iter().map(|(name, windows)| {
+        let icon = windows.iter().find_map(|w| w.icon.clone());
         AppInfo {
             name,
-            icon: None, // TODO: 获取应用图标
+            icon,
             window_count: windows.len(),
             windows,
         }
