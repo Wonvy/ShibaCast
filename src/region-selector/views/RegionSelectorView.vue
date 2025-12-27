@@ -1,17 +1,12 @@
 <template>
   <div class="region-selector-view">
-    <!-- 遮罩层：放在底层，负责新建选区 -->
-    <div class="sc-mask" :style="maskStyle" @mousedown="handleMaskMouseDown">
-      <div v-if="selectionRect" class="sc-mask-hole" :style="holeStyle"></div>
-    </div>
-
     <!-- 放大镜：放在最顶层 -->
     <div v-if="showMagnifier && hasMoved && isMouseDown" class="magnifier" :style="magnifierStyle">
       <canvas ref="magnifierCanvas" class="magnifier-canvas"></canvas>
       <canvas ref="magnifierOverlayCanvas" class="magnifier-canvas overlay"></canvas>
     </div>
     
-    <!-- 选区矩形：放在遮罩层之上 -->
+    <!-- 选区矩形 -->
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
       <!-- 全边框感应热区 -->
       <div 
@@ -65,11 +60,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" /></svg>
         </button>
         
-        <!-- 透明度滑块 -->
-        <div class="opacity-slider-wrapper" @mousedown.stop title="调整遮罩透明度">
-          <input type="range" v-model.number="maskOpacity" min="0" max="0.9" step="0.01" class="opacity-slider" />
-        </div>
-
         <!-- 自定义应用选择器 -->
         <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown" :title="selectedApp || '点击选择目标应用'">
           <div class="selected-app-display">
@@ -94,6 +84,18 @@
             </div>
           </div>
         </div>
+
+        <!-- 关闭按钮 -->
+        <button 
+          class="toolbar-btn close-btn" 
+          type="button" 
+          title="关闭录屏工具"
+          @click.stop.prevent="handleCloseSelector"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
     </div>
   </div>
@@ -112,7 +114,7 @@ const windowScaleFactor = ref(1), allScreens = ref<ipc.ScreenInfo[]>([])
 const showMagnifier = ref(true), magnifierSize = 150, magnifierZoom = ref(12), hasMoved = ref(false)
 const magnifierCanvas = ref<HTMLCanvasElement | null>(null), magnifierOverlayCanvas = ref<HTMLCanvasElement | null>(null)
 const isRecording = ref(false), isPaused = ref(false), apps = ref<ipc.AppInfo[]>([]), selectedApp = ref(''), isPickingWindow = ref(false)
-const maskOpacity = ref(0.35), showAppDropdown = ref(false)
+const showAppDropdown = ref(false)
 let isCapturing = false, baseCanvasInitialized = false, isFetchingApps = false
 const lastMousePosition = ref({ x: 0, y: 0 })
 
@@ -141,7 +143,7 @@ const toolbarStyle = computed(() => {
   if (!selectionRect.value) return {}
   const r = selectionRect.value
   const toolbarHeight = 45
-  const toolbarWidth = 420
+  const toolbarWidth = 460
   const margin = 8
   
   // 使用全屏幕（整个虚拟桌面）的尺寸，而不是单个窗口的 innerWidth
@@ -177,15 +179,6 @@ const toolbarStyle = computed(() => {
   return style
 })
 
-const maskStyle = computed(() => ({ backgroundColor: `rgba(0, 0, 0, ${maskOpacity.value})` }))
-const holeStyle = computed(() => {
-  if (!selectionRect.value) return {}
-  return {
-    ...rectStyle.value,
-    boxShadow: `0 0 0 9999px rgba(0, 0, 0, ${maskOpacity.value})`
-  }
-})
-
 const magnifierStyle = computed(() => {
   const { x, y } = lastMousePosition.value, s = magnifierSize, o = 25
   let l = x + o, t = y + o
@@ -197,16 +190,6 @@ const magnifierStyle = computed(() => {
 const handleMouseMoveOnly = (e: MouseEvent) => {
   lastMousePosition.value = { x: e.clientX, y: e.clientY }
   hasMoved.value = true
-}
-
-const handleMaskMouseDown = (e: MouseEvent) => {
-  if (isPickingWindow.value) return
-  isMouseDown.value = true
-  startPos.value = { x: e.clientX, y: e.clientY }
-  selectionRect.value = { x: e.clientX, y: e.clientY, width: 0, height: 0 }
-  isResizing.value = true; resizeHandle.value = 'se'
-  window.addEventListener('mousemove', handleGlobalMouseMove)
-  window.addEventListener('mouseup', endSelection)
 }
 
 const handleBorderMouseDown = (e: MouseEvent) => {
@@ -255,8 +238,33 @@ const endSelection = () => {
   window.removeEventListener('mousemove', handleGlobalMouseMove); window.removeEventListener('mouseup', endSelection)
 }
 
+// #region agent log
+const dbg = (hypothesisId: string, location: string, message: string, data: any) => {
+  fetch('http://127.0.0.1:7242/ingest/efd19cd4-4607-4cce-afe2-88969c7e4906', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'debug-session', runId: 'run1', hypothesisId, location, message, data, timestamp: Date.now() })
+  }).catch(() => {})
+}
+// #endregion
+
 const syncRegion = () => {
-  if (selectionRect.value) invoke('region_selected', { rect: { x: Math.round(selectionRect.value.x), y: Math.round(selectionRect.value.y), width: Math.round(selectionRect.value.width), height: Math.round(selectionRect.value.height) } }).catch(() => {})
+  if (selectionRect.value) {
+    // #region agent log
+    dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected invoke', { rect: selectionRect.value })
+    // #endregion
+    ipc.regionSelected(selectionRect.value)
+      .then(() => {
+        // #region agent log
+        dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected ok', {})
+        // #endregion
+      })
+      .catch((err) => {
+        // #region agent log
+        dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected failed', { err: String(err) })
+        // #endregion
+      })
+  }
 }
 
 const updateMagnifierContent = async () => {
@@ -413,6 +421,10 @@ const handleStopRecording = () => {
   ipc.stopRecording().catch(err => console.error('停止录制失败:', err))
 }
 
+const handleCloseSelector = () => {
+  ipc.closeRegionSelector().catch(err => console.error('关闭录屏工具失败:', err))
+}
+
 const handleAppSelect = () => syncRegion()
 
 const handleResetSelection = () => {
@@ -430,11 +442,6 @@ const handleResetSelection = () => {
   
   selectionRect.value = { x, y, width: w, height: h }
   syncRegion()
-}
-
-const syncRegion = () => {
-  if (!selectionRect.value) return
-  ipc.regionSelected(selectionRect.value)
 }
 
 const selectApp = async (app: ipc.AppInfo) => {
@@ -529,8 +536,6 @@ onUnmounted(() => {
 
 <style scoped>
 .region-selector-view { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; overflow: hidden; pointer-events: none; }
-.sc-mask { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: auto; z-index: 1; }
-.sc-mask-hole { position: absolute; background: transparent; }
 .selection-rect { position: absolute; border: 2px dashed #4caf50; z-index: 10; pointer-events: none; }
 .selection-resize-border { position: absolute; top: -15px; left: -15px; right: -15px; bottom: -15px; z-index: 11; pointer-events: auto; }
 .move-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); cursor: move; pointer-events: auto; z-index: 12; background: rgba(0,0,0,0.4); border-radius: 50%; padding: 6px; border: 1px solid rgba(76, 175, 80, 0.5); }
@@ -561,10 +566,7 @@ onUnmounted(() => {
 
 .record-btn:hover svg circle { fill: #ff5c5c; }
 .stop-btn:hover svg rect { fill: #f0f0f0; }
-
-.opacity-slider-wrapper { display: flex; align-items: center; padding: 0 4px; border-left: 1px solid rgba(255,255,255,0.2); margin-left: 4px; transition: opacity 0.2s; }
-.opacity-slider-wrapper:hover { opacity: 0.8; }
-.opacity-slider { width: 80px; height: 4px; cursor: pointer; accent-color: #4caf50; }
+.close-btn:hover { background: rgba(255, 59, 48, 0.8) !important; color: white; }
 
 .custom-app-selector { 
   position: relative; 

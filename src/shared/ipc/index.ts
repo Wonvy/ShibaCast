@@ -110,6 +110,10 @@ export interface RawRgbaFrame {
 export const captureScreenRegionRaw = (x: number, y: number, width: number, height: number): Promise<RawRgbaFrame | null> =>
   invoke('capture_screen_region_raw', { x, y, width, height })
 
+// Region selector commands
+export const regionSelected = (rect: RecordingRect): Promise<void> =>
+  invoke('region_selected', { rect })
+
 export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
 export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')
 export const cancelRegionSelection = (): Promise<void> => invoke('cancel_region_selection')

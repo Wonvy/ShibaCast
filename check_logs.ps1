@@ -29,3 +29,4 @@ if (Test-Path $logDir) {
     Write-Host "提示：运行应用后，日志文件会自动创建"
 }
 
+
