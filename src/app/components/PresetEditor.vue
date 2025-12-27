@@ -9,32 +9,116 @@
             </div>
             <div class="header-text">
               <h2>编辑预设</h2>
-              <p class="preset-filename">{{ preset?.name }}</p>
+              <p class="preset-filename">{{ localPreset.name }}</p>
             </div>
           </div>
+          
+          <div class="header-tabs">
+            <button 
+              class="tab-btn" 
+              :class="{ active: activeTab === 'visual' }"
+              @click="switchTab('visual')"
+            >
+              <QueueListIcon class="icon-xs" />
+              <span>可视化编辑</span>
+            </button>
+            <button 
+              class="tab-btn" 
+              :class="{ active: activeTab === 'json' }"
+              @click="switchTab('json')"
+            >
+              <CodeBracketIcon class="icon-xs" />
+              <span>JSON 代码</span>
+            </button>
+          </div>
+
           <button @click="handleCancel" class="close-btn" title="关闭 (Esc)">
             <XMarkIcon class="icon" />
           </button>
         </div>
         
         <div class="preset-editor-content">
-          <div class="editor-toolbar">
-            <div class="toolbar-hint">
-              <span class="key-hint">Ctrl + S</span> 保存
+          <!-- 可视化编辑面板 -->
+          <div v-if="activeTab === 'visual'" class="visual-editor custom-scrollbar">
+            <div class="editor-section">
+              <h3>基本信息</h3>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label>预设名称</label>
+                  <input v-model="localPreset.name" type="text" placeholder="例如：Photoshop 常用快捷键" />
+                </div>
+                <div class="form-group">
+                  <label>应用标识 (ID)</label>
+                  <input v-model="localPreset.app_id" type="text" placeholder="例如：com.adobe.Photoshop" />
+                </div>
+                <div class="form-group full-width">
+                  <label>绑定程序 (自动识别描述的关键)</label>
+                  <div class="binding-input">
+                    <input v-model="localPreset.exe_path" type="text" placeholder="程序可执行文件路径" readonly />
+                    <button @click="handleBrowseExe" class="btn-browse">浏览...</button>
+                  </div>
+                  <p class="input-hint">绑定后，当该程序窗口激活时，系统将自动应用此预设。</p>
+                </div>
+              </div>
             </div>
-            <div class="toolbar-status" v-if="isValid === false">
-              <ExclamationTriangleIcon class="err-icon" />
-              JSON 格式错误
+
+            <div class="editor-section">
+              <div class="section-header">
+                <h3>快捷键映射 ({{ localPreset.mappings.length }})</h3>
+                <button @click="handleAddMapping" class="btn-add">
+                  <PlusIcon class="icon-xs" />
+                  <span>添加映射</span>
+                </button>
+              </div>
+              
+              <div class="mappings-list">
+                <div v-for="(mapping, index) in localPreset.mappings" :key="index" class="mapping-item">
+                  <div class="mapping-fields">
+                    <div class="field-keys">
+                      <label>按键组合</label>
+                      <input v-model="mapping.keys" type="text" placeholder="Ctrl+S" @keydown.prevent="handleKeyCapture($event, index)" />
+                    </div>
+                    <div class="field-label">
+                      <label>显示标签</label>
+                      <input v-model="mapping.label" type="text" placeholder="保存文件" />
+                    </div>
+                    <div class="field-desc">
+                      <label>详细描述</label>
+                      <input v-model="mapping.description" type="text" placeholder="保存当前编辑的文档" />
+                    </div>
+                  </div>
+                  <button @click="handleRemoveMapping(index)" class="btn-remove" title="删除">
+                    <TrashIcon class="icon-sm" />
+                  </button>
+                </div>
+                
+                <div v-if="localPreset.mappings.length === 0" class="mapping-empty">
+                  点击“添加映射”按钮开始创建快捷键
+                </div>
+              </div>
             </div>
           </div>
-          <div class="editor-main">
-            <div ref="editorContainer" class="monaco-editor-container"></div>
+
+          <!-- JSON 编辑面板 -->
+          <div v-show="activeTab === 'json'" class="json-editor">
+            <div class="editor-toolbar">
+              <div class="toolbar-hint">
+                <span class="key-hint">Ctrl + S</span> 保存
+              </div>
+              <div class="toolbar-status" v-if="isValid === false">
+                <ExclamationTriangleIcon class="err-icon" />
+                JSON 格式错误
+              </div>
+            </div>
+            <div class="editor-main">
+              <div ref="editorContainer" class="monaco-editor-container"></div>
+            </div>
           </div>
         </div>
         
         <div class="preset-editor-footer">
           <div class="footer-left">
-            <span class="editor-hint">修改后点击保存生效</span>
+            <span class="editor-hint">所有更改在保存后生效</span>
           </div>
           <div class="footer-actions">
             <button @click="handleCancel" class="btn btn-ghost">取消</button>
@@ -49,12 +133,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick, reactive } from 'vue'
 import loader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
-import type { Preset } from '@/shared/types'
+import type { Preset, PresetMapping } from '@/shared/types'
 import * as ipc from '@/shared/ipc'
-import { XMarkIcon, PencilIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
+import { 
+  XMarkIcon, 
+  PencilIcon, 
+  ExclamationTriangleIcon, 
+  QueueListIcon, 
+  CodeBracketIcon,
+  PlusIcon,
+  TrashIcon
+} from '@heroicons/vue/24/outline'
+import { open } from '@tauri-apps/plugin-dialog'
 
 const props = defineProps<{
   show: boolean
@@ -66,28 +159,79 @@ const emit = defineEmits<{
   saved: []
 }>()
 
+const activeTab = ref<'visual' | 'json'>('visual')
 const editorContainer = ref<HTMLDivElement | null>(null)
 let editorInstance: editor.IStandaloneCodeEditor | null = null
 const isValid = ref(true)
+
+// 本地可编辑的预设数据副本
+const localPreset = reactive<Preset>({
+  preset_id: '',
+  name: '',
+  mappings: []
+})
+
+// 初始化本地副本
+watch(() => props.preset, (newPreset) => {
+  if (newPreset) {
+    Object.assign(localPreset, JSON.parse(JSON.stringify(newPreset)))
+  }
+}, { immediate: true })
+
+const switchTab = async (tab: 'visual' | 'json') => {
+  if (activeTab.value === tab) return
+  
+  if (tab === 'json') {
+    // 从可视化同步到 JSON
+    activeTab.value = tab
+    await nextTick()
+    if (!editorInstance) {
+      await initEditor()
+    }
+    editorInstance?.setValue(JSON.stringify(localPreset, null, 2))
+  } else {
+    // 从 JSON 同步到可视化
+    if (editorInstance) {
+      try {
+        const content = editorInstance.getValue()
+        const parsed = JSON.parse(content)
+        Object.assign(localPreset, parsed)
+        activeTab.value = tab
+      } catch (e) {
+        alert('JSON 格式错误，请先修复后再切换回可视化界面')
+      }
+    } else {
+      activeTab.value = tab
+    }
+  }
+}
 
 const handleCancel = () => {
   emit('close')
 }
 
 const handleSave = async () => {
-  if (!editorInstance || !props.preset) return
+  let finalPreset: Preset
+  
+  if (activeTab.value === 'json' && editorInstance) {
+    try {
+      finalPreset = JSON.parse(editorInstance.getValue())
+    } catch (e) {
+      alert('JSON 格式错误')
+      return
+    }
+  } else {
+    finalPreset = JSON.parse(JSON.stringify(localPreset))
+  }
   
   try {
-    const content = editorInstance.getValue()
-    const preset: Preset = JSON.parse(content)
-    
     // 验证预设格式
-    if (!preset.preset_id || !preset.name || !Array.isArray(preset.mappings)) {
+    if (!finalPreset.preset_id || !finalPreset.name || !Array.isArray(finalPreset.mappings)) {
       alert('预设格式无效：缺少必要字段 (preset_id, name, mappings)')
       return
     }
     
-    await ipc.savePreset(preset)
+    await ipc.savePreset(finalPreset)
     emit('saved')
     emit('close')
   } catch (error) {
@@ -96,8 +240,66 @@ const handleSave = async () => {
   }
 }
 
+// 可视化编辑操作
+const handleAddMapping = () => {
+  localPreset.mappings.push({
+    keys: '',
+    label: '',
+    description: '',
+    tags: []
+  })
+}
+
+const handleRemoveMapping = (index: number) => {
+  localPreset.mappings.splice(index, 1)
+}
+
+const handleBrowseExe = async () => {
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: 'Executable', extensions: ['exe'] }]
+  })
+  if (selected && typeof selected === 'string') {
+    localPreset.exe_path = selected
+    // 尝试从路径中提取应用名称和 ID（简单处理）
+    const fileName = selected.split(/[\\/]/).pop() || ''
+    if (fileName && !localPreset.name) {
+      localPreset.name = fileName.replace('.exe', '')
+    }
+    if (fileName && !localPreset.app_id) {
+      localPreset.app_id = fileName.toLowerCase()
+    }
+  }
+}
+
+const handleKeyCapture = (e: KeyboardEvent, index: number) => {
+  // 简单的按键捕获逻辑
+  const modifiers = []
+  if (e.ctrlKey) modifiers.push('Ctrl')
+  if (e.altKey) modifiers.push('Alt')
+  if (e.shiftKey) modifiers.push('Shift')
+  if (e.metaKey) modifiers.push('Win')
+  
+  const key = e.key
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(key)) {
+    localPreset.mappings[index].keys = modifiers.join('+')
+    return
+  }
+  
+  let keyName = key.toUpperCase()
+  if (key === ' ') keyName = 'Space'
+  
+  const allKeys = [...modifiers]
+  if (!allKeys.includes(keyName)) {
+    allKeys.push(keyName)
+  }
+  
+  localPreset.mappings[index].keys = allKeys.join('+')
+}
+
+// Monaco Editor 逻辑
 const initEditor = async () => {
-  if (!editorContainer.value || !props.preset) return
+  if (!editorContainer.value) return
   
   try {
     const monaco = await loader.init()
@@ -108,27 +310,20 @@ const initEditor = async () => {
     }
     
     editorInstance = monaco.editor.create(editorContainer.value, {
-      value: JSON.stringify(props.preset, null, 2),
+      value: JSON.stringify(localPreset, null, 2),
       language: 'json',
       theme: 'vs-dark',
       automaticLayout: true,
       minimap: { enabled: true },
       scrollBeyondLastLine: false,
       fontSize: 14,
-      fontFamily: "'Fira Code', 'Cascadia Code', Consolas, monospace",
       lineNumbers: 'on',
-      renderWhitespace: 'selection',
       wordWrap: 'on',
       formatOnPaste: true,
       formatOnType: true,
       padding: { top: 10, bottom: 10 },
-      scrollbar: {
-        verticalScrollbarSize: 10,
-        horizontalScrollbarSize: 10
-      }
     })
 
-    // 监听内容变化
     editorInstance.onDidChangeModelContent(() => {
       try {
         JSON.parse(editorInstance!.getValue())
@@ -138,11 +333,8 @@ const initEditor = async () => {
       }
     })
 
-    // 添加保存快捷键
     editorInstance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      if (isValid.value) {
-        handleSave()
-      }
+      if (isValid.value) handleSave()
     })
 
   } catch (error) {
@@ -151,29 +343,11 @@ const initEditor = async () => {
 }
 
 watch(() => props.show, async (newVal) => {
-  if (newVal && props.preset) {
-    await nextTick()
-    setTimeout(() => {
-      initEditor()
-    }, 100)
-  } else if (!newVal && editorInstance) {
+  if (newVal) {
+    activeTab.value = 'visual'
+  } else if (editorInstance) {
     editorInstance.dispose()
     editorInstance = null
-  }
-})
-
-watch(() => props.preset, async () => {
-  if (props.show && props.preset && editorInstance) {
-    editorInstance.setValue(JSON.stringify(props.preset, null, 2))
-  }
-})
-
-onMounted(async () => {
-  if (props.show && props.preset) {
-    await nextTick()
-    setTimeout(() => {
-      initEditor()
-    }, 100)
   }
 })
 
@@ -210,9 +384,9 @@ onUnmounted(() => {
 }
 
 .preset-editor-modal {
-  width: 92%;
-  max-width: 1000px;
-  height: 85%;
+  width: 95%;
+  max-width: 1100px;
+  height: 90%;
   background: var(--bg-primary);
   border: 1px solid var(--border-hover);
   border-radius: 12px;
@@ -220,187 +394,326 @@ onUnmounted(() => {
   flex-direction: column;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
   overflow: hidden;
-  animation: modal-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes modal-pop {
-  from { transform: scale(0.95) translateY(20px); opacity: 0; }
-  to { transform: scale(1) translateY(0); opacity: 1; }
 }
 
 .preset-editor-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.25rem 1.5rem;
+  padding: 0.75rem 1rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
+  gap: 1.5rem;
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
+  min-width: 180px;
 }
 
 .preset-icon {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
   background: var(--bg-tertiary);
-  border-radius: 10px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--accent);
 }
 
-.preset-icon svg {
-  width: 20px;
-  height: 20px;
+.preset-icon svg { width: 16px; height: 16px; }
+
+.header-text h2 { margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--text-primary); }
+.preset-filename { margin: 0; font-size: 0.7rem; color: var(--text-tertiary); }
+
+.header-tabs {
+  display: flex;
+  background: var(--bg-tertiary);
+  padding: 0.2rem;
+  border-radius: 6px;
+  gap: 0.2rem;
 }
 
-.header-text h2 {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--text-primary);
+.tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.2s;
 }
 
-.preset-filename {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  opacity: 0.8;
+.tab-btn.active {
+  background: var(--bg-primary);
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
 .close-btn {
   background: transparent;
   border: none;
   cursor: pointer;
-  padding: 0.6rem;
-  border-radius: 8px;
+  padding: 0.4rem;
+  border-radius: 6px;
   color: var(--text-secondary);
-  transition: all 0.2s ease;
-}
-
-.close-btn:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  transform: rotate(90deg);
 }
 
 .preset-editor-content {
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #1e1e1e; /* Monaco default dark background */
+  background: #1e1e1e;
+  overflow: hidden;
+}
+
+.visual-editor {
+  flex: 1;
+  padding: 0.75rem;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.editor-section h3 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.8;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+  padding: 0.75rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.form-group.full-width { grid-column: span 2; }
+
+.form-group label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.form-group input {
+  padding: 0.4rem 0.6rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.binding-input {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.binding-input input { flex: 1; }
+
+.btn-browse {
+  padding: 0 0.6rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.input-hint {
+  margin: 0;
+  font-size: 0.65rem;
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+
+.mappings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.mapping-item {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: all 0.2s;
+  min-width: 0; /* 防止溢出 */
+}
+
+.mapping-item:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-tertiary);
+}
+
+.mapping-fields {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 100px 120px 1fr;
+  gap: 0.6rem;
+  min-width: 0; /* 允许网格项缩小 */
+}
+
+.mapping-fields .form-group { 
+  gap: 0.25rem;
+  min-width: 0; /* 允许 input 缩小 */
+}
+
+.mapping-fields label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mapping-fields input {
+  padding: 0.4rem 0.5rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  width: 100%; /* 填充容器 */
+  min-width: 0; /* 允许缩小 */
+}
+
+.btn-add {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-remove {
+  padding: 0.5rem;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #ff5252;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-remove:hover {
+  background: rgba(255, 82, 82, 0.1);
+  border-color: rgba(255, 82, 82, 0.2);
+}
+
+.mapping-empty {
+  padding: 2rem;
+  text-align: center;
+  background: var(--bg-secondary);
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  color: var(--text-tertiary);
+  font-size: 0.8rem;
+}
+
+.json-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
 
 .editor-toolbar {
-  height: 32px;
+  height: 28px;
   background: #252526;
   border-bottom: 1px solid #333;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1rem;
-  font-size: 0.75rem;
+  padding: 0 0.75rem;
+  font-size: 0.7rem;
 }
 
-.toolbar-hint {
-  color: #888;
-}
+.toolbar-hint { color: #888; }
+.key-hint { background: #333; padding: 1px 4px; border-radius: 3px; color: #ccc; margin-right: 4px; }
+.toolbar-status { display: flex; align-items: center; gap: 0.3rem; color: var(--error); font-weight: 500; }
+.err-icon { width: 12px; height: 12px; }
 
-.key-hint {
-  background: #333;
-  padding: 1px 4px;
-  border-radius: 3px;
-  color: #ccc;
-  margin-right: 4px;
-}
-
-.toolbar-status {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--error);
-  font-weight: 500;
-}
-
-.err-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.editor-main {
-  flex: 1;
-  position: relative;
-}
-
-.monaco-editor-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-}
+.editor-main { flex: 1; position: relative; }
+.monaco-editor-container { position: absolute; inset: 0; }
 
 .preset-editor-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.5rem;
+  padding: 0.75rem 1rem;
   background: var(--bg-secondary);
   border-top: 1px solid var(--border);
 }
 
-.footer-left {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  font-style: italic;
-}
-
-.footer-actions {
-  display: flex;
-  gap: 0.75rem;
-}
+.footer-left { font-size: 0.8rem; color: var(--text-secondary); font-style: italic; }
+.footer-actions { display: flex; gap: 0.6rem; }
 
 .btn {
-  padding: 0.6rem 1.25rem;
+  padding: 0.5rem 1rem;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 600;
   transition: all 0.2s ease;
 }
 
-.btn-ghost {
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
+.btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.btn-primary { background: var(--accent); color: white; box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.3); }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.5); }
 
-.btn-ghost:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-}
+.icon-xs { width: 14px; height: 14px; }
+.icon-sm { width: 16px; height: 16px; }
 
-.btn-primary {
-  background: var(--accent);
-  color: white;
-  box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.3);
-}
-
-.btn-primary:hover:not(:disabled) {
-  filter: brightness(1.1);
-  transform: translateY(-1px);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  filter: grayscale(0.5);
-}
+.custom-scrollbar::-webkit-scrollbar { width: 6px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
 </style>
-

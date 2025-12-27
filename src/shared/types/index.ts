@@ -2,6 +2,8 @@ export interface Preset {
   preset_id: string
   name: string
   app_id?: string
+  app_name?: string // 绑定程序的显示名称
+  exe_path?: string // 绑定的可执行文件路径
   platform?: string
   mappings: PresetMapping[]
   enabled?: boolean

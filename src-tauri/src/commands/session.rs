@@ -1,13 +1,5 @@
-use crate::core::event_bus::EventBus;
-use crate::services::session_service::SessionService;
-use std::sync::{Arc, Mutex};
+use crate::core::state::SessionState;
 use tauri::State;
-
-pub struct SessionState {
-    pub service: Arc<Mutex<SessionService>>,
-    #[allow(dead_code)]
-    pub event_bus: Arc<Mutex<EventBus>>,
-}
 
 #[tauri::command]
 pub fn start_listening(state: State<'_, SessionState>) -> Result<(), String> {

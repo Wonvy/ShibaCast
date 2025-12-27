@@ -6,10 +6,8 @@ mod core;
 mod platform;
 mod services;
 
-use crate::commands::debug::EventBusState;
-use crate::commands::preset::PresetState;
-use crate::commands::recording::{RecordingState, RegionSelectorControllerState};
-use crate::commands::session::SessionState;
+use crate::core::state::{SessionState, PresetState, EventBusState, RecordingState};
+use crate::commands::recording::RegionSelectorControllerState;
 use crate::core::event_bus::EventBus;
 use crate::services::recording_service::RecordingService;
 use crate::services::session_service::SessionService;

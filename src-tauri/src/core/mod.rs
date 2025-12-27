@@ -3,4 +3,5 @@ pub mod event_bus;
 pub mod timeline;
 pub mod preset;
 pub mod logging;
+pub mod state;
 

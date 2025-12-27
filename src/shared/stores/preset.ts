@@ -13,11 +13,16 @@ export const usePresetStore = defineStore('preset', () => {
     // 初始化 enabled 状态，从本地存储加载
     presets.value = loadedPresets.map(preset => {
       const stored = localStorage.getItem(`preset_enabled_${preset.preset_id}`)
+      // 系统默认预设默认开启
+      const defaultEnabled = preset.preset_id === 'system-default'
       return {
         ...preset,
-        enabled: stored !== null ? stored === 'true' : false
+        enabled: stored !== null ? stored === 'true' : defaultEnabled
       }
     })
+    
+    // 同步开启状态到后端
+    await ipc.updateEnabledPresets(presets.value.filter(p => p.enabled).map(p => p.preset_id))
   }
 
   const setActive = async (presetId: string | null) => {

@@ -142,7 +142,15 @@ const setupDomKeyFallback = () => {
 
       console.log('[MainView] Attempting to match pKeys:', pKeys)
 
-      for (const preset of presetStore.enabledPresets) {
+      // 优先级：当前激活预设 > 其他启用预设（排除系统默认） > 系统默认预设
+      const sortedPresets = [...presetStore.enabledPresets].sort((a, b) => {
+        // 系统默认放在最后
+        if (a.preset_id === 'system-default') return 1
+        if (b.preset_id === 'system-default') return -1
+        return 0
+      })
+
+      for (const preset of sortedPresets) {
         if (!preset.mappings) continue
         const mapping = preset.mappings.find(m => {
           if (!m.keys) return false
@@ -153,7 +161,7 @@ const setupDomKeyFallback = () => {
         })
         if (mapping) {
           label = mapping.label
-          console.log('[MainView] Preset match found:', label)
+          console.log('[MainView] Preset match found:', label, 'in preset:', preset.name)
           break
         }
       }

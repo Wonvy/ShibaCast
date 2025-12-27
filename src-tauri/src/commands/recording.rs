@@ -1,5 +1,6 @@
 use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService};
 use crate::platform::mouse_hook::{create_mouse_hook, MouseButton, MouseEventType, MouseHook};
+use crate::core::state::RecordingState;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,10 +34,6 @@ pub fn set_recording_ui_state(app: AppHandle, recording: bool, paused: bool) -> 
 pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(), String> {
     let _ = app.emit("set-region-selector-rect", rect);
     Ok(())
-}
-
-pub struct RecordingState {
-    pub service: Arc<Mutex<RecordingService>>,
 }
 
 pub struct RegionSelectorControllerState {

@@ -1,14 +1,9 @@
 use crate::core::app_state::get_app_state_from_handle;
 use crate::core::preset::loader::Preset;
 use crate::core::preset::matcher::PresetMatcher;
-use crate::services::session_service::SessionService;
+use crate::core::state::PresetState;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
-
-pub struct PresetState {
-    pub session_service: Arc<Mutex<SessionService>>,
-}
 
 #[tauri::command]
 pub fn list_presets(app: AppHandle) -> Result<Vec<Preset>, String> {

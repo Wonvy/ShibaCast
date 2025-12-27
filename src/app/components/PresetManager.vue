@@ -135,40 +135,40 @@ const handleEditorSaved = async () => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  gap: 1.25rem;
-  padding: 0.25rem;
+  gap: 0.75rem;
+  padding: 0.1rem;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 0.5rem;
+  padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--border-light);
 }
 
 .header-actions h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .action-buttons {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .btn-icon-text {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.75rem;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
@@ -181,27 +181,27 @@ const handleEditorSaved = async () => {
 }
 
 .btn-icon-text .icon {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 }
 
 .preset-list {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.5rem;
   flex: 1;
   overflow-y: auto;
-  padding-right: 0.5rem;
+  padding-right: 0.4rem;
 }
 
 .preset-card {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 1rem;
+  padding: 0.6rem 0.8rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s ease;
   overflow: hidden;
@@ -211,7 +211,7 @@ const handleEditorSaved = async () => {
   border-color: var(--border-hover);
   background: var(--bg-tertiary);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .preset-card.is-active {
@@ -224,7 +224,7 @@ const handleEditorSaved = async () => {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 3px;
   background: transparent;
   transition: all 0.2s ease;
 }
@@ -241,27 +241,27 @@ const handleEditorSaved = async () => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.15rem;
 }
 
 .preset-main {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .preset-name {
   font-weight: 600;
   color: var(--text-primary);
-  font-size: 0.95rem;
+  font-size: 0.85rem;
 }
 
 .active-badge {
-  font-size: 0.7rem;
-  padding: 0.1rem 0.5rem;
+  font-size: 0.65rem;
+  padding: 0.05rem 0.4rem;
   background: var(--accent);
   color: white;
-  border-radius: 10px;
+  border-radius: 8px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -270,31 +270,31 @@ const handleEditorSaved = async () => {
 .preset-details {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  font-size: 0.8rem;
+  gap: 0.6rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
 .app-id {
-  opacity: 0.8;
+  opacity: 0.7;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .mapping-count {
-  opacity: 0.6;
+  opacity: 0.5;
 }
 
 .preset-controls {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .action-btn {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  padding: 0.5rem;
+  padding: 0.4rem;
   border-radius: 6px;
   cursor: pointer;
   display: flex;
@@ -309,15 +309,15 @@ const handleEditorSaved = async () => {
 }
 
 .action-btn .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 /* Modern Toggle Style */
 .modern-toggle {
   position: relative;
-  width: 38px;
-  height: 20px;
+  width: 32px;
+  height: 18px;
   cursor: pointer;
 }
 
@@ -334,16 +334,16 @@ const handleEditorSaved = async () => {
   right: 0;
   bottom: 0;
   background: var(--bg-tertiary);
-  border-radius: 20px;
+  border-radius: 18px;
   transition: 0.3s;
   border: 1px solid var(--border);
 }
 
 .toggle-thumb {
   position: absolute;
-  height: 14px;
-  width: 14px;
-  left: 3px;
+  height: 12px;
+  width: 12px;
+  left: 2px;
   bottom: 2px;
   background: var(--text-secondary);
   border-radius: 50%;
@@ -356,7 +356,7 @@ const handleEditorSaved = async () => {
 }
 
 .modern-toggle input:checked + .toggle-track .toggle-thumb {
-  transform: translateX(18px);
+  transform: translateX(14px);
   background: white;
 }
 

@@ -8,6 +8,8 @@ pub struct Preset {
     pub preset_id: String,
     pub name: String,
     pub app_id: Option<String>,
+    pub app_name: Option<String>,
+    pub exe_path: Option<String>,
     pub platform: Option<String>,
     pub mappings: Vec<PresetMapping>,
 }
