@@ -598,6 +598,54 @@ pub fn get_window_at_point(x: i32, y: i32) -> Result<Option<crate::platform::win
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AppInfo {
+    pub name: String,
+    pub icon: Option<String>, // base64 encoded icon
+    pub window_count: usize,
+    pub windows: Vec<crate::platform::window_detector::WindowInfo>,
+}
+
+#[tauri::command]
+pub fn get_apps() -> Result<Vec<AppInfo>, String> {
+    let detector = crate::platform::window_detector::create_window_detector();
+    let windows = detector.get_windows()
+        .map_err(|e| e.to_string())?;
+    
+    // 按应用名称分组（简化处理：使用窗口标题的前缀作为应用名）
+    use std::collections::HashMap;
+    let mut apps_map: HashMap<String, Vec<crate::platform::window_detector::WindowInfo>> = HashMap::new();
+    
+    for window in windows {
+        // 从窗口标题提取应用名（简化：取标题中第一个空格或连字符前的部分）
+        let app_name = if let Some(pos) = window.title.find(" - ") {
+            window.title[..pos].to_string()
+        } else if let Some(pos) = window.title.find(" | ") {
+            window.title[..pos].to_string()
+        } else {
+            // 如果没有分隔符，尝试从标题中提取（例如 "Chrome" 从 "Chrome - Google"）
+            window.title.clone()
+        };
+        
+        apps_map.entry(app_name).or_insert_with(Vec::new).push(window);
+    }
+    
+    // 转换为 AppInfo 列表
+    let mut apps: Vec<AppInfo> = apps_map.into_iter().map(|(name, windows)| {
+        AppInfo {
+            name,
+            icon: None, // TODO: 获取应用图标
+            window_count: windows.len(),
+            windows,
+        }
+    }).collect();
+    
+    // 按窗口数量排序（窗口多的在前）
+    apps.sort_by(|a, b| b.window_count.cmp(&a.window_count));
+    
+    Ok(apps)
+}
+
 #[tauri::command]
 pub fn get_global_mouse_position() -> Result<(i32, i32), String> {
     #[cfg(target_os = "windows")]
@@ -607,7 +655,7 @@ pub fn get_global_mouse_position() -> Result<(i32, i32), String> {
         
         let mut point = POINT { x: 0, y: 0 };
         unsafe {
-            if GetCursorPos(&mut point).as_bool() {
+            if GetCursorPos(&mut point).is_ok() {
                 Ok((point.x, point.y))
             } else {
                 Err("Failed to get cursor position".to_string())

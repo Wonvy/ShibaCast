@@ -14,6 +14,8 @@ pub trait WindowDetector: Send {
     #[allow(dead_code)]
     fn get_windows(&self) -> Result<Vec<WindowInfo>, Box<dyn std::error::Error>>;
     fn get_window_at_point(&self, x: i32, y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>>;
+    #[allow(dead_code)]
+    fn get_window_icon(&self, window_id: &str) -> Result<Option<String>, Box<dyn std::error::Error>>;
 }
 
 #[cfg(target_os = "windows")]
@@ -47,16 +49,21 @@ impl WindowDetector for UnsupportedWindowDetector {
     fn get_window_at_point(&self, _x: i32, _y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>> {
         Ok(None)
     }
+
+    fn get_window_icon(&self, _window_id: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        Ok(None)
+    }
 }
 
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use super::{WindowDetector, WindowInfo};
     use crate::services::recording_service::RecordingRect;
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, BOOL};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, BOOL, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowTextW, IsWindowVisible, WindowFromPoint,
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GetWindowLongW,
+        SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON, HICON,
     };
 
     pub struct WindowsWindowDetector {
@@ -133,6 +140,43 @@ mod windows_impl {
             };
 
             Ok(Some(window_info))
+        }
+
+        fn get_window_icon(&self, window_id: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+            let hwnd = HWND(window_id.parse::<isize>()?);
+            
+            // 尝试获取窗口图标
+            let _hicon = unsafe {
+                // 先尝试获取小图标
+                let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_SMALL as usize), LPARAM(0));
+                if icon.0 != 0 {
+                    Some(HICON(icon.0 as isize))
+                } else {
+                    // 尝试获取大图标
+                    let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0));
+                    if icon.0 != 0 {
+                        Some(HICON(icon.0 as isize))
+                    } else {
+                        // 尝试获取类图标
+                        let icon = GetClassLongPtrW(hwnd, GCLP_HICONSM);
+                        if icon != 0 {
+                            Some(HICON(icon as isize))
+                        } else {
+                            let icon = GetClassLongPtrW(hwnd, GCLP_HICON);
+                            if icon != 0 {
+                                Some(HICON(icon as isize))
+                            } else {
+                                None
+                            }
+                        }
+                    }
+                }
+            };
+
+            // 将图标转换为 base64
+            // 这里简化处理，返回空，后续可以添加图标转换逻辑
+            // TODO: 实现图标到 base64 的转换
+            Ok(None)
         }
     }
 

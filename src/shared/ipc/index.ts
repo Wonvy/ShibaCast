@@ -68,6 +68,15 @@ export const setRecordingUiState = (recording: boolean, paused: boolean): Promis
 
 export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
 
+export interface AppInfo {
+  name: string
+  icon: string | null
+  window_count: number
+  windows: WindowInfo[]
+}
+
+export const getApps = (): Promise<AppInfo[]> => invoke('get_apps')
+
 export interface ScreenInfo {
   id: number
   name: string

@@ -112,6 +112,26 @@
             <circle cx="12" cy="12" r="3" stroke="#ffffff" stroke-width="2"/>
           </svg>
         </button>
+
+        <!-- 应用选择下拉列表 -->
+        <div class="app-selector-wrapper">
+          <select
+            class="app-selector"
+            v-model="selectedApp"
+            @change="handleAppSelect"
+            @click.stop.prevent
+            @mousedown.stop.prevent
+          >
+            <option value="">选择应用</option>
+            <option
+              v-for="app in apps"
+              :key="app.name"
+              :value="app.name"
+            >
+              {{ app.name }} ({{ app.window_count }})
+            </option>
+          </select>
+        </div>
       </div>
       <div class="selection-handles">
         <!-- 全屏模式：显示8个锚点（四个角 + 上下左右），锚点在边框内 -->
@@ -251,6 +271,9 @@ const isPaused = ref(false)
 const isStartingRecording = ref(false)
 const isStoppingRecording = ref(false)
 const isPickingWindow = ref(false)
+// 应用列表相关
+const apps = ref<ipc.AppInfo[]>([])
+const selectedApp = ref('')
 
 let unlistenRecordingState: (() => void) | null = null
 
@@ -864,6 +887,73 @@ const applyWindowRectToSelection = async (win: ipc.WindowInfo) => {
   }
 }
 
+const applyAppWindowsToSelection = async (appWindows: ipc.WindowInfo[]) => {
+  if (appWindows.length === 0) return
+  
+  const sf = windowScaleFactor.value || 1
+  
+  // 计算所有窗口的合并区域
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  
+  for (const win of appWindows) {
+    const x1 = win.rect.x
+    const y1 = win.rect.y
+    const x2 = x1 + win.rect.width
+    const y2 = y1 + win.rect.height
+    
+    minX = Math.min(minX, x1)
+    minY = Math.min(minY, y1)
+    maxX = Math.max(maxX, x2)
+    maxY = Math.max(maxY, y2)
+  }
+  
+  // 转换为窗口内坐标
+  const x = (minX - windowOrigin.value.x) / sf
+  const y = (minY - windowOrigin.value.y) / sf
+  const width = (maxX - minX) / sf
+  const height = (maxY - minY) / sf
+  
+  selectionRect.value = {
+    x: Math.max(0, Math.round(x)),
+    y: Math.max(0, Math.round(y)),
+    width: Math.max(10, Math.round(width)),
+    height: Math.max(10, Math.round(height)),
+  }
+  
+  const rect = selectionRect.value
+  if (rect) {
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      },
+    }).catch(err => console.error('Failed to update region from app select:', err))
+  }
+}
+
+const handleAppSelect = async () => {
+  if (!selectedApp.value) return
+  
+  const app = apps.value.find(a => a.name === selectedApp.value)
+  if (app && app.windows.length > 0) {
+    await applyAppWindowsToSelection(app.windows)
+  }
+}
+
+const refreshApps = async () => {
+  try {
+    const appList = await ipc.getApps()
+    apps.value = appList
+  } catch (err) {
+    console.error('Failed to get apps:', err)
+  }
+}
+
 // 窗口拾取相关变量
 let windowPickMoveHandler: ((e: MouseEvent) => void) | null = null
 let windowPickClickHandler: ((e: MouseEvent) => void) | null = null
@@ -1472,6 +1562,9 @@ onMounted(async () => {
     selectionRect.value = getDefaultRect()
   }
 
+  // 加载应用列表
+  await refreshApps()
+
   // 同步一次到后端/主窗口（让 RecordingPanel 能拿到初始区域）
   try {
     const r = selectionRect.value
@@ -1711,6 +1804,60 @@ onUnmounted(() => {
 .toolbar-btn.active {
   background: rgba(76, 175, 80, 0.25);
   outline: 1px solid rgba(76, 175, 80, 0.55);
+}
+
+.app-selector-wrapper {
+  margin-left: 6px;
+  position: relative;
+  pointer-events: auto;
+  z-index: 10;
+}
+
+.app-selector {
+  height: 28px;
+  padding: 0 8px;
+  padding-right: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px;
+  min-width: 120px;
+  max-width: 200px;
+  pointer-events: auto;
+  z-index: 10;
+}
+
+.app-selector:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.app-selector:focus {
+  outline: 1px solid rgba(76, 175, 80, 0.55);
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.app-selector option {
+  background: rgba(26, 26, 26, 0.95);
+  color: #ffffff;
+  padding: 4px 8px;
+}
+
+/* 确保下拉列表选项可以正常显示 */
+.app-selector:focus {
+  z-index: 10000;
+}
+
+.app-selector-wrapper:focus-within {
+  z-index: 10000;
 }
 
 .handle {
