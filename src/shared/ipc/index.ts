@@ -96,8 +96,11 @@ export interface ScreenInfo {
 export const getScreens = (): Promise<ScreenInfo[]> => invoke('get_screens')
 export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | null> => 
   invoke('get_window_at_point', { x, y })
-export const getGlobalMousePosition = (): Promise<{ x: number; y: number }> =>
-  invoke('get_global_mouse_position')
+export const getGlobalMousePosition = async (): Promise<{ x: number; y: number }> => {
+  // Rust 侧返回的是 (i32, i32)，在 JS 侧会反序列化为 [x, y]
+  const res = await invoke<[number, number]>('get_global_mouse_position')
+  return { x: res[0], y: res[1] }
+}
 export const captureScreenRegion = (x: number, y: number, width: number, height: number): Promise<string> =>
   invoke('capture_screen_region', { x, y, width, height })
 

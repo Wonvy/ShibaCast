@@ -295,5 +295,230 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
         }
     } #[cfg(not(target_os = "windows"))] { Err("Not implemented".into()) }
 }
-#[tauri::command] pub async fn capture_screen_region_raw(x: i32, y: i32, width: u32, height: u32, state: State<'_, Arc<crate::platform::screen_capture::DxgiCaptureState>>) -> Result<Option<crate::platform::screen_capture::RawRgbaFrame>, String> { let st = state.inner().clone(); tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height)).await.map_err(|e| e.to_string())? }
+#[tauri::command]
+pub async fn capture_screen_region_raw(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    state: State<'_, Arc<crate::platform::screen_capture::DxgiCaptureState>>,
+) -> Result<Option<crate::platform::screen_capture::RawRgbaFrame>, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // #region agent log
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    // #endregion
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let n = CALLS.fetch_add(1, Ordering::Relaxed);
+
+    // #region agent log
+    if n < 10 {
+        let _ = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
+            .and_then(|mut f| {
+                writeln!(
+                    f,
+                    r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2,M3","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw called","data":{{"x":{},"y":{},"width":{},"height":{},"n":{}}},"timestamp":{}}}"#,
+                    x,
+                    y,
+                    width,
+                    height,
+                    n,
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis()
+                )
+            });
+    }
+    // #endregion
+
+    let st = state.inner().clone();
+    let inner = tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // inner: Result<Option<RawRgbaFrame>, String>
+    match inner {
+        Ok(res) => {
+            // #region agent log
+            if n < 10 || res.is_none() {
+                let _ = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
+                    .and_then(|mut f| {
+                        writeln!(
+                            f,
+                            r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw result","data":{{"n":{},"is_some":{}}},"timestamp":{}}}"#,
+                            n,
+                            res.is_some(),
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap()
+                                .as_millis()
+                        )
+                    });
+            }
+            // #endregion
+            Ok(res)
+        }
+        Err(e) => {
+            // #region agent log
+            let _ = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
+                .and_then(|mut f| {
+                    writeln!(
+                        f,
+                        r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw error","data":{{"n":{},"err":"{}"}}, "timestamp":{}}}"#,
+                        n,
+                        e.replace('\\', "\\\\").replace('"', "\\\""),
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_millis()
+                    )
+                });
+            // #endregion
+
+            // DXGI 在部分机器/环境下会初始化失败（0x80070057），导致放大镜永远没有画面。
+            // 这里做一个兜底：DXGI 失败时，用 GDI 抓取小区域，返回同样的 RawRgbaFrame。
+            #[cfg(target_os = "windows")]
+            {
+                use base64::{engine::general_purpose, Engine as _};
+                use windows::Win32::Graphics::Gdi::*;
+                use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+
+                // #region agent log
+                let _ = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
+                    .and_then(|mut f| {
+                        writeln!(
+                            f,
+                            r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2F","location":"recording.rs:capture_screen_region_raw","message":"DXGI failed, trying GDI fallback","data":{{"n":{},"x":{},"y":{},"w":{},"h":{}}},"timestamp":{}}}"#,
+                            n,
+                            x,
+                            y,
+                            width,
+                            height,
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap()
+                                .as_millis()
+                        )
+                    });
+                // #endregion
+
+                // GDI fallback（小区域抓取）
+                unsafe {
+                    if width == 0 || height == 0 {
+                        return Err(e);
+                    }
+
+                    let hwnd = GetDesktopWindow();
+                    let hdc = GetDC(hwnd);
+                    let hdc_mem = CreateCompatibleDC(hdc);
+                    let hbmp = CreateCompatibleBitmap(hdc, width as i32, height as i32);
+                    let old = SelectObject(hdc_mem, hbmp);
+
+                    // BitBlt 的源坐标是虚拟桌面坐标（支持负数）
+                    if let Err(be) = BitBlt(
+                        hdc_mem,
+                        0,
+                        0,
+                        width as i32,
+                        height as i32,
+                        hdc,
+                        x,
+                        y,
+                        SRCCOPY,
+                    ) {
+                        SelectObject(hdc_mem, old);
+                        DeleteObject(hbmp);
+                        DeleteDC(hdc_mem);
+                        ReleaseDC(hwnd, hdc);
+                        return Err(format!("GDI BitBlt failed: {}", be));
+                    }
+
+                    let mut info = BITMAPINFO {
+                        bmiHeader: BITMAPINFOHEADER {
+                            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                            biWidth: width as i32,
+                            biHeight: -(height as i32),
+                            biPlanes: 1,
+                            biBitCount: 32,
+                            biCompression: BI_RGB.0,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+
+                    let mut buf = vec![0u8; (width * height * 4) as usize];
+                    GetDIBits(
+                        hdc_mem,
+                        hbmp,
+                        0,
+                        height,
+                        Some(buf.as_mut_ptr() as *mut _),
+                        &mut info,
+                        DIB_RGB_COLORS,
+                    );
+
+                    SelectObject(hdc_mem, old);
+                    DeleteObject(hbmp);
+                    DeleteDC(hdc_mem);
+                    ReleaseDC(hwnd, hdc);
+
+                    // BGRA -> RGBA
+                    let mut rgba = Vec::with_capacity(buf.len());
+                    for i in (0..buf.len()).step_by(4) {
+                        rgba.push(buf[i + 2]);
+                        rgba.push(buf[i + 1]);
+                        rgba.push(buf[i]);
+                        rgba.push(buf[i + 3]);
+                    }
+
+                    let frame = crate::platform::screen_capture::RawRgbaFrame {
+                        width,
+                        height,
+                        rgba_base64: general_purpose::STANDARD.encode(&rgba),
+                    };
+
+                    // #region agent log
+                    let _ = OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
+                        .and_then(|mut f| {
+                            writeln!(
+                                f,
+                                r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2F","location":"recording.rs:capture_screen_region_raw","message":"GDI fallback ok","data":{{"n":{},"rgbaLen":{}}},"timestamp":{}}}"#,
+                                n,
+                                frame.rgba_base64.len(),
+                                std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap()
+                                    .as_millis()
+                            )
+                        });
+                    // #endregion
+
+                    return Ok(Some(frame));
+                }
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                Err(e)
+            }
+        }
+    }
+}
 #[tauri::command] pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> { use std::fs; use std::io::{BufRead, BufReader}; let path = crate::core::logging::get_log_file_path(&app).map_err(|e| e.to_string())?; if !path.exists() { return Ok(vec!["No log".into()]); } let file = fs::File::open(&path).map_err(|e| e.to_string())?; let all: Vec<String> = BufReader::new(file).lines().collect::<Result<_, _>>().map_err(|e| e.to_string())?; let n = lines.unwrap_or(100); let start = all.len().saturating_sub(n); Ok(all[start..].to_vec()) }

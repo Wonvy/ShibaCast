@@ -267,7 +267,34 @@ const syncRegion = () => {
   }
 }
 
+// #region agent log
+let lastMagnifierLogTs = 0
+const magLog = (message: string, data: any) => {
+  const now = Date.now()
+  if (now - lastMagnifierLogTs < 600) return
+  lastMagnifierLogTs = now
+  dbg('M1,M2,M3,M4,M5', 'RegionSelectorView.vue:updateMagnifierContent', message, data)
+}
+// #endregion
+
 const updateMagnifierContent = async () => {
+  // 仅在用户正在交互（拖拽/调整）时才打点，避免日志爆炸
+  if ((isMouseDown.value || isMoving.value || isResizing.value) && showMagnifier.value) {
+    // #region agent log
+    magLog('tick', {
+      isMouseDown: isMouseDown.value,
+      isMoving: isMoving.value,
+      isResizing: isResizing.value,
+      hasMoved: hasMoved.value,
+      hasCanvas: !!magnifierCanvas.value,
+      isCapturing,
+      sf: windowScaleFactor.value,
+      zoom: magnifierZoom.value,
+      selectionRect: selectionRect.value
+    })
+    // #endregion
+  }
+
   if (!magnifierCanvas.value || isCapturing) return
   const ctx = magnifierCanvas.value.getContext('2d'); if (!ctx) return
   if (!baseCanvasInitialized) { 
@@ -278,7 +305,22 @@ const updateMagnifierContent = async () => {
     baseCanvasInitialized = true 
   }
   
-  const gPos = await ipc.getGlobalMousePosition()
+  let gPos: { x: number; y: number } | null = null
+  try {
+    gPos = await ipc.getGlobalMousePosition()
+  } catch (err) {
+    // #region agent log
+    magLog('getGlobalMousePosition failed', { err: String(err) })
+    // #endregion
+    return
+  }
+
+  // #region agent log
+  if (isMouseDown.value || isMoving.value || isResizing.value) {
+    magLog('global mouse pos', { gPos })
+  }
+  // #endregion
+
   const sf = windowScaleFactor.value, zoom = magnifierZoom.value, cs = Math.max(1, Math.round((magnifierSize / zoom) * sf))
   let tx = gPos.x, ty = gPos.y
   
@@ -295,6 +337,19 @@ const updateMagnifierContent = async () => {
     isCapturing = true
     // 捕获一个很小的物理像素区域
     const frame = await ipc.captureScreenRegionRaw(Math.round(cx), Math.round(cy), Math.round(cs), Math.round(cs))
+    // #region agent log
+    if (isMouseDown.value || isMoving.value || isResizing.value) {
+      magLog('capture result', {
+        cx: Math.round(cx),
+        cy: Math.round(cy),
+        cs: Math.round(cs),
+        hasFrame: !!frame,
+        frameW: frame?.width,
+        frameH: frame?.height,
+        rgbaLen: frame?.rgba_base64?.length
+      })
+    }
+    // #endregion
     if (frame) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, magnifierSize, magnifierSize)
       const img = new ImageData(new Uint8ClampedArray(atob(frame.rgba_base64).split('').map(c => c.charCodeAt(0))), frame.width, frame.height)
@@ -305,8 +360,16 @@ const updateMagnifierContent = async () => {
       ctx.drawImage(temp, 0, 0, frame.width, frame.height, 0, 0, magnifierSize, magnifierSize)
       
       drawMagnifierUI(tx, ty)
+    } else {
+      // #region agent log
+      magLog('frame is null (no image drawn)', {})
+      // #endregion
     }
-  } catch {} finally { isCapturing = false }
+  } catch (err) {
+    // #region agent log
+    magLog('updateMagnifierContent exception', { err: String(err) })
+    // #endregion
+  } finally { isCapturing = false }
 }
 
 const drawMagnifierUI = (tx: number, ty: number) => {
