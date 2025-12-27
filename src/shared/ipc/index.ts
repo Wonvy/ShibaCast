@@ -49,6 +49,10 @@ export interface StartRecordingRequest {
   quality?: 'highest' | 'high' | 'medium' | 'low' | 'lowest' // 清晰度设置
   screen_id?: number // 多显示器支持：屏幕 ID
   record_mouse?: boolean // 是否记录鼠标事件
+  framerate?: string // 帧率：30, 60, 24 等
+  encoder?: string // 编码器：libx264, libx265, vp9 等
+  bitrate?: string // 比特率：high, medium, low
+  audio?: string // 音频：system, microphone, both, none
 }
 
 export interface WindowInfo {

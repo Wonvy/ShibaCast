@@ -476,6 +476,10 @@ const handleRecordOrPause = async () => {
       const savedQuality = localStorage.getItem('recording_quality') || 'high'
       const savedShowCursor = localStorage.getItem('recording_show_cursor')
       const savedRecordMouse = localStorage.getItem('recording_record_mouse')
+      const savedFramerate = localStorage.getItem('recording_framerate') || '30'
+      const savedEncoder = localStorage.getItem('recording_encoder') || 'libx264'
+      const savedBitrate = localStorage.getItem('recording_bitrate') || 'medium'
+      const savedAudio = localStorage.getItem('recording_audio') || 'none'
       
       // 解析布尔值：如果 localStorage 中有值，使用该值；否则使用默认值
       // showCursor 默认为 true，recordMouse 默认为 false
@@ -516,7 +520,11 @@ const handleRecordOrPause = async () => {
         output_path: outputPath,
         show_cursor: showCursor,
         quality: savedQuality as any,
-        record_mouse: recordMouse
+        record_mouse: recordMouse,
+        framerate: savedFramerate,
+        encoder: savedEncoder,
+        bitrate: savedBitrate,
+        audio: savedAudio
       })
       
       console.log('录屏已开始（区域模式），输出路径:', outputPath)

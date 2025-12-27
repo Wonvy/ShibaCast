@@ -114,6 +114,10 @@ impl RecordingService {
         quality: Option<&str>,
         screen_id: Option<u32>, // 多显示器支持：屏幕 ID
         record_mouse: bool, // 是否记录鼠标事件
+        framerate: Option<&str>, // 帧率：30, 60, 24 等
+        encoder: Option<&str>, // 编码器：libx264, libx265, vp9 等
+        bitrate: Option<&str>, // 比特率：high, medium, low
+        audio: Option<&str>, // 音频：system, microphone, both, none
     ) -> Result<(), Box<dyn std::error::Error>> {
         use std::fs;
         use std::path::Path;
@@ -217,26 +221,29 @@ impl RecordingService {
                         log::info!("录制指定显示器: {}", _screen_id);
                         // TODO: 根据 screen_id 获取显示器信息并设置录制区域
                     }
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "gdigrab",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-draw_mouse", if show_cursor { "1" } else { "0" },
                         "-i", "desktop",
                     ]);
                 }
                 #[cfg(target_os = "macos")]
                 {
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "avfoundation",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-i", "1:0", // Screen 1, no audio
                     ]);
                 }
                 #[cfg(target_os = "linux")]
                 {
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "x11grab",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-i", ":0.0",
                     ]);
                 }
@@ -287,9 +294,10 @@ impl RecordingService {
                         }
                     };
 
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "gdigrab",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-draw_mouse", if show_cursor { "1" } else { "0" },
                         "-offset_x", &offset_x.to_string(),
                         "-offset_y", &offset_y.to_string(),
@@ -300,18 +308,20 @@ impl RecordingService {
                 #[cfg(target_os = "macos")]
                 {
                     // macOS 需要使用不同的方法
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "avfoundation",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-i", "1:0",
                         "-vf", &format!("crop={}:{}:{}:{}", rect.width, rect.height, rect.x, rect.y),
                     ]);
                 }
                 #[cfg(target_os = "linux")]
                 {
+                    let framerate_str = framerate.unwrap_or("30");
                     cmd.args(&[
                         "-f", "x11grab",
-                        "-framerate", "30",
+                        "-framerate", framerate_str,
                         "-s", &format!("{}x{}", rect.width, rect.height),
                         "-i", &format!(":0.0+{},{}", rect.x, rect.y),
                     ]);
@@ -327,17 +337,76 @@ impl RecordingService {
             }
         }
         
+        // 确定编码器
+        let encoder_name = encoder.unwrap_or("libx264");
+        let framerate_str = framerate.unwrap_or("30");
+        
         // 添加编码参数
         cmd.args(&[
-            "-c:v", "libx264",           // 视频编码器
+            "-c:v", encoder_name,        // 视频编码器（可配置）
             "-preset", "ultrafast",      // 编码速度预设
-            "-crf", crf_value,           // 恒定速率因子（质量，可配置）
+        ]);
+        
+        // 根据编码器选择质量参数
+        match encoder_name {
+            "libx264" | "libx265" => {
+                // H.264/H.265 使用 CRF
+                cmd.args(&["-crf", crf_value]);
+            }
+            "vp9" => {
+                // VP9 使用 CRF（范围 0-63，值越低质量越高）
+                let vp9_crf = match quality {
+                    Some("highest") => "15",
+                    Some("high") => "25",
+                    Some("medium") => "30",
+                    Some("low") => "35",
+                    Some("lowest") => "40",
+                    _ => "30",
+                };
+                cmd.args(&["-crf", vp9_crf]);
+            }
+            _ => {
+                // 默认使用 CRF
+                cmd.args(&["-crf", crf_value]);
+            }
+        }
+        
+        // 如果指定了比特率，使用比特率而不是 CRF（比特率优先级更高）
+        // 注意：FFmpeg 中 CRF 和比特率是互斥的，如果指定了比特率，应该移除 CRF
+        // 但为了简化实现，目前优先使用 CRF（质量模式），比特率参数暂时记录日志
+        if let Some(bitrate_str) = bitrate {
+            let _bitrate_value = match bitrate_str {
+                "high" => "8M",
+                "medium" => "5M",
+                "low" => "2M",
+                _ => "5M",
+            };
+            log::info!("比特率设置: {} (当前使用 CRF 模式，比特率参数暂未应用)", _bitrate_value);
+            // TODO: 实现比特率模式，需要重构参数构建逻辑
+        }
+        
+        cmd.args(&[
             "-pix_fmt", "yuv420p",       // 像素格式（兼容性最好）
-            "-r", "30",                  // 输出帧率
+            "-r", framerate_str,         // 输出帧率（可配置）
             "-movflags", "+faststart",    // 优化 MP4 文件，便于流式播放
-            "-f", "mp4",                 // 明确指定输出格式
+            "-f", "mp4",                 // 明确指定输出格式（TODO: 支持其他格式）
             &output_path_str,
         ]);
+        
+        // TODO: 音频处理
+        // audio 参数：system, microphone, both, none
+        // 目前 gdigrab 不支持音频捕获，需要单独处理
+        if let Some(audio_mode) = audio {
+            match audio_mode {
+                "none" => {
+                    // 不添加音频参数
+                }
+                _ => {
+                    // TODO: 实现音频捕获
+                    log::info!("音频模式: {} (暂未实现)", audio_mode);
+                }
+            }
+        }
         
         log::info!("FFmpeg 完整命令: {:?}", cmd);
         

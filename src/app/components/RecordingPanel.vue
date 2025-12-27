@@ -237,6 +237,10 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_format', newOptions.format)
   localStorage.setItem('recording_show_cursor', String(newOptions.showCursor))
   localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
+  localStorage.setItem('recording_framerate', newOptions.framerate)
+  localStorage.setItem('recording_encoder', newOptions.encoder)
+  localStorage.setItem('recording_bitrate', newOptions.bitrate)
+  localStorage.setItem('recording_audio', newOptions.audio)
 }, { deep: true })
 
 const selectOutputFolder = async () => {
@@ -366,7 +370,11 @@ const startRecording = async () => {
         output_path: outputPath,
         show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
         quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
-        record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
+        record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
+        framerate: recordingOptions.value.framerate || '30', // 帧率
+        encoder: recordingOptions.value.encoder || 'libx264', // 编码器
+        bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
+        audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
       })
       
       isRecording.value = true
@@ -417,7 +425,11 @@ const startRecording = async () => {
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
       quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
       screen_id: finalMode === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
-      record_mouse: recordingOptions.value.recordMouse || false // 是否记录鼠标事件
+      record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
+      framerate: recordingOptions.value.framerate || '30', // 帧率
+      encoder: recordingOptions.value.encoder || 'libx264', // 编码器
+      bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
+      audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
     })
     
     isRecording.value = true
@@ -555,6 +567,34 @@ onMounted(async () => {
     recordingOptions.value.recordMouse = savedRecordMouse === 'true'
   } else {
     localStorage.setItem('recording_record_mouse', String(recordingOptions.value.recordMouse))
+  }
+  
+  const savedFramerate = localStorage.getItem('recording_framerate')
+  if (savedFramerate) {
+    recordingOptions.value.framerate = savedFramerate
+  } else {
+    localStorage.setItem('recording_framerate', recordingOptions.value.framerate)
+  }
+  
+  const savedEncoder = localStorage.getItem('recording_encoder')
+  if (savedEncoder) {
+    recordingOptions.value.encoder = savedEncoder
+  } else {
+    localStorage.setItem('recording_encoder', recordingOptions.value.encoder)
+  }
+  
+  const savedBitrate = localStorage.getItem('recording_bitrate')
+  if (savedBitrate) {
+    recordingOptions.value.bitrate = savedBitrate as any
+  } else {
+    localStorage.setItem('recording_bitrate', recordingOptions.value.bitrate)
+  }
+  
+  const savedAudio = localStorage.getItem('recording_audio')
+  if (savedAudio) {
+    recordingOptions.value.audio = savedAudio as any
+  } else {
+    localStorage.setItem('recording_audio', recordingOptions.value.audio)
   }
   
   // 延迟一下，确保后端 setup 完成

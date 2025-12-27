@@ -194,7 +194,20 @@ fn stop_region_selector_controller(state: &RegionSelectorControllerState) {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct StartRecordingRequest { pub mode: String, pub rect: Option<RecordingRect>, pub window_id: Option<String>, pub output_path: String, pub show_cursor: Option<bool>, pub quality: Option<String>, pub screen_id: Option<u32>, pub record_mouse: Option<bool> }
+pub struct StartRecordingRequest { 
+    pub mode: String, 
+    pub rect: Option<RecordingRect>, 
+    pub window_id: Option<String>, 
+    pub output_path: String, 
+    pub show_cursor: Option<bool>, 
+    pub quality: Option<String>, 
+    pub screen_id: Option<u32>, 
+    pub record_mouse: Option<bool>,
+    pub framerate: Option<String>, // 帧率：30, 60, 24 等
+    pub encoder: Option<String>, // 编码器：libx264, libx265, vp9 等
+    pub bitrate: Option<String>, // 比特率：high, medium, low
+    pub audio: Option<String>, // 音频：system, microphone, both, none
+}
 
 #[tauri::command]
 pub async fn start_recording(
@@ -246,6 +259,10 @@ pub async fn start_recording(
             request.quality.as_deref(),
             request.screen_id,
             request.record_mouse.unwrap_or(false),
+            request.framerate.as_deref(),
+            request.encoder.as_deref(),
+            request.bitrate.as_deref(),
+            request.audio.as_deref(),
         ).map_err(|e| {
             let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
             e.to_string()
