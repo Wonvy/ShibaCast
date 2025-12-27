@@ -100,10 +100,8 @@ fn is_point_in_interactive_area(
         return false;
     }
 
-    let handle_half = ((handle_size_css * scale_factor).round() as i32).max(8) / 2;
     let icon_half = ((icon_size_css * scale_factor).round() as i32).max(12) / 2;
-    let off = (handle_offset_css * scale_factor).round() as i32;
-    let band = (border_band_css * scale_factor).round() as i32;
+    let band = (border_band_css * scale_factor).round() as i32 + 10;
     let tb_pad = (toolbar_pad_css * scale_factor).round() as i32;
     let tb_gap = (toolbar_gap_css * scale_factor).round() as i32;
     let tb_w = (toolbar_w_css * scale_factor).round() as i32;
@@ -113,7 +111,7 @@ fn is_point_in_interactive_area(
     // 中间移动图标：以中心点为基准命中
     let cx = rx + rw / 2;
     let cy = ry + rh / 2;
-    if (mouse_x - cx).abs() <= icon_half && (mouse_y - cy).abs() <= icon_half {
+    if (mouse_x - cx).abs() <= icon_half + 10 && (mouse_y - cy).abs() <= icon_half + 10 {
         return true;
     }
 
@@ -148,41 +146,21 @@ fn is_point_in_interactive_area(
         return true;
     }
 
-    // 8 个控制点：以控制点中心为基准命中
-    // Vue 侧 handle 的定位是“距离边缘 off”，但命中用中心点更自然：off + handle_half
-    let cx_off = off + handle_half;
-    let points = [
-        (rx + cx_off, ry + cx_off),                      // nw
-        (rx + rw / 2, ry + cx_off),                      // n
-        (rx + rw - cx_off, ry + cx_off),                 // ne
-        (rx + cx_off, ry + rh / 2),                      // w
-        (rx + rw - cx_off, ry + rh / 2),                 // e
-        (rx + cx_off, ry + rh - cx_off),                 // sw
-        (rx + rw / 2, ry + rh - cx_off),                 // s
-        (rx + rw - cx_off, ry + rh - cx_off),            // se
-    ];
-
-    for (px, py) in points {
-        if (mouse_x - px).abs() <= handle_half && (mouse_y - py).abs() <= handle_half {
-            return true;
-        }
-    }
-
-    // 边框拖拽区域（用于“区域模式”的边框调整）
+    // 边框拖拽区域（全边框感应，不再需要 8 个点）
     // 上边
-    if mouse_x >= rx && mouse_x <= rx + rw && mouse_y >= ry - band / 2 && mouse_y <= ry + band / 2 {
+    if mouse_x >= rx - band && mouse_x <= rx + rw + band && mouse_y >= ry - band && mouse_y <= ry + band {
         return true;
     }
     // 下边
-    if mouse_x >= rx && mouse_x <= rx + rw && mouse_y >= ry + rh - band / 2 && mouse_y <= ry + rh + band / 2 {
+    if mouse_x >= rx - band && mouse_x <= rx + rw + band && mouse_y >= ry + rh - band && mouse_y <= ry + rh + band {
         return true;
     }
     // 左边
-    if mouse_y >= ry && mouse_y <= ry + rh && mouse_x >= rx - band / 2 && mouse_x <= rx + band / 2 {
+    if mouse_y >= ry - band && mouse_y <= ry + rh + band && mouse_x >= rx - band && mouse_x <= rx + band {
         return true;
     }
     // 右边
-    if mouse_y >= ry && mouse_y <= ry + rh && mouse_x >= rx + rw - band / 2 && mouse_x <= rx + rw + band / 2 {
+    if mouse_y >= ry - band && mouse_y <= ry + rh + band && mouse_x >= rx + rw - band && mouse_x <= rx + rw + band {
         return true;
     }
 
