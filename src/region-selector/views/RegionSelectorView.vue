@@ -836,10 +836,73 @@ const handleKeyDown = (e: KeyboardEvent) => {
     cancelSelection()
     return
   }
+  if (e.key === 'Enter') {
+    confirmSelection()
+    return
+  }
 
-  // 放大镜倍率调节：+ / -（不影响方向键微调）
+  // 方向键微调
+  const moveKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+  if (moveKeys.includes(e.key) && selectionRect.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    
+    // 如果正在鼠标操作中（拖拽或缩放），仍然响应键盘微调
+    // 但不再 return，而是继续执行位移逻辑
+    const sf = windowScaleFactor.value || 1
+    const step = e.shiftKey ? 10 : 1 // 按住 Shift 每次 10 像素
+    const logicalStep = step / sf 
+    
+    const rect = { ...selectionRect.value }
+    
+    // 逻辑调整：
+    // 1. 如果正在 Resizing（按住锚点），则键盘微调该锚点。
+    // 2. 如果正在 Moving（按住中间或边框移动），则键盘也切换为缩放模式（默认调整右下角，或者根据按住状态决定）。
+    //    根据用户需求“按住左键就是调整大小”，我们这里优先判断 resizeHandle。
+    if ((isResizing.value || isMoving.value) && resizeHandle.value) {
+      const handle = resizeHandle.value
+      if (e.key === 'ArrowLeft') {
+        if (handle.includes('w')) { rect.x -= logicalStep; rect.width += logicalStep }
+        else { rect.width -= logicalStep }
+      }
+      else if (e.key === 'ArrowRight') {
+        if (handle.includes('w')) { rect.x += logicalStep; rect.width -= logicalStep }
+        else { rect.width += logicalStep }
+      }
+      else if (e.key === 'ArrowUp') {
+        if (handle.includes('n')) { rect.y -= logicalStep; rect.height += logicalStep }
+        else { rect.height -= logicalStep }
+      }
+      else if (e.key === 'ArrowDown') {
+        if (handle.includes('n')) { rect.y += logicalStep; rect.height -= logicalStep }
+        else { rect.height += logicalStep }
+      }
+    } else {
+      // 没有任何鼠标按住动作时，才是平移
+      if (e.key === 'ArrowLeft') rect.x -= logicalStep
+      if (e.key === 'ArrowRight') rect.x += logicalStep
+      if (e.key === 'ArrowUp') rect.y -= logicalStep
+      if (e.key === 'ArrowDown') rect.y += logicalStep
+    }
+    
+    selectionRect.value = rect
+    // 1. 立即同步到后端
+    invoke('region_selected', {
+      rect: {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      },
+    })
+    // 2. 立即强制刷新放大镜，不等待下一个轮询周期
+    updateMagnifierContent()
+    return
+  }
+
+  // 放大镜倍率调节：+ / -
   if (showMagnifier.value) {
-    if (e.key === '+' || e.key === '=' ) {
+    if (e.key === '+' || e.key === '=') {
       magnifierZoom.value = Math.min(40, magnifierZoom.value + 2)
       e.preventDefault()
       updateMagnifierContent()
@@ -852,76 +915,8 @@ const handleKeyDown = (e: KeyboardEvent) => {
       return
     }
   }
-  
-  // 键盘微调：方向键调整区域
-  if (!selectionRect.value) return
-  
-  const step = e.shiftKey ? 10 : 1 // Shift + 方向键 = 10像素，否则1像素
-  let changed = false
-  
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    e.preventDefault()
-    e.stopPropagation()
-    
-    if (isMoving.value || isResizing.value) {
-      // 如果正在拖拽，不响应键盘
-      return
-    }
-    
-    if (e.key === 'ArrowLeft') {
-      selectionRect.value.x -= step
-      changed = true
-    } else if (e.key === 'ArrowRight') {
-      selectionRect.value.x += step
-      changed = true
-    } else if (e.key === 'ArrowUp') {
-      selectionRect.value.y -= step
-      changed = true
-    } else if (e.key === 'ArrowDown') {
-      selectionRect.value.y += step
-      changed = true
-    }
-    
-    // 限制在虚拟桌面范围内（多显示器支持）
-    if (selectionRect.value) {
-      // 计算虚拟桌面尺寸
-      let virtualDesktopWidth = window.innerWidth
-      let virtualDesktopHeight = window.innerHeight
-      
-      if (allScreens.value.length > 0) {
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-        for (const screen of allScreens.value) {
-          minX = Math.min(minX, screen.x)
-          minY = Math.min(minY, screen.y)
-          maxX = Math.max(maxX, screen.x + screen.width)
-          maxY = Math.max(maxY, screen.y + screen.height)
-        }
-        virtualDesktopWidth = maxX - minX
-        virtualDesktopHeight = maxY - minY
-      } else {
-        virtualDesktopWidth = Math.max(
-          window.innerWidth, 
-          document.documentElement.clientWidth || window.innerWidth,
-          document.documentElement.scrollWidth || window.innerWidth
-        )
-        virtualDesktopHeight = Math.max(
-          window.innerHeight, 
-          document.documentElement.clientHeight || window.innerHeight,
-          document.documentElement.scrollHeight || window.innerHeight
-        )
-      }
-      
-      const maxX = virtualDesktopWidth - selectionRect.value.width
-      const maxY = virtualDesktopHeight - selectionRect.value.height
-      selectionRect.value.x = Math.max(0, Math.min(selectionRect.value.x, maxX))
-      selectionRect.value.y = Math.max(0, Math.min(selectionRect.value.y, maxY))
-    }
-    
-    if (changed) {
-      confirmSelection() // 发送更新
-    }
-  }
 }
+
 
 const buildOutputPath = () => {
   const timestamp = Date.now()
@@ -1486,11 +1481,11 @@ const renderMagnifier = (
       captureSize * magnifierZoom.value
     )
 
-    // 高亮鼠标所在像素（中心 1 个 source pixel）
+    // 高亮鼠标所在像素：改为浅蓝色
     const center = magnifierSize / 2
     const half = magnifierZoom.value / 2
-    ctx.strokeStyle = '#ff0000'
-    ctx.lineWidth = 2
+    ctx.strokeStyle = 'rgba(0, 174, 255, 0.8)'
+    ctx.lineWidth = 1
     ctx.strokeRect(
       Math.round(center - half),
       Math.round(center - half),
@@ -1533,14 +1528,15 @@ const drawOverlay = (
     }
   }
 
-  // 中心像素框
-  ctx.strokeStyle = '#ff3b30'
-  ctx.lineWidth = 2
+  // 中心像素框：改为浅蓝色半透明
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.6)'
+  ctx.lineWidth = 1.5
   ctx.strokeRect(Math.round(center - z / 2), Math.round(center - z / 2), z, z)
 
-  // 十字线
-  ctx.strokeStyle = '#ff3b30'
-  ctx.lineWidth = 1.5
+  // 十字线：改为浅蓝色虚线
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'
+  ctx.lineWidth = 1
+  ctx.setLineDash([4, 4])
   ctx.beginPath()
   ctx.moveTo(0, center + 0.5)
   ctx.lineTo(magnifierSize, center + 0.5)
@@ -1549,6 +1545,7 @@ const drawOverlay = (
   ctx.moveTo(center + 0.5, 0)
   ctx.lineTo(center + 0.5, magnifierSize)
   ctx.stroke()
+  ctx.setLineDash([]) // 重置虚线
 
   // 顶部尺寸（截图里类似 “72 x 22”）
   ctx.fillStyle = 'rgba(0,0,0,0.7)'
@@ -1633,24 +1630,50 @@ const updateMagnifierContent = async () => {
   // 获取虚拟桌面边界（物理像素）
   const bounds = getVirtualDesktopBoundsPx()
   
-  // 以鼠标为中心计算截取框的左上角（物理像素）
-  // 关键：不再强行用 Math.max(bounds.minX, ...) 截断，
-  // 因为后端 capture_screen_region_raw 能处理全局物理坐标。
-  // 手动截断会导致 mousePxX - captureX 算出来的偏移量不固定，导致画面“跳动”。
-  const captureX = mousePxX - Math.floor(captureSize / 2)
-  const captureY = mousePxY - Math.floor(captureSize / 2)
+  // 计算捕获中心点（物理像素）
+  // 需求：如果是拖拽点，中心应为顶点/边框位置，而不是鼠标位置
+  let targetPxX = mousePxX
+  let targetPxY = mousePxY
 
-  // 渲染位置计算：
-  // 我们要让鼠标所在的物理像素点映射到放大镜 Canvas 的中心。
-  // drawX/drawY 是截取的位图在 Canvas 上的绘制起点。
-  const drawX = Math.round(magnifierSize / 2 - (mousePxX - captureX) * (zoom / sf))
-  const drawY = Math.round(magnifierSize / 2 - (mousePxY - captureY) * (zoom / sf))
+  if (selectionRect.value) {
+    const rect = selectionRect.value
+    const sf = windowScaleFactor.value || 1
+    const bounds = getVirtualDesktopBoundsPx()
+    // 换算选区的全局物理坐标
+    const rectPx = {
+      x: bounds.minX + rect.x * sf,
+      y: bounds.minY + rect.y * sf,
+      w: rect.width * sf,
+      h: rect.height * sf
+    }
+
+    if (isResizing.value && resizeHandle.value) {
+      const handle = resizeHandle.value
+      // 根据不同的 handle 锁定中心到选区边缘
+      if (handle.includes('w')) targetPxX = rectPx.x
+      else if (handle.includes('e')) targetPxX = rectPx.x + rectPx.w
+      else targetPxX = rectPx.x + rectPx.w / 2
+
+      if (handle.includes('n')) targetPxY = rectPx.y
+      else if (handle.includes('s')) targetPxY = rectPx.y + rectPx.h
+      else targetPxY = rectPx.y + rectPx.h / 2
+    } else if (isMoving.value) {
+      // 移动时，让十字线锁定在鼠标最接近的一条边或中心
+      // 简单起见，先锁定在鼠标位置（因为鼠标通常就在边框上），后续可优化为锁定到最近边
+    }
+  }
+
+  // 以目标点为中心计算截取框（物理像素）
+  const captureX = targetPxX - Math.floor(captureSize / 2)
+  const captureY = targetPxY - Math.floor(captureSize / 2)
+
+  // 渲染位置计算
+  const drawX = Math.round(magnifierSize / 2 - (targetPxX - captureX) * (zoom / sf))
+  const drawY = Math.round(magnifierSize / 2 - (targetPxY - captureY) * (zoom / sf))
 
   // 重要：避免频闪
-  // - 没有历史帧才画“空底图”
-  // - 有历史帧且本次拿不到新帧，则完全不动底图（保持上一帧），避免“空一下”
   if (!hasMagnifierFrame) {
-    renderMagnifier(ctx, null, drawX, drawY, captureSize, mousePxX, mousePxY)
+    renderMagnifier(ctx, null, drawX, drawY, captureSize, targetPxX, targetPxY)
   }
   
   try {
@@ -1683,7 +1706,7 @@ const updateMagnifierContent = async () => {
           magnifierSrcCtx.putImageData(imgData, 0, 0)
 
           hasMagnifierFrame = true
-          renderMagnifier(ctx, magnifierSrcCanvas, drawX, drawY, captureSize, mousePxX, mousePxY)
+          renderMagnifier(ctx, magnifierSrcCanvas, drawX, drawY, captureSize, targetPxX, targetPxY)
           return
         }
       }
@@ -1703,7 +1726,7 @@ const updateMagnifierContent = async () => {
       img.onload = () => {
         if (!showMagnifier.value) return
         hasMagnifierFrame = true
-        renderMagnifier(ctx, img, drawX, drawY, captureSize, mousePxX, mousePxY)
+        renderMagnifier(ctx, img, drawX, drawY, captureSize, targetPxX, targetPxY)
       }
       img.src = imageData
     }
@@ -1715,17 +1738,28 @@ const updateMagnifierContent = async () => {
 }
 
 const drawCrosshair = (ctx: CanvasRenderingContext2D) => {
-  ctx.strokeStyle = '#ff0000'
-  ctx.lineWidth = 2
+  // 改为浅蓝色半透明
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.6)'
+  ctx.lineWidth = 1
+  // 设置虚线效果：4px 实线，4px 空白
+  ctx.setLineDash([4, 4])
+  
   const center = magnifierSize / 2
+  
+  // 绘制横向虚线（横跨整个放大镜）
   ctx.beginPath()
-  ctx.moveTo(center - 10, center)
-  ctx.lineTo(center + 10, center)
+  ctx.moveTo(0, center)
+  ctx.lineTo(magnifierSize, center)
   ctx.stroke()
+  
+  // 绘制纵向虚线（纵跨整个放大镜）
   ctx.beginPath()
-  ctx.moveTo(center, center - 10)
-  ctx.lineTo(center, center + 10)
+  ctx.moveTo(center, 0)
+  ctx.lineTo(center, magnifierSize)
   ctx.stroke()
+  
+  // 重置虚线设置，避免影响后续其他绘制
+  ctx.setLineDash([])
 }
 
 // drawPlaceholder 已合并到 renderMagnifier（避免“先占位符后清屏”的闪烁）
@@ -2042,10 +2076,8 @@ onUnmounted(() => {
   position: absolute;
   border: 3px solid #4caf50; /* 绿色边框，类似 OCam */
   background: transparent; /* 完全透明，不显示背景 */
-  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.3);
   pointer-events: none; /* 边框本身不响应点击 */
   z-index: 3;
-  animation: pulse-border-green 1.5s ease-in-out infinite;
 }
 
 .selection-info {
