@@ -637,19 +637,50 @@ pub fn get_apps() -> Result<Vec<AppInfo>, String> {
     let windows = detector.get_windows()
         .map_err(|e| e.to_string())?;
     
-    // 按应用名称分组（简化处理：使用窗口标题的前缀作为应用名）
+    // 按进程名分组（更准确的方式）
     use std::collections::HashMap;
     let mut apps_map: HashMap<String, Vec<crate::platform::window_detector::WindowInfo>> = HashMap::new();
     
     for window in windows {
-        // 从窗口标题提取应用名（简化：取标题中第一个空格或连字符前的部分）
-        let app_name = if let Some(pos) = window.title.find(" - ") {
-            window.title[..pos].to_string()
-        } else if let Some(pos) = window.title.find(" | ") {
-            window.title[..pos].to_string()
+        // 优先使用进程名，如果没有则回退到窗口标题
+        let app_name = if let Some(ref proc_name) = window.process_name {
+            // 移除.exe扩展名，并转换为友好的显示名称
+            let name = proc_name
+                .trim_end_matches(".exe")
+                .trim_end_matches(".EXE")
+                .to_string();
+            
+            // 将一些常见进程名转换为更友好的显示名
+            let friendly_name = match name.as_str() {
+                "chrome" => "Google Chrome",
+                "msedge" => "Microsoft Edge",
+                "firefox" => "Mozilla Firefox",
+                "code" => "Visual Studio Code",
+                "devenv" => "Visual Studio",
+                "notepad" => "记事本",
+                "notepad++" => "Notepad++",
+                "winword" => "Microsoft Word",
+                "excel" => "Microsoft Excel",
+                "powerpnt" => "Microsoft PowerPoint",
+                "outlook" => "Microsoft Outlook",
+                "explorer" => "文件资源管理器",
+                _ => &name,
+            };
+            friendly_name.to_string()
         } else {
-            // 如果没有分隔符，尝试从标题中提取（例如 "Chrome" 从 "Chrome - Google"）
-            window.title.clone()
+            // 回退：从窗口标题提取应用名
+            if let Some(pos) = window.title.find(" - ") {
+                window.title[..pos].to_string()
+            } else if let Some(pos) = window.title.find(" | ") {
+                window.title[..pos].to_string()
+            } else {
+                // 如果标题太长，只取前30个字符
+                if window.title.len() > 30 {
+                    format!("{}...", &window.title[..30])
+                } else {
+                    window.title.clone()
+                }
+            }
         };
         
         apps_map.entry(app_name).or_insert_with(Vec::new).push(window);
