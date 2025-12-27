@@ -3,6 +3,7 @@ pub mod mouse_hook;
 pub mod active_app;
 pub mod permissions;
 pub mod screen;
+pub mod screen_capture;
 pub mod window_detector;
 pub mod window_ext;
 

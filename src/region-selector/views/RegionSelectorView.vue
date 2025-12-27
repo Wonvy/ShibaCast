@@ -26,14 +26,13 @@
       class="magnifier"
       :style="magnifierStyle"
     >
-      <canvas ref="magnifierCanvas" class="magnifier-canvas"></canvas>
-      <div class="magnifier-crosshair"></div>
+      <canvas ref="magnifierCanvas" class="magnifier-canvas magnifier-base"></canvas>
+      <canvas ref="magnifierOverlayCanvas" class="magnifier-canvas magnifier-overlay"></canvas>
     </div>
     
     <div
       v-if="selectionRect"
       class="selection-rect"
-      :class="{ 'is-fullscreen-rect': isFullscreenMode && isFullscreenRect }"
       :style="rectStyle"
     >
       <!-- 移除信息栏，避免拖拽时显示浅灰色横条 -->
@@ -228,9 +227,17 @@ const isFullscreenMode = ref(false)
 const showMagnifier = ref(false)
 const magnifierPosition = ref({ x: 0, y: 0 })
 const magnifierCanvas = ref<HTMLCanvasElement | null>(null)
-const magnifierSize = 160 // 放大镜大小（更接近 Windows 放大镜的可用性）
-const magnifierZoom = 8 // 放大倍数：用于像素级对齐
+const magnifierOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+const magnifierSize = 220 // 放大镜大小
+const magnifierZoom = ref(20) // 放大倍数（支持调节，默认更接近 Snipaste/PixPin 的“像素级放大”）
 let magnifierUpdateInterval: ReturnType<typeof setInterval> | null = null
+
+let magnifierSrcCanvas: HTMLCanvasElement | null = null
+let magnifierSrcCtx: CanvasRenderingContext2D | null = null
+let hasMagnifierFrame = false
+let overlayRafId: number | null = null
+let baseCanvasInitialized = false
+let overlayCanvasInitialized = false
 
 // 工具栏：录制/停止/窗口拾取
 const isRecording = ref(false)
@@ -267,17 +274,31 @@ const selectionSize = computed(() => {
   return `${Math.round(selectionRect.value.width)} × ${Math.round(selectionRect.value.height)}`
 })
 
-// 全屏初始化时 selectionRect 会覆盖整个屏幕；此时不渲染边框/光晕，避免顶部出现“30px 长条”观感
-const isFullscreenRect = computed(() => {
-  const r = selectionRect.value
-  if (!r) return false
-  return (
-    Math.round(r.x) === 0 &&
-    Math.round(r.y) === 0 &&
-    Math.round(r.width) === Math.round(window.innerWidth) &&
-    Math.round(r.height) === Math.round(window.innerHeight)
-  )
-})
+const REGION_SELECTOR_MODE_KEY = 'region_selector_mode'
+const REGION_SELECTOR_RECT_KEY = 'region_selector_rect'
+
+function clampRectToViewport(r: Rect): Rect {
+  const minSize = 20
+  const maxW = Math.max(minSize, Math.floor(window.innerWidth))
+  const maxH = Math.max(minSize, Math.floor(window.innerHeight))
+
+  const width = Math.min(Math.max(Math.floor(r.width), minSize), maxW)
+  const height = Math.min(Math.max(Math.floor(r.height), minSize), maxH)
+  const x = Math.min(Math.max(Math.floor(r.x), 0), maxW - width)
+  const y = Math.min(Math.max(Math.floor(r.y), 0), maxH - height)
+  return { x, y, width, height }
+}
+
+function getDefaultRect(): Rect {
+  // 默认给一个居中、明显可见的矩形，确保“绿色边框窗口”必定能看到
+  const margin = Math.max(80, Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.12))
+  return clampRectToViewport({
+    x: margin,
+    y: margin,
+    width: window.innerWidth - margin * 2,
+    height: window.innerHeight - margin * 2,
+  })
+}
 
 const magnifierStyle = computed(() => {
   return {
@@ -409,6 +430,10 @@ const updateSelection = (e: MouseEvent) => {
   // 实时发送更新事件
   const rect = selectionRect.value
   if (rect && rect.width > 10 && rect.height > 10) {
+    // 持久化，保证下次打开立刻可见
+    try {
+      localStorage.setItem(REGION_SELECTOR_RECT_KEY, JSON.stringify(rect))
+    } catch {}
     invoke('region_selected', {
       rect: {
         x: Math.round(rect.x),
@@ -444,6 +469,13 @@ const endSelection = (e: MouseEvent) => {
   }
 
   startPos.value = null
+
+  // 结束一次交互后持久化
+  try {
+    if (selectionRect.value) {
+      localStorage.setItem(REGION_SELECTOR_RECT_KEY, JSON.stringify(selectionRect.value))
+    }
+  } catch {}
 }
 
 const startMove = async (e: MouseEvent) => {
@@ -470,6 +502,11 @@ const startMove = async (e: MouseEvent) => {
     y: e.clientY,
     rect: { ...selectionRect.value },
   }
+
+  // 进入拖拽时也先持久化一次（避免意外关闭后丢失）
+  try {
+    localStorage.setItem(REGION_SELECTOR_RECT_KEY, JSON.stringify(selectionRect.value))
+  } catch {}
   
   // 显示放大镜
   showMagnifier.value = true
@@ -639,6 +676,22 @@ const handleKeyDown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     cancelSelection()
     return
+  }
+
+  // 放大镜倍率调节：+ / -（不影响方向键微调）
+  if (showMagnifier.value) {
+    if (e.key === '+' || e.key === '=' ) {
+      magnifierZoom.value = Math.min(40, magnifierZoom.value + 2)
+      e.preventDefault()
+      updateMagnifierContent()
+      return
+    }
+    if (e.key === '-' || e.key === '_') {
+      magnifierZoom.value = Math.max(4, magnifierZoom.value - 2)
+      e.preventDefault()
+      updateMagnifierContent()
+      return
+    }
   }
   
   // 键盘微调：方向键调整区域
@@ -839,6 +892,147 @@ const updateMagnifierPosition = (mouseX: number, mouseY: number) => {
   magnifierPosition.value = { x, y }
 }
 
+const renderMagnifier = (
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource | null,
+  drawX: number,
+  drawY: number,
+  captureSize: number,
+  mouseX: number,
+  mouseY: number
+) => {
+  // 背景
+  ctx.clearRect(0, 0, magnifierSize, magnifierSize)
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, magnifierSize, magnifierSize)
+
+  if (source) {
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(
+      source,
+      drawX,
+      drawY,
+      captureSize * magnifierZoom.value,
+      captureSize * magnifierZoom.value
+    )
+
+    // 高亮鼠标所在像素（中心 1 个 source pixel）
+    const center = magnifierSize / 2
+    const half = magnifierZoom.value / 2
+    ctx.strokeStyle = '#ff0000'
+    ctx.lineWidth = 2
+    ctx.strokeRect(
+      Math.round(center - half),
+      Math.round(center - half),
+      magnifierZoom.value,
+      magnifierZoom.value
+    )
+  }
+
+  // 十字线 + 坐标（即使没有图，也能看见）
+  drawCrosshair(ctx)
+  ctx.fillStyle = '#4caf50'
+  ctx.font = '10px monospace'
+  ctx.fillText(`${Math.round(mouseX)}, ${Math.round(mouseY)}  x${magnifierZoom.value}`, 5, 15)
+}
+
+const drawOverlay = (
+  ctx: CanvasRenderingContext2D,
+  mouseX: number,
+  mouseY: number
+) => {
+  ctx.clearRect(0, 0, magnifierSize, magnifierSize)
+
+  // Snipaste/PixPin 风格：中心十字 + 像素网格（更利于对齐）
+  const center = magnifierSize / 2
+  const z = magnifierZoom.value
+
+  // 网格（以当前倍率为像素单元）
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'
+  ctx.lineWidth = 1
+  if (z >= 6) {
+    for (let i = 0; i <= magnifierSize; i += z) {
+      ctx.beginPath()
+      ctx.moveTo(i + 0.5, 0)
+      ctx.lineTo(i + 0.5, magnifierSize)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(0, i + 0.5)
+      ctx.lineTo(magnifierSize, i + 0.5)
+      ctx.stroke()
+    }
+  }
+
+  // 中心像素框
+  ctx.strokeStyle = '#ff3b30'
+  ctx.lineWidth = 2
+  ctx.strokeRect(Math.round(center - z / 2), Math.round(center - z / 2), z, z)
+
+  // 十字线
+  ctx.strokeStyle = '#ff3b30'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(0, center + 0.5)
+  ctx.lineTo(magnifierSize, center + 0.5)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(center + 0.5, 0)
+  ctx.lineTo(center + 0.5, magnifierSize)
+  ctx.stroke()
+
+  // 顶部尺寸（截图里类似 “72 x 22”）
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'
+  ctx.fillRect(0, 0, 70, 18)
+  ctx.fillStyle = '#fff'
+  ctx.font = '12px monospace'
+  ctx.fillText(`${magnifierZoom.value}x`, 6, 13)
+
+  // 底部坐标
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'
+  ctx.fillRect(0, magnifierSize - 18, magnifierSize, 18)
+  ctx.fillStyle = '#fff'
+  ctx.font = '12px monospace'
+  ctx.fillText(`${mouseX}, ${mouseY}`, 6, magnifierSize - 5)
+}
+
+const startOverlayLoop = () => {
+  if (overlayRafId) cancelAnimationFrame(overlayRafId)
+  const tick = () => {
+    if (!showMagnifier.value) {
+      overlayRafId = null
+      return
+    }
+    const canvas = magnifierOverlayCanvas.value
+    const ctx = canvas?.getContext('2d')
+    if (canvas && ctx) {
+      // 避免每帧 resize（会清空造成“闪”的主观感受）
+      if (!overlayCanvasInitialized || canvas.width !== magnifierSize || canvas.height !== magnifierSize) {
+        canvas.width = magnifierSize
+        canvas.height = magnifierSize
+        overlayCanvasInitialized = true
+      }
+      const mouseX = Math.round(lastMousePosition.x)
+      const mouseY = Math.round(lastMousePosition.y)
+      drawOverlay(ctx, mouseX, mouseY)
+    }
+    overlayRafId = requestAnimationFrame(tick)
+  }
+  overlayRafId = requestAnimationFrame(tick)
+}
+
+const stopOverlayLoop = () => {
+  if (overlayRafId) cancelAnimationFrame(overlayRafId)
+  overlayRafId = null
+}
+
+const decodeBase64ToBytes = (b64: string): Uint8Array => {
+  const bin = atob(b64)
+  const len = bin.length
+  const bytes = new Uint8Array(len)
+  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes
+}
+
 const updateMagnifierContent = async () => {
   if (!magnifierCanvas.value || !showMagnifier.value) return
   if (isCapturing) return // 如果正在捕获，跳过本次更新
@@ -846,10 +1040,13 @@ const updateMagnifierContent = async () => {
   const canvas = magnifierCanvas.value
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  
-  // 设置 canvas 大小
-  canvas.width = magnifierSize
-  canvas.height = magnifierSize
+ 
+  // 关键：不要每次 tick 都重设 canvas.width/height（会清空底图导致频闪）
+  if (!baseCanvasInitialized || canvas.width !== magnifierSize || canvas.height !== magnifierSize) {
+    canvas.width = magnifierSize
+    canvas.height = magnifierSize
+    baseCanvasInitialized = true
+  }
   
   // 获取鼠标位置（从全局鼠标位置）
   // 取整到 CSS 像素，避免抖动，提升“对齐像素”的手感
@@ -858,7 +1055,7 @@ const updateMagnifierContent = async () => {
   
   // 计算要捕获的区域（以鼠标为中心的一小块区域）
   // 关键点：即使靠近屏幕边缘，也要保证“鼠标像素点”始终绘制到放大镜中心（像 Windows 放大镜那样）
-  const captureSize = Math.max(1, Math.floor(magnifierSize / magnifierZoom)) // source px (CSS)
+  const captureSize = Math.max(1, Math.floor(magnifierSize / magnifierZoom.value)) // source px (CSS)
   const desiredX = mouseX - Math.floor(captureSize / 2)
   const desiredY = mouseY - Math.floor(captureSize / 2)
   const maxX = Math.max(0, window.innerWidth - captureSize)
@@ -869,75 +1066,76 @@ const updateMagnifierContent = async () => {
   const cursorOffsetX = mouseX - captureX // cursor 在截取图中的位置（source px）
   const cursorOffsetY = mouseY - captureY
 
-  const drawX = Math.round(magnifierSize / 2 - cursorOffsetX * magnifierZoom)
-  const drawY = Math.round(magnifierSize / 2 - cursorOffsetY * magnifierZoom)
-  
-  // 先绘制占位符，避免空白
-  drawPlaceholder(ctx, mouseX, mouseY)
+  const drawX = Math.round(magnifierSize / 2 - cursorOffsetX * magnifierZoom.value)
+  const drawY = Math.round(magnifierSize / 2 - cursorOffsetY * magnifierZoom.value)
+
+  // 不再每次先画占位符（会造成闪烁）
+  // - 没有历史帧：画一次占位符
+  // - 有历史帧：保持上一帧内容，等新帧准备好后一次性替换
+  // 重要：避免频闪
+  // - 没有历史帧才画“空底图”
+  // - 有历史帧且本次拿不到新帧，则完全不动底图（保持上一帧），避免“空一下”
+  if (!hasMagnifierFrame) {
+    renderMagnifier(ctx, null, drawX, drawY, captureSize, mouseX, mouseY)
+  }
   
   try {
-    // 尝试捕获屏幕内容
     isCapturing = true
+    // 优先走 DXGI raw RGBA（更接近 Snipaste/PixPin：无 PNG 编解码、低延迟、几乎不闪）
     try {
-      const imageData = await ipc.captureScreenRegion(
+      const frame = await ipc.captureScreenRegionRaw(
         Math.round(captureX),
         Math.round(captureY),
         Math.round(captureSize),
         Math.round(captureSize)
       )
-      
-      if (imageData) {
-        // 如果有图像数据，创建 Image 对象并绘制
-        const img = new Image()
-        img.onload = () => {
-          if (!ctx || !showMagnifier.value) return
-          // 清除画布并绘制背景（边缘时会出现空白区域）
-          ctx.clearRect(0, 0, magnifierSize, magnifierSize)
-          ctx.fillStyle = '#000'
-          ctx.fillRect(0, 0, magnifierSize, magnifierSize)
 
-          // 按倍率绘制，并通过 drawX/drawY 偏移，确保“鼠标像素”永远在中心
-          ctx.imageSmoothingEnabled = false
-          ctx.drawImage(
-            img,
-            drawX,
-            drawY,
-            captureSize * magnifierZoom,
-            captureSize * magnifierZoom
-          )
+      // frame === null 表示 DXGI “没新帧”，此时保持上一帧即可（不要回退 PNG，也不要清空底图）
+      if (!frame) return
 
-          // 高亮鼠标所在像素（中心 1 个 source pixel）
-          const center = magnifierSize / 2
-          const half = magnifierZoom / 2
-          ctx.strokeStyle = '#ff0000'
-          ctx.lineWidth = 2
-          ctx.strokeRect(
-            Math.round(center - half),
-            Math.round(center - half),
-            magnifierZoom,
-            magnifierZoom
-          )
+      if (showMagnifier.value && frame.width > 0 && frame.height > 0) {
+        const bytes = decodeBase64ToBytes(frame.rgba_base64)
+        const imgData = new ImageData(new Uint8ClampedArray(bytes.buffer), frame.width, frame.height)
 
-          // 绘制中心十字线（对齐辅助）
-          drawCrosshair(ctx)
-          isCapturing = false
+        if (!magnifierSrcCanvas) magnifierSrcCanvas = document.createElement('canvas')
+        if (!magnifierSrcCtx) magnifierSrcCtx = magnifierSrcCanvas.getContext('2d')
+
+        if (magnifierSrcCanvas && magnifierSrcCtx) {
+          magnifierSrcCanvas.width = frame.width
+          magnifierSrcCanvas.height = frame.height
+          magnifierSrcCtx.putImageData(imgData, 0, 0)
+
+          hasMagnifierFrame = true
+          renderMagnifier(ctx, magnifierSrcCanvas, drawX, drawY, captureSize, mouseX, mouseY)
+          return
         }
-        img.onerror = () => {
-          // 如果加载失败，保持占位符
-          isCapturing = false
-        }
-        img.src = imageData
-        return
       }
     } catch (err) {
-      console.error('Failed to capture screen:', err)
-      isCapturing = false
+      // DXGI raw 失败：回退旧的 PNG dataURL（兼容非 Windows 或 DXGI 失败场景）
+      // 不打印 error，避免刷屏；真正需要时再观察 Rust 日志
     }
-    
-    // 如果捕获失败，保持占位符
-    isCapturing = false
+
+    const imageData = await ipc.captureScreenRegion(
+      Math.round(captureX),
+      Math.round(captureY),
+      Math.round(captureSize),
+      Math.round(captureSize)
+    )
+
+    if (imageData && showMagnifier.value) {
+      // 旧方案：PNG dataURL -> Image 解码
+      const img = new Image()
+      img.onload = () => {
+        if (!showMagnifier.value) return
+        hasMagnifierFrame = true
+        renderMagnifier(ctx, img, drawX, drawY, captureSize, mouseX, mouseY)
+      }
+      img.src = imageData
+      return
+    }
   } catch (err) {
     console.error('Failed to update magnifier:', err)
+  } finally {
     isCapturing = false
   }
 }
@@ -956,19 +1154,7 @@ const drawCrosshair = (ctx: CanvasRenderingContext2D) => {
   ctx.stroke()
 }
 
-const drawPlaceholder = (ctx: CanvasRenderingContext2D, mouseX: number, mouseY: number) => {
-  // 绘制黑色背景
-  ctx.fillStyle = '#000'
-  ctx.fillRect(0, 0, magnifierSize, magnifierSize)
-
-  // 绘制中心十字线
-  drawCrosshair(ctx)
-  
-  // 显示坐标信息
-  ctx.fillStyle = '#4caf50'
-  ctx.font = '10px monospace'
-  ctx.fillText(`${Math.round(mouseX)}, ${Math.round(mouseY)}`, 5, 15)
-}
+// drawPlaceholder 已合并到 renderMagnifier（避免“先占位符后清屏”的闪烁）
 
 let isCapturing = false // 防止并发捕获
 
@@ -976,14 +1162,17 @@ const startMagnifierUpdate = () => {
   if (magnifierUpdateInterval) {
     clearInterval(magnifierUpdateInterval)
   }
+  baseCanvasInitialized = false
+  overlayCanvasInitialized = false
   updateMagnifierContent()
-  // 降低更新频率到150ms，减少阻塞
+  startOverlayLoop()
+  // 稍微提高刷新，但仍然避免阻塞/卡顿
   magnifierUpdateInterval = setInterval(() => {
     // 如果上一次捕获还在进行，跳过本次更新
     if (!isCapturing) {
       updateMagnifierContent()
     }
-  }, 150) // 每150ms更新一次，减少阻塞
+  }, 50) // DXGI raw 路径更轻，可以更接近 20fps
 }
 
 const stopMagnifierUpdate = () => {
@@ -991,6 +1180,9 @@ const stopMagnifierUpdate = () => {
     clearInterval(magnifierUpdateInterval)
     magnifierUpdateInterval = null
   }
+  stopOverlayLoop()
+  baseCanvasInitialized = false
+  overlayCanvasInitialized = false
 }
 
 // 检测鼠标是否在可交互区域（控制点或中间图标）
@@ -1083,6 +1275,16 @@ onMounted(async () => {
   console.log('RegionSelectorView mounted - 区域选择器视图已加载')
   window.addEventListener('keydown', handleKeyDown)
 
+  // 读取录制模式（由主窗口写入 localStorage），决定交互方式：
+  // - region: 通过拖拽边框/覆盖层创建/调整
+  // - fullscreen: 使用 8 个锚点 + 中间移动图标
+  try {
+    const mode = localStorage.getItem(REGION_SELECTOR_MODE_KEY)
+    isFullscreenMode.value = mode !== 'region'
+  } catch {
+    isFullscreenMode.value = true
+  }
+
   // 初始化窗口屏幕位置/缩放（用于 spy++ 拾取）
   try {
     const win = getCurrentWindow()
@@ -1124,12 +1326,44 @@ onMounted(async () => {
   // 定时检测鼠标位置并控制窗口点击穿透
   mouseCheckInterval = setInterval(checkMousePosition, 50) // 每50ms检测一次
   
-  // 检查是否有初始区域，如果没有则不初始化（避免全屏边框显示）
-  // 用户需要手动拖拽或使用窗口拾取来选择区域
+  // 关键：必须有一个默认矩形，否则窗口完全透明（用户就会觉得“绿色边框窗口不显示”）
+  try {
+    const saved = localStorage.getItem(REGION_SELECTOR_RECT_KEY)
+    if (saved) {
+      const parsed = JSON.parse(saved) as Rect
+      if (
+        parsed &&
+        typeof parsed.x === 'number' &&
+        typeof parsed.y === 'number' &&
+        typeof parsed.width === 'number' &&
+        typeof parsed.height === 'number'
+      ) {
+        selectionRect.value = clampRectToViewport(parsed)
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to restore region selector rect from localStorage:', err)
+  }
+
   if (!selectionRect.value) {
-    // 不自动初始化全屏区域，避免顶部出现边框横条
-    isFullscreenMode.value = true
-    // selectionRect 保持为 null，直到用户选择区域
+    selectionRect.value = getDefaultRect()
+  }
+
+  // 同步一次到后端/主窗口（让 RecordingPanel 能拿到初始区域）
+  try {
+    const r = selectionRect.value
+    if (r) {
+      await invoke('region_selected', {
+        rect: {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        },
+      })
+    }
+  } catch (err) {
+    console.warn('Failed to sync initial region:', err)
   }
 })
 
@@ -1203,12 +1437,6 @@ onUnmounted(() => {
   pointer-events: none; /* 边框本身不响应点击 */
   z-index: 3;
   animation: pulse-border-green 1.5s ease-in-out infinite;
-}
-
-.selection-rect.is-fullscreen-rect {
-  border-color: transparent;
-  box-shadow: none;
-  animation: none;
 }
 
 .selection-info {
@@ -1533,8 +1761,8 @@ onUnmounted(() => {
 /* 放大镜样式 */
 .magnifier {
   position: fixed;
-  width: 160px;
-  height: 160px;
+  width: 220px;
+  height: 220px;
   border: 2px solid #4caf50;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.9);
@@ -1545,43 +1773,20 @@ onUnmounted(() => {
 }
 
 .magnifier-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-.magnifier-crosshair {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 20px;
-  height: 20px;
-  border: 1px solid #ff0000;
+.magnifier-base {
+  z-index: 0;
+}
+
+.magnifier-overlay {
+  z-index: 1;
   pointer-events: none;
-}
-
-.magnifier-crosshair::before,
-.magnifier-crosshair::after {
-  content: '';
-  position: absolute;
-  background: #ff0000;
-}
-
-.magnifier-crosshair::before {
-  top: 50%;
-  left: 0;
-  width: 100%;
-  height: 1px;
-  transform: translateY(-50%);
-}
-
-.magnifier-crosshair::after {
-  left: 50%;
-  top: 0;
-  width: 1px;
-  height: 100%;
-  transform: translateX(-50%);
 }
 </style>

@@ -697,6 +697,21 @@ pub fn capture_screen_region(x: i32, y: i32, width: u32, height: u32) -> Result<
     }
 }
 
+/// DXGI Desktop Duplication（Windows）：返回原始 RGBA 像素（base64），用于放大镜高帧率/低延迟渲染。
+#[tauri::command]
+pub async fn capture_screen_region_raw(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    state: State<'_, Arc<crate::platform::screen_capture::DxgiCaptureState>>,
+) -> Result<Option<crate::platform::screen_capture::RawRgbaFrame>, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height))
+        .await
+        .map_err(|e| format!("Join error: {}", e))?
+}
+
 #[tauri::command]
 pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> {
     use std::fs;

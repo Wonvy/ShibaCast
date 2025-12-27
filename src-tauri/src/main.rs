@@ -78,6 +78,12 @@ fn main() {
 
             // region-selector 交互控制状态（用于点击穿透 + 仅交互区域可拖拽）
             app.manage(RegionSelectorControllerState::new());
+
+            // DXGI 屏幕捕获（用于放大镜，避免 PNG/base64 编解码导致闪烁/卡顿）
+            #[cfg(target_os = "windows")]
+            {
+                app.manage(Arc::new(crate::platform::screen_capture::DxgiCaptureState::new()));
+            }
             
             // 设置系统托盘
             setup_system_tray(app)?;
@@ -134,6 +140,7 @@ fn main() {
             commands::recording::read_log_file,
             commands::recording::get_screens,
             commands::recording::capture_screen_region,
+            commands::recording::capture_screen_region_raw,
             commands::recording::get_window_at_point,
         ])
         .run(tauri::generate_context!())

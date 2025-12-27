@@ -81,6 +81,15 @@ export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | nul
 export const captureScreenRegion = (x: number, y: number, width: number, height: number): Promise<string> =>
   invoke('capture_screen_region', { x, y, width, height })
 
+export interface RawRgbaFrame {
+  width: number
+  height: number
+  rgba_base64: string
+}
+
+export const captureScreenRegionRaw = (x: number, y: number, width: number, height: number): Promise<RawRgbaFrame | null> =>
+  invoke('capture_screen_region_raw', { x, y, width, height })
+
 export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
 export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')
 export const cancelRegionSelection = (): Promise<void> => invoke('cancel_region_selection')

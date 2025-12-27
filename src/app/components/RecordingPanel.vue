@@ -528,6 +528,13 @@ onMounted(async () => {
     try {
       // 延迟确保窗口已创建
       await new Promise(resolve => setTimeout(resolve, 800))
+      // 传递当前模式给 region-selector（该窗口无法直接拿到主窗口的 recordingMode）
+      try {
+        localStorage.setItem('region_selector_mode', recordingMode.value)
+        if (selectedRegion.value) {
+          localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
+        }
+      } catch {}
       console.log('准备显示区域选择器窗口...')
       await ipc.showRegionSelector()
       console.log('区域选择器窗口已显示')
@@ -560,6 +567,12 @@ watch(recordingMode, async (newMode, oldMode) => {
     try {
       // 添加短暂延迟，确保窗口状态稳定
       await new Promise(resolve => setTimeout(resolve, 100))
+      try {
+        localStorage.setItem('region_selector_mode', newMode)
+        if (selectedRegion.value) {
+          localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
+        }
+      } catch {}
       await ipc.showRegionSelector()
       isSelectingRegion.value = true
       
@@ -572,6 +585,12 @@ watch(recordingMode, async (newMode, oldMode) => {
       // 重试一次
       try {
         await new Promise(resolve => setTimeout(resolve, 500))
+        try {
+          localStorage.setItem('region_selector_mode', newMode)
+          if (selectedRegion.value) {
+            localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
+          }
+        } catch {}
         await ipc.showRegionSelector()
         isSelectingRegion.value = true
       } catch (retryError) {
