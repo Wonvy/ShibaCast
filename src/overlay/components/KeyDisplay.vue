@@ -256,7 +256,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* 原有 KeyDisplay 样式保留 ... */
+/* ==================== 基础样式 ==================== */
 .key-display {
   position: relative;
   width: 100%;
@@ -265,9 +265,140 @@ onMounted(async () => {
   user-select: none;
 }
 
-/* ... (此处省略中间重复的列表样式) ... */
+/* ==================== 列表模式样式 ==================== */
+.key-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
 
-/* 虚拟键盘样式 */
+.key-capsule {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  min-width: 140px;
+  overflow: hidden;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.key-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  font-family: 'Courier New', monospace;
+}
+
+.key-item {
+  display: inline-block;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+}
+
+.key-label {
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+  opacity: 0.9;
+}
+
+/* --- 默认风格 (Default) --- */
+.style-default .key-capsule {
+  background: rgba(26, 26, 26, 0.95);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+}
+
+.style-default .key-item {
+  background: rgba(74, 158, 255, 0.15);
+  color: var(--accent);
+}
+
+.style-default .key-label {
+  color: var(--text-primary);
+}
+
+.style-default .key-separator {
+  color: rgba(74, 158, 255, 0.6);
+  margin: 0 0.1rem;
+}
+
+/* --- 3D 风格 --- */
+.style-3d .key-capsule {
+  background: linear-gradient(145deg, #2a2a2a, #1a1a1a);
+  border: none;
+  border-radius: 8px;
+  padding: 1rem;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+.style-3d .key-item {
+  display: inline-block;
+  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  border-top-color: rgba(255, 255, 255, 0.1);
+  border-left-color: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  color: #e0e0e0;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.style-3d .key-separator {
+  color: rgba(255, 255, 255, 0.3);
+  margin: 0 0.2rem;
+}
+
+.style-3d .key-label {
+  color: #e0e0e0;
+  font-weight: 500;
+}
+
+/* --- 苹果风格 (Apple) --- */
+.style-apple .key-capsule {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+}
+
+.style-apple .key-keys {
+  color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+}
+
+.style-apple .key-item {
+  display: inline-block;
+  background: rgba(0, 0, 0, 0.05);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  padding: 0.35rem 0.55rem;
+  color: #1d1d1f;
+  font-weight: 500;
+  font-size: 0.9rem;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
+}
+
+.style-apple .key-separator {
+  color: rgba(0, 0, 0, 0.25);
+  margin: 0 0.2rem;
+}
+
+.style-apple .key-label {
+  color: #6e6e73;
+  font-size: 0.8rem;
+}
+
+/* ==================== 虚拟键盘样式 ==================== */
 .virtual-keyboard {
   display: flex;
   flex-direction: column;

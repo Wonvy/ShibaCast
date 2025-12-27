@@ -101,41 +101,60 @@ const normalizeDomCode = (code: string): string => {
 }
 
 const setupDomKeyFallback = () => {
-  const handler = async (e: KeyboardEvent) => {
-    // 只有在监听开启且未暂停时处理
+  const activeKeys = new Set<string>()
+
+  const getModifiers = (e: KeyboardEvent) => {
+    const mods: string[] = []
+    if (e.ctrlKey) mods.push('ControlLeft')
+    if (e.altKey) mods.push('AltLeft')
+    if (e.shiftKey) mods.push('ShiftLeft')
+    if (e.metaKey) mods.push('MetaLeft')
+    return mods
+  }
+
+  const handleKeydown = async (e: KeyboardEvent) => {
     if (!sessionStore.isActive || sessionStore.isPaused) return
-    
-    // 如果是输入框等元素获取焦点，可能不希望显示
     if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return
 
-    const keys: string[] = []
-    if (e.ctrlKey) keys.push('ControlLeft')
-    if (e.altKey) keys.push('AltLeft')
-    if (e.shiftKey) keys.push('ShiftLeft')
-    if (e.metaKey) keys.push('MetaLeft')
-
-    const mainKey = normalizeDomCode(e.code)
-    const modifierCodes = ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']
+    const code = normalizeDomCode(e.code)
+    if (!code) return
     
-    if (mainKey && !modifierCodes.includes(e.code)) {
-      keys.push(mainKey)
-    }
-
-    if (keys.length === 0) return
+    activeKeys.add(code)
+    
+    const modifiers = getModifiers(e)
+    const allKeys = Array.from(new Set([...modifiers, code]))
 
     const evt = {
-      type: keys.length >= 2 ? 'chord' : 'keyDown',
+      type: allKeys.length >= 2 ? 'chord' : 'keyDown',
       t: Date.now(),
-      keys,
+      keys: allKeys,
       label: '' 
     }
-
-    // 直接发送全局事件，悬浮层会自动接收
     await emit('key-event', evt)
   }
 
-  window.addEventListener('keydown', handler, { capture: true })
-  return () => window.removeEventListener('keydown', handler, { capture: true } as any)
+  const handleKeyup = async (e: KeyboardEvent) => {
+    if (!sessionStore.isActive || sessionStore.isPaused) return
+    const code = normalizeDomCode(e.code)
+    if (!code) return
+    
+    activeKeys.delete(code)
+    
+    const evt = {
+      type: 'keyUp',
+      t: Date.now(),
+      keys: [code],
+    }
+    await emit('key-event', evt)
+  }
+
+  window.addEventListener('keydown', handleKeydown, { capture: true })
+  window.addEventListener('keyup', handleKeyup, { capture: true })
+  
+  return () => {
+    window.removeEventListener('keydown', handleKeydown, { capture: true })
+    window.removeEventListener('keyup', handleKeyup, { capture: true })
+  }
 }
 
 // 监听选项卡切换，控制区域选择器窗口的显示/隐藏

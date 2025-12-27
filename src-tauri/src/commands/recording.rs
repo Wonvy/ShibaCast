@@ -302,7 +302,10 @@ pub fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>
 #[tauri::command]
 pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
     let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
-    win.set_decorations(false).ok(); win.set_always_on_top(true).ok(); win.show().ok();
+    // 重要：先完成尺寸/位置/穿透等设置，再 show()
+    // 否则在 Windows 上全屏透明窗口在首次显示/缩放时，WebView 可能会先以默认白底合成一帧，造成“全屏白一下”的闪烁。
+    win.set_decorations(false).ok();
+    win.set_always_on_top(true).ok();
     #[cfg(target_os = "windows")]
     {
         win.set_fullscreen(false).ok();
@@ -311,12 +314,16 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
                 let (mut min_x, mut min_y, mut max_x, mut max_y) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
                 for s in &screens { min_x = min_x.min(s.x); min_y = min_y.min(s.y); max_x = max_x.max(s.x + s.width as i32); max_y = max_y.max(s.y + s.height as i32); }
                 win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: (max_x - min_x) as u32, height: (max_y - min_y) as u32 })).ok();
-                thread::sleep(Duration::from_millis(50));
                 win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x: min_x, y: min_y })).ok();
             }
         }
     }
-    thread::sleep(Duration::from_millis(200)); win.set_focus().ok(); win.set_ignore_cursor_events(true).ok();
+    // 先设置穿透，避免显示过程中短暂拦截鼠标事件
+    win.set_ignore_cursor_events(true).ok();
+    // 最后再显示窗口，减少首次显示合成闪烁
+    win.show().ok();
+    // 需要键盘事件（Esc 等）时再聚焦
+    win.set_focus().ok();
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};

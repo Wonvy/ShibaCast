@@ -51,7 +51,6 @@
           <SparklesIcon class="icon-xs pulse" />
           <span>现在可以拖拽悬浮窗位置或拉伸边缘调整大小</span>
         </div>
-        <button @click="testShortcut" class="btn-ghost-xs" v-else>发送测试按键</button>
       </div>
     </div>
 
@@ -208,11 +207,6 @@ const selectStyle = async (style: KeyDisplayStyle) => {
   settingsStore.setKeyDisplayStyle(style)
   // 发送全局事件，通知悬浮层立即更新
   await emit('style-changed', { style })
-}
-
-const testShortcut = async () => {
-  await ipc.overlayShow()
-  await ipc.testKeyEvent(['ControlLeft', 'KeyS'], '测试显示')
 }
 
 const handleStart = async () => {
