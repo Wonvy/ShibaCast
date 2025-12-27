@@ -4,7 +4,24 @@ import App from './App.vue'
 import router from './router'
 import './style.css'
 
+// 全局错误处理，防止未捕获的错误导致窗口关闭
+window.addEventListener('error', (event) => {
+  console.error('Global error:', event.error)
+  event.preventDefault() // 阻止默认的错误处理
+})
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('Unhandled promise rejection:', event.reason)
+  event.preventDefault() // 阻止默认的错误处理
+})
+
 const app = createApp(App)
+
+// Vue 错误处理
+app.config.errorHandler = (err, instance, info) => {
+  console.error('Vue error:', err, info)
+  // 不抛出错误，只记录
+}
 
 app.use(createPinia())
 app.use(router)

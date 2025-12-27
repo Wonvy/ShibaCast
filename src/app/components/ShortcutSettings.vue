@@ -202,65 +202,100 @@ interface ShortcutInfo {
 }
 
 const currentShortcuts = computed<ShortcutInfo[]>(() => {
-  if (!currentApp.value) {
-    return []
-  }
+  try {
+    if (!currentApp.value) {
+      return []
+    }
 
-  // 获取启用的预设中匹配当前应用的预设
-  const enabledPresets = presetStore.enabledPresets.filter(preset => {
-    if (!preset.app_id) return false
-    return preset.app_id === currentApp.value?.app_id
-  })
-
-  if (enabledPresets.length === 0) {
-    return []
-  }
-
-  // 从最近的键盘事件中提取快捷键信息（如果正在监听）
-  const shortcutMap = new Map<string, ShortcutInfo>()
-  
-  if (sessionStore.isActive) {
-    recentEvents.value.forEach(event => {
-      if (event.type === 'chord' || event.type === 'keyDown') {
-        const keys = event.keys.join('+')
-        if (event.label) {
-          // 查找是哪个预设的映射
-          for (const preset of enabledPresets) {
-            const mapping = preset.mappings.find(m => {
-              const mappingKeys = m.keys.split('+').map(k => k.trim()).join('+')
-              return mappingKeys.toLowerCase() === keys.toLowerCase()
-            })
-            if (mapping && mapping.label === event.label) {
-              shortcutMap.set(keys, {
-                keys: keys,
-                label: event.label,
-                presetName: preset.name
-              })
-              break
-            }
-          }
-        }
+    // 获取启用的预设中匹配当前应用的预设
+    const enabledPresets = presetStore.enabledPresets.filter(preset => {
+      try {
+        if (!preset.app_id) return false
+        return preset.app_id === currentApp.value?.app_id
+      } catch (err) {
+        console.error('Error filtering presets:', err)
+        return false
       }
     })
-  }
 
-  // 显示预设中的所有快捷键（如果事件中没有或未监听）
-  if (shortcutMap.size === 0 || !sessionStore.isActive) {
-    enabledPresets.forEach(preset => {
-      preset.mappings.forEach(mapping => {
-        const keys = mapping.keys
-        if (!shortcutMap.has(keys)) {
-          shortcutMap.set(keys, {
-            keys: keys,
-            label: mapping.label,
-            presetName: preset.name
-          })
-        }
-      })
-    })
-  }
+    if (enabledPresets.length === 0) {
+      return []
+    }
 
-  return Array.from(shortcutMap.values()).slice(0, 50) // 最多显示50条
+    // 从最近的键盘事件中提取快捷键信息（如果正在监听）
+    const shortcutMap = new Map<string, ShortcutInfo>()
+    
+    if (sessionStore.isActive) {
+      try {
+        recentEvents.value.forEach(event => {
+          try {
+            if (event && (event.type === 'chord' || event.type === 'keyDown')) {
+              const keys = event.keys ? event.keys.join('+') : ''
+              if (event.label && keys) {
+                // 查找是哪个预设的映射
+                for (const preset of enabledPresets) {
+                  try {
+                    const mapping = preset.mappings?.find(m => {
+                      if (!m || !m.keys) return false
+                      const mappingKeys = m.keys.split('+').map(k => k.trim()).join('+')
+                      return mappingKeys.toLowerCase() === keys.toLowerCase()
+                    })
+                    if (mapping && mapping.label === event.label) {
+                      shortcutMap.set(keys, {
+                        keys: keys,
+                        label: event.label,
+                        presetName: preset.name
+                      })
+                      break
+                    }
+                  } catch (err) {
+                    console.error('Error processing preset mapping:', err)
+                  }
+                }
+              }
+            }
+          } catch (err) {
+            console.error('Error processing event:', err)
+          }
+        })
+      } catch (err) {
+        console.error('Error processing recent events:', err)
+      }
+    }
+
+    // 显示预设中的所有快捷键（如果事件中没有或未监听）
+    if (shortcutMap.size === 0 || !sessionStore.isActive) {
+      try {
+        enabledPresets.forEach(preset => {
+          try {
+            preset.mappings?.forEach(mapping => {
+              try {
+                const keys = mapping.keys
+                if (keys && !shortcutMap.has(keys)) {
+                  shortcutMap.set(keys, {
+                    keys: keys,
+                    label: mapping.label || '',
+                    presetName: preset.name
+                  })
+                }
+              } catch (err) {
+                console.error('Error processing mapping:', err)
+              }
+            })
+          } catch (err) {
+            console.error('Error processing preset:', err)
+          }
+        })
+      } catch (err) {
+        console.error('Error processing enabled presets:', err)
+      }
+    }
+
+    return Array.from(shortcutMap.values()).slice(0, 50) // 最多显示50条
+  } catch (error) {
+    console.error('Error in currentShortcuts computed:', error)
+    return []
+  }
 })
 
 const toggleOverlay = async () => {
@@ -379,32 +414,84 @@ const getStatusClass = () => {
   return sessionStore.isPaused ? 'status-paused' : 'status-active'
 }
 
-onMounted(async () => {
-  // 监听当前应用变化
-  const unlistenApp = await ipc.onActiveAppChanged((info) => {
-    currentApp.value = { app_id: info.app_id, app_name: info.app_name }
-  })
+let unlistenAppFn: (() => void) | null = null
+let unlistenKeyFn: (() => void) | null = null
 
-  // 监听键盘事件
-  const unlistenKey = await ipc.onKeyEvent((event) => {
-    console.log('ShortcutSettings received key event:', event)
-    recentEvents.value.unshift(event)
-    if (recentEvents.value.length > 100) {
-      recentEvents.value.pop()
-    }
-  })
+onMounted(async () => {
+  // 使用 setTimeout 确保组件完全挂载后再执行异步操作
+  await new Promise(resolve => setTimeout(resolve, 0))
+  
+  try {
+    // 监听当前应用变化
+    unlistenAppFn = await ipc.onActiveAppChanged((info) => {
+      try {
+        if (info && info.app_id && info.app_name) {
+          currentApp.value = { app_id: info.app_id, app_name: info.app_name }
+        }
+      } catch (err) {
+        console.error('Error in active app changed callback:', err)
+      }
+    })
+  } catch (error) {
+    console.error('Failed to listen to active app changes:', error)
+    // 不抛出错误，继续执行
+  }
+
+  try {
+    // 监听键盘事件
+    unlistenKeyFn = await ipc.onKeyEvent((event) => {
+      try {
+        if (event) {
+          console.log('ShortcutSettings received key event:', event)
+          recentEvents.value.unshift(event)
+          if (recentEvents.value.length > 100) {
+            recentEvents.value.pop()
+          }
+        }
+      } catch (err) {
+        console.error('Error in key event callback:', err)
+      }
+    })
+  } catch (error) {
+    console.error('Failed to listen to key events:', error)
+    // 不抛出错误，继续执行
+  }
 
   // 获取当前应用
   try {
-    currentApp.value = await ipc.getActiveApp()
+    const appInfo = await ipc.getActiveApp()
+    if (appInfo && appInfo.app_id && appInfo.app_name) {
+      currentApp.value = appInfo
+    } else {
+      currentApp.value = { app_id: 'unknown', app_name: '未知应用' }
+    }
   } catch (error) {
     console.error('Failed to get active app:', error)
+    // 设置默认值，避免组件出错
+    currentApp.value = { app_id: 'unknown', app_name: '未知应用' }
   }
+})
 
-  onUnmounted(() => {
-    unlistenApp()
-    unlistenKey()
-  })
+onUnmounted(() => {
+  try {
+    if (unlistenAppFn && typeof unlistenAppFn === 'function') {
+      unlistenAppFn()
+    }
+  } catch (error) {
+    console.error('Failed to unlisten app changes:', error)
+  }
+  
+  try {
+    if (unlistenKeyFn && typeof unlistenKeyFn === 'function') {
+      unlistenKeyFn()
+    }
+  } catch (error) {
+    console.error('Failed to unlisten key events:', error)
+  }
+  
+  // 清理引用
+  unlistenAppFn = null
+  unlistenKeyFn = null
 })
 </script>
 

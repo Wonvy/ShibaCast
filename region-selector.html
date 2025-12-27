@@ -6,14 +6,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Region Selector</title>
     <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
+      * { 
+        margin: 0; 
+        padding: 0; 
+        box-sizing: border-box;
+        background: transparent !important;
+        background-color: transparent !important;
+        -webkit-user-select: none !important;
+        -moz-user-select: none !important;
+        -ms-user-select: none !important;
+        user-select: none !important;
+        -webkit-user-drag: none !important;
+        -moz-user-drag: none !important;
+        user-drag: none !important;
+        -webkit-touch-callout: none !important;
+      }
       html, body {
         width: 100%;
         height: 100%;
         overflow: hidden;
         background: transparent !important;
+        background-color: transparent !important;
+        margin: 0;
+        padding: 0;
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        -webkit-user-drag: none !important;
       }
-      #app { width: 100%; height: 100%; background: transparent; }
+      #app { 
+        width: 100%; 
+        height: 100%; 
+        background: transparent !important;
+        background-color: transparent !important;
+        margin: 0;
+        padding: 0;
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        -webkit-user-drag: none !important;
+      }
+      /* 禁用文本选择高亮 */
+      ::selection {
+        background: transparent !important;
+      }
+      ::-moz-selection {
+        background: transparent !important;
+      }
     </style>
   </head>
   <body>

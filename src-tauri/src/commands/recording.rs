@@ -443,6 +443,152 @@ pub fn get_window_at_point(x: i32, y: i32) -> Result<Option<crate::platform::win
 }
 
 #[tauri::command]
+pub fn capture_screen_region(x: i32, y: i32, width: u32, height: u32) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Graphics::Gdi::{
+            GetDC, ReleaseDC, CreateCompatibleDC, CreateCompatibleBitmap, SelectObject,
+            BitBlt, DeleteObject, DeleteDC, SRCCOPY, GetDIBits,
+            BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, BI_RGB
+        };
+        use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+        use image::{RgbaImage, ImageEncoder};
+        use base64::{Engine, engine::general_purpose};
+        use std::io::Cursor;
+
+        unsafe {
+            // 获取桌面窗口的 DC
+            let hwnd = GetDesktopWindow();
+            let hdc_screen = GetDC(hwnd);
+            if hdc_screen.is_invalid() {
+                return Err("Failed to get screen DC".to_string());
+            }
+
+            // 创建兼容的 DC 和位图
+            let hdc_mem = CreateCompatibleDC(hdc_screen);
+            if hdc_mem.is_invalid() {
+                ReleaseDC(hwnd, hdc_screen);
+                return Err("Failed to create compatible DC".to_string());
+            }
+
+            let hbitmap = CreateCompatibleBitmap(hdc_screen, width as i32, height as i32);
+            if hbitmap.is_invalid() {
+                DeleteDC(hdc_mem);
+                ReleaseDC(hwnd, hdc_screen);
+                return Err("Failed to create compatible bitmap".to_string());
+            }
+
+            // 选择位图到内存 DC
+            let _old_bitmap = SelectObject(hdc_mem, hbitmap);
+
+            // 复制屏幕区域到位图
+            let result = BitBlt(
+                hdc_mem,
+                0,
+                0,
+                width as i32,
+                height as i32,
+                hdc_screen,
+                x,
+                y,
+                SRCCOPY,
+            );
+
+            if result.is_err() {
+                SelectObject(hdc_mem, _old_bitmap);
+                DeleteObject(hbitmap);
+                DeleteDC(hdc_mem);
+                ReleaseDC(hwnd, hdc_screen);
+                return Err("Failed to copy screen region".to_string());
+            }
+
+            // 准备 BITMAPINFO 结构
+            let mut bmp_info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width as i32,
+                    biHeight: -(height as i32), // 负值表示从上到下的位图
+                    biPlanes: 1,
+                    biBitCount: 32, // 32位 RGBA
+                    biCompression: BI_RGB.0,
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                },
+                bmiColors: [windows::Win32::Graphics::Gdi::RGBQUAD::default(); 1],
+            };
+
+            // 分配缓冲区来存储位图数据
+            let buffer_size = (width * height * 4) as usize; // RGBA = 4 bytes per pixel
+            let mut buffer: Vec<u8> = vec![0; buffer_size];
+
+            // 使用 GetDIBits 获取位图数据
+            let lines_copied = GetDIBits(
+                hdc_mem,
+                hbitmap,
+                0,
+                height,
+                Some(buffer.as_mut_ptr() as *mut std::ffi::c_void),
+                &mut bmp_info,
+                DIB_RGB_COLORS,
+            );
+
+            // 清理资源
+            SelectObject(hdc_mem, _old_bitmap);
+            DeleteObject(hbitmap);
+            DeleteDC(hdc_mem);
+            ReleaseDC(hwnd, hdc_screen);
+
+            if lines_copied == 0 {
+                return Err("Failed to get bitmap bits".to_string());
+            }
+
+            // 将 BGRA 转换为 RGBA（Windows 位图是 BGRA 格式）
+            let mut rgba_buffer: Vec<u8> = Vec::with_capacity(buffer_size);
+            for i in (0..buffer_size).step_by(4) {
+                rgba_buffer.push(buffer[i + 2]); // R
+                rgba_buffer.push(buffer[i + 1]); // G
+                rgba_buffer.push(buffer[i]);     // B
+                rgba_buffer.push(buffer[i + 3]); // A
+            }
+
+            // 创建图像
+            let img = match RgbaImage::from_raw(width, height, rgba_buffer) {
+                Some(img) => img,
+                None => return Err("Failed to create image from buffer".to_string()),
+            };
+
+            // 编码为 PNG 并转换为 base64
+            let mut png_data = Vec::new();
+            {
+                let encoder = image::codecs::png::PngEncoder::new(Cursor::new(&mut png_data));
+                let raw_data = img.into_raw();
+                // 使用 write_image 替代已弃用的 encode 方法
+                if let Err(e) = encoder.write_image(
+                    &raw_data,
+                    width,
+                    height,
+                    image::ColorType::Rgba8,
+                ) {
+                    return Err(format!("Failed to encode PNG: {}", e));
+                }
+            }
+
+            // 转换为 base64 data URL
+            let base64_str = general_purpose::STANDARD.encode(&png_data);
+            Ok(format!("data:image/png;base64,{}", base64_str))
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Screen capture not implemented for this platform".to_string())
+    }
+}
+
+#[tauri::command]
 pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> {
     use std::fs;
     use std::io::{BufRead, BufReader};

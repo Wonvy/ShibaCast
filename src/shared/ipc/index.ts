@@ -78,6 +78,8 @@ export interface ScreenInfo {
 export const getScreens = (): Promise<ScreenInfo[]> => invoke('get_screens')
 export const getWindowAtPoint = (x: number, y: number): Promise<WindowInfo | null> => 
   invoke('get_window_at_point', { x, y })
+export const captureScreenRegion = (x: number, y: number, width: number, height: number): Promise<string> =>
+  invoke('capture_screen_region', { x, y, width, height })
 
 export const showRegionSelector = (): Promise<void> => invoke('show_region_selector')
 export const closeRegionSelector = (): Promise<void> => invoke('close_region_selector')

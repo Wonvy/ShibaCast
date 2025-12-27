@@ -20,12 +20,22 @@
       @mousemove="updateSelection"
       style="pointer-events: none;"
     ></div>
+    <!-- 放大镜效果 -->
+    <div 
+      v-if="showMagnifier" 
+      class="magnifier"
+      :style="magnifierStyle"
+    >
+      <canvas ref="magnifierCanvas" class="magnifier-canvas"></canvas>
+      <div class="magnifier-crosshair"></div>
+    </div>
+    
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
-      <div class="selection-info">
+      <!-- 移除信息栏，避免拖拽时显示浅灰色横条 -->
+      <!-- <div class="selection-info" v-if="!isResizing && !isMoving">
         <div class="selection-size">{{ selectionSize }}</div>
         <div class="selection-hint">拖动可移动，拖拽角可缩放；点击录制按钮开始录制，ESC 取消</div>
-        <!-- 移除确认按钮，点击录制按钮后才会隐藏 -->
-      </div>
+      </div> -->
       <!-- 中间的移动图标 -->
       <div 
         class="move-icon"
@@ -156,6 +166,14 @@ const hoveredWindow = ref<Rect | null>(null)
 // 检测是否为全屏模式（通过检查是否有初始区域，如果没有则是全屏模式）
 const isFullscreenMode = ref(false)
 
+// 放大镜相关状态
+const showMagnifier = ref(false)
+const magnifierPosition = ref({ x: 0, y: 0 })
+const magnifierCanvas = ref<HTMLCanvasElement | null>(null)
+const magnifierSize = 120 // 放大镜大小
+const magnifierZoom = 3 // 放大倍数
+let magnifierUpdateInterval: ReturnType<typeof setInterval> | null = null
+
 const rectStyle = computed(() => {
   if (!selectionRect.value) return {}
   return {
@@ -179,6 +197,13 @@ const windowStyle = computed(() => {
 const selectionSize = computed(() => {
   if (!selectionRect.value) return ''
   return `${Math.round(selectionRect.value.width)} × ${Math.round(selectionRect.value.height)}`
+})
+
+const magnifierStyle = computed(() => {
+  return {
+    left: `${magnifierPosition.value.x}px`,
+    top: `${magnifierPosition.value.y}px`,
+  }
 })
 
 const startSelection = (e: MouseEvent) => {
@@ -302,13 +327,14 @@ const updateSelection = (e: MouseEvent) => {
   selectionRect.value = { x, y, width, height }
   
   // 实时发送更新事件
-  if (selectionRect.value.width > 10 && selectionRect.value.height > 10) {
+  const rect = selectionRect.value
+  if (rect && rect.width > 10 && rect.height > 10) {
     invoke('region_selected', {
       rect: {
-        x: Math.round(selectionRect.value.x),
-        y: Math.round(selectionRect.value.y),
-        width: Math.round(selectionRect.value.width),
-        height: Math.round(selectionRect.value.height),
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
       },
     }).catch(err => console.error('Failed to update region:', err))
   }
@@ -331,7 +357,8 @@ const endSelection = (e: MouseEvent) => {
   // 完成绘制：不自动确认，允许继续调整/移动
   if (isDrawing.value) {
     isDrawing.value = false
-    if (selectionRect.value && selectionRect.value.width < 10 || selectionRect.value?.height < 10) {
+    const rect = selectionRect.value
+    if (rect && rect.width < 10 && rect.height < 10) {
       selectionRect.value = null
     }
   }
@@ -343,6 +370,11 @@ const startMove = async (e: MouseEvent) => {
   if (!selectionRect.value) return
   e.stopPropagation()
   e.preventDefault()
+  // 禁用默认的拖拽行为，避免显示 ghost image
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'none'
+    e.dataTransfer.dropEffect = 'none'
+  }
   
   // 取消窗口点击穿透，让拖动可以正常工作
   try {
@@ -359,15 +391,25 @@ const startMove = async (e: MouseEvent) => {
     rect: { ...selectionRect.value },
   }
   
+  // 显示放大镜
+  showMagnifier.value = true
+  updateMagnifierPosition(e.clientX, e.clientY)
+  startMagnifierUpdate()
+  
   // 添加全局鼠标事件监听
   const handleMouseMove = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     updateSelection(e)
+    // 更新放大镜位置
+    updateMagnifierPosition(e.clientX, e.clientY)
   }
   const handleMouseUp = async () => {
     isMoving.value = false
     moveStart.value = null
+    // 隐藏放大镜
+    showMagnifier.value = false
+    stopMagnifierUpdate()
     // 恢复窗口点击穿透
     try {
       await ipc.setRegionSelectorClickThrough(true)
@@ -385,6 +427,11 @@ const startResize = async (handle: string, e: MouseEvent) => {
   console.log('startResize called', handle, e)
   e.stopPropagation()
   e.preventDefault()
+  // 禁用默认的拖拽行为，避免显示 ghost image
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'none'
+    e.dataTransfer.dropEffect = 'none'
+  }
   if (!selectionRect.value) {
     console.log('No selection rect, returning')
     return
@@ -406,17 +453,27 @@ const startResize = async (handle: string, e: MouseEvent) => {
     rect: { ...selectionRect.value },
   }
   
+  // 显示放大镜
+  showMagnifier.value = true
+  updateMagnifierPosition(e.clientX, e.clientY)
+  startMagnifierUpdate()
+  
   // 添加全局鼠标事件监听
   const handleMouseMove = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     updateSelection(e)
+    // 更新放大镜位置
+    updateMagnifierPosition(e.clientX, e.clientY)
   }
   const handleMouseUp = async () => {
     console.log('Mouse up, ending resize')
     isResizing.value = false
     resizeHandle.value = null
     resizeStart.value = null
+    // 隐藏放大镜
+    showMagnifier.value = false
+    stopMagnifierUpdate()
     // 恢复窗口点击穿透
     try {
       await ipc.setRegionSelectorClickThrough(true)
@@ -439,15 +496,16 @@ const detectWindow = async (e: MouseEvent) => {
 }
 
 const confirmSelection = async () => {
-  if (!selectionRect.value) return
+  const rect = selectionRect.value
+  if (!rect) return
   try {
     // 发送区域选择事件，但不关闭窗口（等待点击录制按钮）
     await invoke('region_selected', {
       rect: {
-        x: Math.round(selectionRect.value.x),
-        y: Math.round(selectionRect.value.y),
-        width: Math.round(selectionRect.value.width),
-        height: Math.round(selectionRect.value.height),
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
       },
     })
     // 不关闭窗口，保持显示
@@ -500,8 +558,212 @@ const handleMouseLeaveInteractive = async () => {
 const handleKeyDown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') {
     cancelSelection()
+    return
   }
-  // 移除 Enter 确认，等待点击录制按钮
+  
+  // 键盘微调：方向键调整区域
+  if (!selectionRect.value) return
+  
+  const step = e.shiftKey ? 10 : 1 // Shift + 方向键 = 10像素，否则1像素
+  let changed = false
+  
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault()
+    e.stopPropagation()
+    
+    if (isMoving.value || isResizing.value) {
+      // 如果正在拖拽，不响应键盘
+      return
+    }
+    
+    if (e.key === 'ArrowLeft') {
+      selectionRect.value.x -= step
+      changed = true
+    } else if (e.key === 'ArrowRight') {
+      selectionRect.value.x += step
+      changed = true
+    } else if (e.key === 'ArrowUp') {
+      selectionRect.value.y -= step
+      changed = true
+    } else if (e.key === 'ArrowDown') {
+      selectionRect.value.y += step
+      changed = true
+    }
+    
+    // 限制在屏幕范围内
+    if (selectionRect.value) {
+      const maxX = window.innerWidth - selectionRect.value.width
+      const maxY = window.innerHeight - selectionRect.value.height
+      selectionRect.value.x = Math.max(0, Math.min(selectionRect.value.x, maxX))
+      selectionRect.value.y = Math.max(0, Math.min(selectionRect.value.y, maxY))
+    }
+    
+    if (changed) {
+      confirmSelection() // 发送更新
+    }
+  }
+}
+
+// 放大镜相关函数
+const updateMagnifierPosition = (mouseX: number, mouseY: number) => {
+  // 放大镜显示在鼠标右下方，如果超出屏幕则显示在左上方
+  const offset = 20
+  let x = mouseX + offset
+  let y = mouseY + offset
+  
+  // 如果超出右边界，显示在左侧
+  if (x + magnifierSize > window.innerWidth) {
+    x = mouseX - magnifierSize - offset
+  }
+  // 如果超出下边界，显示在上方
+  if (y + magnifierSize > window.innerHeight) {
+    y = mouseY - magnifierSize - offset
+  }
+  
+  magnifierPosition.value = { x, y }
+}
+
+const updateMagnifierContent = async () => {
+  if (!magnifierCanvas.value || !showMagnifier.value) return
+  if (isCapturing) return // 如果正在捕获，跳过本次更新
+  
+  const canvas = magnifierCanvas.value
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  
+  // 设置 canvas 大小
+  canvas.width = magnifierSize
+  canvas.height = magnifierSize
+  
+  // 获取鼠标位置（从全局鼠标位置）
+  const mouseX = lastMousePosition.x
+  const mouseY = lastMousePosition.y
+  
+  // 计算要捕获的区域（放大镜中心对应的屏幕区域）
+  const captureSize = magnifierSize / magnifierZoom
+  const captureX = Math.max(0, mouseX - captureSize / 2)
+  const captureY = Math.max(0, mouseY - captureSize / 2)
+  const captureWidth = Math.min(captureSize, window.innerWidth - captureX)
+  const captureHeight = Math.min(captureSize, window.innerHeight - captureY)
+  
+  // 先绘制占位符，避免空白
+  drawPlaceholder(ctx, mouseX, mouseY)
+  
+  try {
+    // 尝试捕获屏幕内容
+    isCapturing = true
+    try {
+      const imageData = await ipc.captureScreenRegion(
+        Math.round(captureX),
+        Math.round(captureY),
+        Math.round(captureWidth),
+        Math.round(captureHeight)
+      )
+      
+      if (imageData) {
+        // 如果有图像数据，创建 Image 对象并绘制
+        const img = new Image()
+        img.onload = () => {
+          if (!ctx || !showMagnifier.value) return
+          // 清除画布
+          ctx.clearRect(0, 0, magnifierSize, magnifierSize)
+          // 绘制放大的图像
+          ctx.drawImage(img, 0, 0, magnifierSize, magnifierSize)
+          // 绘制网格线
+          drawGrid(ctx)
+          // 绘制中心十字线
+          drawCrosshair(ctx)
+          isCapturing = false
+        }
+        img.onerror = () => {
+          // 如果加载失败，保持占位符
+          isCapturing = false
+        }
+        img.src = imageData
+        return
+      }
+    } catch (err) {
+      console.error('Failed to capture screen:', err)
+      isCapturing = false
+    }
+    
+    // 如果捕获失败，保持占位符
+    isCapturing = false
+  } catch (err) {
+    console.error('Failed to update magnifier:', err)
+    isCapturing = false
+  }
+}
+
+const drawGrid = (ctx: CanvasRenderingContext2D) => {
+  ctx.strokeStyle = '#4caf50'
+  ctx.lineWidth = 1
+  const gridSize = magnifierSize / magnifierZoom
+  for (let i = 0; i <= magnifierZoom; i++) {
+    const pos = i * gridSize
+    ctx.beginPath()
+    ctx.moveTo(pos, 0)
+    ctx.lineTo(pos, magnifierSize)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, pos)
+    ctx.lineTo(magnifierSize, pos)
+    ctx.stroke()
+  }
+}
+
+const drawCrosshair = (ctx: CanvasRenderingContext2D) => {
+  ctx.strokeStyle = '#ff0000'
+  ctx.lineWidth = 2
+  const center = magnifierSize / 2
+  ctx.beginPath()
+  ctx.moveTo(center - 10, center)
+  ctx.lineTo(center + 10, center)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(center, center - 10)
+  ctx.lineTo(center, center + 10)
+  ctx.stroke()
+}
+
+const drawPlaceholder = (ctx: CanvasRenderingContext2D, mouseX: number, mouseY: number) => {
+  // 绘制黑色背景
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, magnifierSize, magnifierSize)
+  
+  // 绘制网格线
+  drawGrid(ctx)
+  
+  // 绘制中心十字线
+  drawCrosshair(ctx)
+  
+  // 显示坐标信息
+  ctx.fillStyle = '#4caf50'
+  ctx.font = '10px monospace'
+  ctx.fillText(`${Math.round(mouseX)}, ${Math.round(mouseY)}`, 5, 15)
+}
+
+let isCapturing = false // 防止并发捕获
+
+const startMagnifierUpdate = () => {
+  if (magnifierUpdateInterval) {
+    clearInterval(magnifierUpdateInterval)
+  }
+  updateMagnifierContent()
+  // 降低更新频率到150ms，减少阻塞
+  magnifierUpdateInterval = setInterval(() => {
+    // 如果上一次捕获还在进行，跳过本次更新
+    if (!isCapturing) {
+      updateMagnifierContent()
+    }
+  }, 150) // 每150ms更新一次，减少阻塞
+}
+
+const stopMagnifierUpdate = () => {
+  if (magnifierUpdateInterval) {
+    clearInterval(magnifierUpdateInterval)
+    magnifierUpdateInterval = null
+  }
 }
 
 // 检测鼠标是否在可交互区域（控制点或中间图标）
@@ -583,9 +845,17 @@ let mouseMoveHandler: ((e: MouseEvent) => void) | null = null
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
-  // 确保 body 和 html 背景完全透明
+  // 确保 body 和 html 背景完全透明，移除所有可能的背景色
   document.body.style.background = 'transparent'
+  document.body.style.backgroundColor = 'transparent'
   document.documentElement.style.background = 'transparent'
+  document.documentElement.style.backgroundColor = 'transparent'
+  // 确保 app 容器也是透明的
+  const appElement = document.getElementById('app')
+  if (appElement) {
+    appElement.style.background = 'transparent'
+    appElement.style.backgroundColor = 'transparent'
+  }
   
   // 监听鼠标移动，更新鼠标位置
   mouseMoveHandler = (e: MouseEvent) => {
@@ -647,6 +917,9 @@ onUnmounted(() => {
     mouseCheckInterval = null
   }
   
+  // 清理放大镜更新定时器
+  stopMagnifierUpdate()
+  
   // 恢复窗口点击穿透
   ipc.setRegionSelectorClickThrough(true).catch(err => console.error('Failed to restore click through:', err))
 })
@@ -663,14 +936,25 @@ onUnmounted(() => {
   height: 100vh;
   min-width: 100vw;
   min-height: 100vh;
-  background: transparent; /* 完全透明，不显示半透明背景 */
+  background: transparent !important; /* 完全透明，不显示半透明背景 */
+  background-color: transparent !important; /* 强制透明 */
   z-index: 9999;
   cursor: crosshair;
   overflow: hidden;
   margin: 0;
   padding: 0;
   border: none;
+  outline: none; /* 移除可能的轮廓 */
   pointer-events: none; /* 默认点击穿透，不影响下层窗口 */
+  user-select: none; /* 禁用文本选择 */
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  -webkit-user-drag: none; /* 禁用拖拽 ghost image */
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
 }
 
 /* 拖动区域已移除，改用中间的移动图标 */
@@ -769,6 +1053,12 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   transition: transform 0.2s;
+  user-select: none; /* 禁用文本选择 */
+  -webkit-user-select: none;
+  -webkit-user-drag: none; /* 禁用拖拽 ghost image */
+  -moz-user-drag: none;
+  user-drag: none;
+  -webkit-touch-callout: none; /* 禁用长按菜单 */
 }
 
 .move-icon:hover {
@@ -788,14 +1078,22 @@ onUnmounted(() => {
   border-radius: 2px;
   /* 不设置默认 cursor，让每个具体的 handle 类设置自己的 cursor */
   pointer-events: all;
-  transition: transform 0.2s;
+  transition: background-color 0.2s, box-shadow 0.2s;
   z-index: 3;
   box-shadow: 0 0 3px rgba(76, 175, 80, 0.6);
+  user-select: none; /* 禁用文本选择 */
+  -webkit-user-select: none;
+  -webkit-user-drag: none; /* 禁用拖拽 ghost image */
+  -moz-user-drag: none;
+  user-drag: none;
+  -webkit-touch-callout: none; /* 禁用长按菜单 */
 }
 
 .handle:hover {
-  transform: scale(1.2);
+  /* 移除 scale 变换，避免控制点移动 */
+  /* 只改变背景色和阴影，保持位置固定 */
   background: #66bb6a;
+  box-shadow: 0 0 6px rgba(76, 175, 80, 0.9);
 }
 
 /* 四个角的锚点，在边框内 */
@@ -831,11 +1129,21 @@ onUnmounted(() => {
   cursor: n-resize !important;
 }
 
+.handle-n:hover {
+  /* hover 时保持 transform，只改变其他属性 */
+  transform: translateX(-50%);
+}
+
 .handle-s {
   bottom: 4px;
   left: 50%;
   transform: translateX(-50%);
   cursor: s-resize !important;
+}
+
+.handle-s:hover {
+  /* hover 时保持 transform，只改变其他属性 */
+  transform: translateX(-50%);
 }
 
 .handle-w {
@@ -845,11 +1153,21 @@ onUnmounted(() => {
   cursor: w-resize !important;
 }
 
+.handle-w:hover {
+  /* hover 时保持 transform，只改变其他属性 */
+  transform: translateY(-50%);
+}
+
 .handle-e {
   top: 50%;
   right: 4px;
   transform: translateY(-50%);
   cursor: e-resize !important;
+}
+
+.handle-e:hover {
+  /* hover 时保持 transform，只改变其他属性 */
+  transform: translateY(-50%);
 }
 
 /* 区域模式的边框调整区域 */
@@ -917,5 +1235,60 @@ onUnmounted(() => {
     border-color: rgba(76, 175, 80, 1);
     box-shadow: 0 0 0 6px rgba(76, 175, 80, 0.2);
   }
+}
+
+/* 放大镜样式 */
+.magnifier {
+  position: fixed;
+  width: 120px;
+  height: 120px;
+  border: 2px solid #4caf50;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.9);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(76, 175, 80, 0.3);
+  z-index: 10000;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.magnifier-canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.magnifier-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  border: 1px solid #ff0000;
+  pointer-events: none;
+}
+
+.magnifier-crosshair::before,
+.magnifier-crosshair::after {
+  content: '';
+  position: absolute;
+  background: #ff0000;
+}
+
+.magnifier-crosshair::before {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.magnifier-crosshair::after {
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  transform: translateX(-50%);
 }
 </style>

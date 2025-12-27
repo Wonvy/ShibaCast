@@ -14,7 +14,7 @@ use crate::core::event_bus::EventBus;
 use crate::services::recording_service::RecordingService;
 use crate::services::session_service::SessionService;
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, WindowEvent};
+use tauri::{Manager, WindowEvent, menu::{Menu, MenuItem}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton as TrayMouseButton}};
 
 fn main() {
     tauri::Builder::default()
@@ -79,6 +79,9 @@ fn main() {
             // region-selector 交互控制状态（用于点击穿透 + 仅交互区域可拖拽）
             app.manage(RegionSelectorControllerState::new());
             
+            // 设置系统托盘
+            setup_system_tray(app)?;
+            
             // 设置窗口事件监听
             setup_window_handlers(app)?;
             
@@ -130,6 +133,7 @@ fn main() {
             commands::recording::get_log_file_path,
             commands::recording::read_log_file,
             commands::recording::get_screens,
+            commands::recording::capture_screen_region,
             commands::recording::get_window_at_point,
         ])
         .run(tauri::generate_context!())
@@ -141,12 +145,23 @@ fn main() {
 }
 
 fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // 监听主窗口关闭事件，关闭时也关闭 overlay 窗口
+    // 监听主窗口关闭事件，阻止退出并隐藏窗口
     if let Some(main_window) = app.get_webview_window("main") {
         let app_handle = app.handle().clone();
         main_window.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { .. } = event {
-                log::info!("主窗口关闭请求");
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                log::info!("主窗口关闭请求，隐藏窗口而不退出应用");
+                
+                // 阻止窗口关闭（防止应用退出）
+                api.prevent_close();
+                
+                // 隐藏主窗口
+                if let Some(main_win) = app_handle.get_webview_window("main") {
+                    if let Err(e) = main_win.hide() {
+                        log::error!("隐藏主窗口失败: {}", e);
+                    }
+                }
+                
                 // 关闭 overlay 窗口
                 if let Some(overlay_window) = app_handle.get_webview_window("overlay") {
                     let _ = overlay_window.close();
@@ -203,5 +218,52 @@ fn center_main_window_internal(app_handle: &tauri::AppHandle) -> Result<(), Box<
 #[allow(dead_code)]
 fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     center_main_window_internal(app.handle())
+}
+
+fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // 创建托盘菜单
+    let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    
+    // 创建托盘图标
+    let _tray = TrayIconBuilder::new()
+        .icon(app.default_window_icon().unwrap().clone())
+        .menu(&menu)
+        .tooltip("ShibaCast")
+        .on_menu_event(|app, event| {
+            match event.id.as_ref() {
+                "show" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+                "quit" => {
+                    log::info!("从托盘菜单退出应用");
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button, .. } = event {
+                if button == TrayMouseButton::Left {
+                    let app = tray.app_handle();
+                    if let Some(window) = app.get_webview_window("main") {
+                        if window.is_visible().unwrap_or(false) {
+                            let _ = window.hide();
+                        } else {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                }
+            }
+        })
+        .build(app)?;
+    
+    log::info!("系统托盘已初始化");
+    Ok(())
 }
 
