@@ -8,6 +8,7 @@
   --text-secondary: #8b8b8b;
   --text-tertiary: #6b6b6b;
   --accent: #5e6ad2;
+  --accent-rgb: 94, 106, 210;
   --accent-hover: #6d7ae0;
   --accent-light: rgba(94, 106, 210, 0.1);
   --border: rgba(255, 255, 255, 0.08);

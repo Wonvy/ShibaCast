@@ -1,51 +1,70 @@
 <template>
   <div class="preset-manager">
-    <div class="preset-list">
+    <div class="header-actions">
+      <h3>快捷键预设</h3>
+      <div class="action-buttons">
+        <button @click="handleRefresh" class="btn-icon-text" title="重新加载文件">
+          <ArrowPathIcon class="icon" />
+          <span>刷新</span>
+        </button>
+        <button @click="handleImport" class="btn-icon-text" title="导入 .json 预设">
+          <FolderArrowDownIcon class="icon" />
+          <span>导入</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="preset-list custom-scrollbar">
       <div 
         v-for="preset in presetStore.presets" 
         :key="preset.preset_id"
-        class="preset-item"
-        :class="{ active: presetStore.activePreset?.preset_id === preset.preset_id, enabled: preset.enabled }"
+        class="preset-card"
+        :class="{ 
+          'is-active': presetStore.activePreset?.preset_id === preset.preset_id,
+          'is-enabled': preset.enabled 
+        }"
+        @click="handleSelectPreset(preset.preset_id)"
       >
-        <div class="preset-content" @click="handleSelectPreset(preset.preset_id)">
-          <div class="preset-name">{{ preset.name }}</div>
-          <div class="preset-meta">
-            <span v-if="preset.app_id">{{ preset.app_id }}</span>
-            <span>{{ preset.mappings.length }} 个映射</span>
+        <div class="card-status-indicator"></div>
+        <div class="preset-info">
+          <div class="preset-main">
+            <span class="preset-name">{{ preset.name }}</span>
+            <span v-if="presetStore.activePreset?.preset_id === preset.preset_id" class="active-badge">当前使用</span>
+          </div>
+          <div class="preset-details">
+            <span class="app-id" v-if="preset.app_id">{{ preset.app_id }}</span>
+            <span class="mapping-count">{{ preset.mappings.length }} 个快捷键</span>
           </div>
         </div>
-        <div class="preset-actions-item">
+        
+        <div class="preset-controls" @click.stop>
           <button 
-            @click.stop="handleEditPreset(preset)"
-            class="btn-icon-only"
-            title="编辑预设"
+            @click="handleEditPreset(preset)"
+            class="action-btn"
+            title="编辑预设 (JSON)"
           >
             <PencilIcon class="icon" />
           </button>
-          <label class="toggle-switch">
+          <label class="modern-toggle">
             <input 
               type="checkbox" 
               :checked="preset.enabled"
               @change="handleToggleEnabled(preset.preset_id)"
-              @click.stop
             />
-            <span class="toggle-slider"></span>
+            <span class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </span>
           </label>
         </div>
       </div>
-      <div v-if="presetStore.presets.length === 0" class="empty-state">
-        暂无预设，请导入预设文件
+
+      <div v-if="presetStore.presets.length === 0" class="empty-placeholder">
+        <div class="empty-icon">
+          <FolderArrowDownIcon />
+        </div>
+        <p>暂无预设</p>
+        <button @click="handleImport" class="btn-primary-small">立即导入</button>
       </div>
-    </div>
-    <div class="preset-actions">
-      <button @click="handleRefresh" class="btn btn-secondary">
-        <ArrowPathIcon class="btn-icon" />
-        <span>刷新预设</span>
-      </button>
-      <button @click="handleImport" class="btn btn-secondary">
-        <FolderArrowDownIcon class="btn-icon" />
-        <span>导入预设</span>
-      </button>
     </div>
     
     <PresetEditor
@@ -69,7 +88,6 @@ const presetStore = usePresetStore()
 const editingPreset = ref<Preset | null>(null)
 const showEditor = ref(false)
 
-// 组件挂载时自动加载预设
 onMounted(async () => {
   await presetStore.loadPresets()
 })
@@ -89,7 +107,6 @@ const handleImport = async () => {
   
   if (file && typeof file === 'string') {
     await presetStore.importPreset(file)
-    // 导入后重新加载预设列表
     await presetStore.loadPresets()
   }
 }
@@ -117,182 +134,290 @@ const handleEditorSaved = async () => {
 .preset-manager {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
   height: 100%;
-  overflow-y: auto;
+  gap: 1.25rem;
+  padding: 0.25rem;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.header-actions h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.action-buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.btn-icon-text {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn-icon-text:hover {
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-icon-text .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .preset-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
   flex: 1;
   overflow-y: auto;
-  min-height: 0;
+  padding-right: 0.5rem;
 }
 
-.preset-item {
+.preset-card {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1rem;
+  padding: 1rem;
   background: var(--bg-secondary);
-  border-radius: 4px;
   border: 1px solid var(--border);
-  transition: all 0.15s ease;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  overflow: hidden;
+}
+
+.preset-card:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-tertiary);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.preset-card.is-active {
+  border-color: var(--accent);
+  background: var(--bg-active, rgba(var(--accent-rgb), 0.05));
+}
+
+.card-status-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: transparent;
+  transition: all 0.2s ease;
+}
+
+.preset-card.is-enabled .card-status-indicator {
+  background: var(--success);
+}
+
+.preset-card.is-active .card-status-indicator {
+  background: var(--accent);
+}
+
+.preset-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.preset-main {
+  display: flex;
+  align-items: center;
   gap: 0.75rem;
 }
 
-.preset-content {
-  flex: 1;
-  cursor: pointer;
-}
-
-.preset-item:hover {
-  background: var(--bg-tertiary);
-  border-color: var(--border-hover);
-}
-
-.preset-item.active .preset-content {
-  color: var(--accent);
-}
-
-.preset-item.enabled {
-  border-left: 2px solid var(--success);
-}
-
 .preset-name {
-  font-weight: 500;
-  margin-bottom: 0.25rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.95rem;
 }
 
-.preset-meta {
-  font-size: 0.85rem;
-  opacity: 0.7;
+.active-badge {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.5rem;
+  background: var(--accent);
+  color: white;
+  border-radius: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.preset-details {
   display: flex;
-  gap: 0.5rem;
-}
-
-.empty-state {
-  padding: 2rem;
-  text-align: center;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.8rem;
   color: var(--text-secondary);
 }
 
-.preset-actions {
-  display: flex;
-  gap: 0.5rem;
+.app-id {
+  opacity: 0.8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-.btn {
-  padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.15s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mapping-count {
+  opacity: 0.6;
 }
 
-.btn-secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-elevated);
-  border-color: var(--border-hover);
-}
-
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 0.5rem;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-}
-
-.preset-actions-item {
+.preset-controls {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 1rem;
 }
 
-.btn-icon-only {
+.action-btn {
   background: transparent;
   border: none;
-  cursor: pointer;
-  padding: 0.375rem;
-  border-radius: 4px;
   color: var(--text-secondary);
-  transition: all 0.15s ease;
+  padding: 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: all 0.15s ease;
 }
 
-.btn-icon-only:hover {
+.action-btn:hover {
   background: var(--bg-elevated);
   color: var(--accent);
 }
 
-.btn-icon-only .icon {
-  width: 16px;
-  height: 16px;
+.action-btn .icon {
+  width: 18px;
+  height: 18px;
 }
 
-.toggle-switch {
+/* Modern Toggle Style */
+.modern-toggle {
   position: relative;
-  display: inline-block;
-  width: 36px;
+  width: 38px;
   height: 20px;
+  cursor: pointer;
 }
 
-.toggle-switch input {
+.modern-toggle input {
   opacity: 0;
   width: 0;
   height: 0;
 }
 
-.toggle-slider {
+.toggle-track {
   position: absolute;
-  cursor: pointer;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: var(--bg-tertiary);
+  background: var(--bg-tertiary);
+  border-radius: 20px;
+  transition: 0.3s;
   border: 1px solid var(--border);
-  transition: all 0.15s ease;
+}
+
+.toggle-thumb {
+  position: absolute;
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 2px;
+  background: var(--text-secondary);
+  border-radius: 50%;
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.modern-toggle input:checked + .toggle-track {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.modern-toggle input:checked + .toggle-track .toggle-thumb {
+  transform: translateX(18px);
+  background: white;
+}
+
+.empty-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4rem 2rem;
+  text-align: center;
+  background: var(--bg-secondary);
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  gap: 1rem;
+}
+
+.empty-icon {
+  width: 48px;
+  height: 48px;
+  opacity: 0.2;
+}
+
+.empty-placeholder p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.btn-primary-small {
+  background: var(--accent);
+  color: white;
+  border: none;
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-primary-small:hover {
+  filter: brightness(1.1);
+  transform: scale(1.02);
+}
+
+/* Custom Scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--border);
   border-radius: 10px;
 }
 
-.toggle-slider:before {
-  position: absolute;
-  content: "";
-  height: 14px;
-  width: 14px;
-  left: 2px;
-  bottom: 2px;
-  background-color: var(--text-primary);
-  transition: all 0.15s ease;
-  border-radius: 50%;
-}
-
-.toggle-switch input:checked + .toggle-slider {
-  background-color: var(--accent);
-  border-color: var(--accent);
-}
-
-.toggle-switch input:checked + .toggle-slider:before {
-  transform: translateX(16px);
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
 }
 </style>
 

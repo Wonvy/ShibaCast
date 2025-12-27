@@ -10,6 +10,7 @@ export interface Preset {
 export interface PresetMapping {
   keys: string
   label: string
+  description?: string  // 具体描述
   action_id?: string
   tags?: string[]
 }

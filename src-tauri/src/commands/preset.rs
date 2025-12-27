@@ -11,13 +11,13 @@ pub struct PresetState {
 }
 
 #[tauri::command]
-pub fn list_presets() -> Result<Vec<Preset>, String> {
-    crate::core::preset::loader::list_presets()
+pub fn list_presets(app: AppHandle) -> Result<Vec<Preset>, String> {
+    crate::core::preset::loader::list_presets(Some(&app))
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn import_preset(file_path: String) -> Result<Preset, String> {
+pub fn import_preset(file_path: String, app: AppHandle) -> Result<Preset, String> {
     use std::fs;
     
     let source_path = PathBuf::from(&file_path);
@@ -26,8 +26,11 @@ pub fn import_preset(file_path: String) -> Result<Preset, String> {
     let preset = Preset::load_from_file(&source_path)
         .map_err(|e| format!("Failed to load preset: {}", e))?;
     
+    // 获取预设目录
+    let presets_dir = crate::core::preset::loader::get_presets_dir(Some(&app))
+        .map_err(|e| format!("Failed to get presets directory: {}", e))?;
+    
     // 确保 presets 目录存在
-    let presets_dir = PathBuf::from("presets");
     if !presets_dir.exists() {
         fs::create_dir_all(&presets_dir)
             .map_err(|e| format!("Failed to create presets directory: {}", e))?;
@@ -40,6 +43,7 @@ pub fn import_preset(file_path: String) -> Result<Preset, String> {
     if source_path != target_path {
         fs::copy(&source_path, &target_path)
             .map_err(|e| format!("Failed to copy preset file: {}", e))?;
+        log::info!("预设已导入: {} -> {}", source_path.display(), target_path.display());
     }
     
     Ok(preset)
@@ -52,7 +56,7 @@ pub fn set_active_preset(
     preset_state: State<'_, PresetState>,
 ) -> Result<(), String> {
     let app_state = get_app_state_from_handle(&app)?;
-    let presets = crate::core::preset::loader::list_presets()
+    let presets = crate::core::preset::loader::list_presets(Some(&app))
         .map_err(|e| e.to_string())?;
     
     let mut matcher = PresetMatcher::new(presets);
@@ -63,7 +67,7 @@ pub fn set_active_preset(
     }
     
     *app_state.current_preset.write().unwrap() = preset_id.and_then(|id| {
-        crate::core::preset::loader::list_presets()
+        crate::core::preset::loader::list_presets(Some(&app))
             .ok()?
             .into_iter()
             .find(|p| p.preset_id == id)
@@ -82,9 +86,10 @@ pub fn get_active_preset(app: AppHandle) -> Result<Option<Preset>, String> {
 #[tauri::command]
 pub fn update_enabled_presets(
     preset_ids: Vec<String>,
+    app: AppHandle,
     preset_state: State<'_, PresetState>,
 ) -> Result<(), String> {
-    let all_presets = crate::core::preset::loader::list_presets()
+    let all_presets = crate::core::preset::loader::list_presets(Some(&app))
         .map_err(|e| e.to_string())?;
     
     // 只使用启用的预设创建 matcher
@@ -103,11 +108,14 @@ pub fn update_enabled_presets(
 }
 
 #[tauri::command]
-pub fn save_preset(preset: Preset) -> Result<(), String> {
+pub fn save_preset(preset: Preset, app: AppHandle) -> Result<(), String> {
     use std::fs;
     
+    // 获取预设目录
+    let presets_dir = crate::core::preset::loader::get_presets_dir(Some(&app))
+        .map_err(|e| format!("Failed to get presets directory: {}", e))?;
+    
     // 确保 presets 目录存在
-    let presets_dir = PathBuf::from("presets");
     if !presets_dir.exists() {
         fs::create_dir_all(&presets_dir)
             .map_err(|e| format!("Failed to create presets directory: {}", e))?;
@@ -120,6 +128,7 @@ pub fn save_preset(preset: Preset) -> Result<(), String> {
     preset.save_to_file(&file_path)
         .map_err(|e| format!("Failed to save preset: {}", e))?;
     
+    log::info!("预设已保存: {}", file_path.display());
     Ok(())
 }
 
