@@ -245,6 +245,8 @@ const isStartingRecording = ref(false)
 const isStoppingRecording = ref(false)
 const isPickingWindow = ref(false)
 
+let unlistenRecordingState: (() => void) | null = null
+
 // region-selector 窗口屏幕位置与缩放（用于把 client 坐标转成屏幕坐标做窗口拾取）
 const windowOrigin = ref({ x: 0, y: 0 })
 const windowScaleFactor = ref(1)
@@ -272,6 +274,18 @@ const windowStyle = computed(() => {
 const selectionSize = computed(() => {
   if (!selectionRect.value) return ''
   return `${Math.round(selectionRect.value.width)} × ${Math.round(selectionRect.value.height)}`
+})
+
+// 用于判断是否为“全屏框”（影响工具栏是否放到框外）
+const isFullscreenRect = computed(() => {
+  const r = selectionRect.value
+  if (!r) return false
+  return (
+    Math.round(r.x) === 0 &&
+    Math.round(r.y) === 0 &&
+    Math.round(r.width) === Math.round(window.innerWidth) &&
+    Math.round(r.height) === Math.round(window.innerHeight)
+  )
 })
 
 const REGION_SELECTOR_MODE_KEY = 'region_selector_mode'
@@ -482,18 +496,9 @@ const startMove = async (e: MouseEvent) => {
   if (!selectionRect.value) return
   e.stopPropagation()
   e.preventDefault()
-  // 禁用默认的拖拽行为，避免显示 ghost image
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'none'
-    e.dataTransfer.dropEffect = 'none'
-  }
+  // MouseEvent 没有 dataTransfer；preventDefault 足够避免默认拖拽行为
   
-  // 取消窗口点击穿透，让拖动可以正常工作
-  try {
-    await ipc.setRegionSelectorClickThrough(false)
-  } catch (err) {
-    console.error('Failed to set click through:', err)
-  }
+  // 点击穿透由 Rust 全局鼠标钩子命中测试控制；这里不要再主动切换，避免与后端冲突导致“点不到”
   
   // 点击移动图标拖动移动
   isMoving.value = true
@@ -527,12 +532,6 @@ const startMove = async (e: MouseEvent) => {
     // 隐藏放大镜
     showMagnifier.value = false
     stopMagnifierUpdate()
-    // 恢复窗口点击穿透
-    try {
-      await ipc.setRegionSelectorClickThrough(true)
-    } catch (err) {
-      console.error('Failed to restore click through:', err)
-    }
     document.removeEventListener('mousemove', handleMouseMove)
     document.removeEventListener('mouseup', handleMouseUp)
   }
@@ -544,23 +543,13 @@ const startResize = async (handle: string, e: MouseEvent) => {
   console.log('startResize called', handle, e)
   e.stopPropagation()
   e.preventDefault()
-  // 禁用默认的拖拽行为，避免显示 ghost image
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'none'
-    e.dataTransfer.dropEffect = 'none'
-  }
+  // MouseEvent 没有 dataTransfer；preventDefault 足够避免默认拖拽行为
   if (!selectionRect.value) {
     console.log('No selection rect, returning')
     return
   }
   
-  // 取消窗口点击穿透，让调整大小可以正常工作
-  try {
-    await ipc.setRegionSelectorClickThrough(false)
-    console.log('Click through disabled for resize')
-  } catch (err) {
-    console.error('Failed to set click through:', err)
-  }
+  // 点击穿透由 Rust 全局鼠标钩子命中测试控制；这里不要再主动切换，避免与后端冲突导致“点不到”
   
   isResizing.value = true
   resizeHandle.value = handle
@@ -591,13 +580,6 @@ const startResize = async (handle: string, e: MouseEvent) => {
     // 隐藏放大镜
     showMagnifier.value = false
     stopMagnifierUpdate()
-    // 恢复窗口点击穿透
-    try {
-      await ipc.setRegionSelectorClickThrough(true)
-      console.log('Click through restored')
-    } catch (err) {
-      console.error('Failed to restore click through:', err)
-    }
     document.removeEventListener('mousemove', handleMouseMove)
     document.removeEventListener('mouseup', handleMouseUp)
   }
@@ -649,27 +631,12 @@ const cancelSelection = async () => {
 }
 
 const handleMouseEnterInteractive = async (e?: MouseEvent) => {
-  // 鼠标进入可交互区域（锚点、边框、移动图标）时，立即取消窗口点击穿透
-  console.log('Mouse entered interactive element')
-  try {
-    await ipc.setRegionSelectorClickThrough(false)
-    console.log('Click through disabled')
-  } catch (err) {
-    console.error('Failed to disable click through on interactive element:', err)
-  }
+  // 点击穿透由 Rust 全局鼠标钩子命中测试控制；前端 mouseenter 在穿透开启时不会触发，避免在此切换
+  void e
 }
 
 const handleMouseLeaveInteractive = async () => {
-  // 鼠标离开可交互区域时，恢复窗口点击穿透
-  // 但只有在没有正在拖拽或调整大小时才恢复
-  if (!isResizing.value && !isMoving.value) {
-    console.log('Mouse left interactive element, restoring click through')
-    try {
-      await ipc.setRegionSelectorClickThrough(true)
-    } catch (err) {
-      console.error('Failed to enable click through:', err)
-    }
-  }
+  // 同上：不在前端切换穿透，避免与后端冲突
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -773,10 +740,8 @@ const handleRecordOrPause = async () => {
       show_cursor: true,
       quality: 'high',
     })
-    isRecording.value = true
   } catch (err) {
     console.error('Failed to start recording from region-selector toolbar:', err)
-    isRecording.value = false
   } finally {
     isStartingRecording.value = false
   }
@@ -791,7 +756,6 @@ const handleStopRecording = async () => {
     console.error('Failed to stop recording from region-selector toolbar:', err)
   } finally {
     isStoppingRecording.value = false
-    isRecording.value = false
   }
 }
 
@@ -1095,7 +1059,9 @@ const updateMagnifierContent = async () => {
 
       if (showMagnifier.value && frame.width > 0 && frame.height > 0) {
         const bytes = decodeBase64ToBytes(frame.rgba_base64)
-        const imgData = new ImageData(new Uint8ClampedArray(bytes.buffer), frame.width, frame.height)
+        // ImageData 需要 Uint8ClampedArray；避免 ArrayBufferLike 类型问题，直接复制到 clamped
+        const clamped = new Uint8ClampedArray(bytes)
+        const imgData = new ImageData(clamped, frame.width, frame.height)
 
         if (!magnifierSrcCanvas) magnifierSrcCanvas = document.createElement('canvas')
         if (!magnifierSrcCtx) magnifierSrcCtx = magnifierSrcCanvas.getContext('2d')
@@ -1228,45 +1194,8 @@ const isMouseOverInteractiveArea = (x: number, y: number): boolean => {
   return false
 }
 
-// 定时检测鼠标位置并动态控制窗口点击穿透
-let mouseCheckInterval: ReturnType<typeof setInterval> | null = null
+// 鼠标位置（用于放大镜/overlay）
 let lastMousePosition = { x: 0, y: 0 }
-let isCurrentlyInteractive = false
-
-const checkMousePosition = async () => {
-  // 如果正在拖拽或调整大小，不进行自动检测，避免冲突
-  if (isResizing.value || isMoving.value) {
-    return
-  }
-  
-  // 使用 document.elementFromPoint 检测鼠标下的元素
-  try {
-    const element = document.elementFromPoint(lastMousePosition.x, lastMousePosition.y)
-    if (!element) {
-      // 鼠标不在任何元素上，检查是否在可交互区域
-      const isInteractive = isMouseOverInteractiveArea(lastMousePosition.x, lastMousePosition.y)
-      if (isInteractive !== isCurrentlyInteractive) {
-        isCurrentlyInteractive = isInteractive
-        await ipc.setRegionSelectorClickThrough(!isInteractive)
-      }
-      return
-    }
-    
-    // 检查元素是否是控制点、中间图标或边框调整区域
-    const isHandle = element.classList.contains('handle') || 
-                     element.classList.contains('move-icon') ||
-                     element.classList.contains('selection-resize-border') ||
-                     element.classList.contains('selection-toolbar') ||
-                     element.classList.contains('toolbar-btn')
-    
-    if (isHandle !== isCurrentlyInteractive) {
-      isCurrentlyInteractive = isHandle
-      await ipc.setRegionSelectorClickThrough(!isHandle)
-    }
-  } catch (err) {
-    console.error('Failed to check mouse position:', err)
-  }
-}
 
 // 鼠标移动事件处理函数
 let mouseMoveHandler: ((e: MouseEvent) => void) | null = null
@@ -1274,6 +1203,15 @@ let mouseMoveHandler: ((e: MouseEvent) => void) | null = null
 onMounted(async () => {
   console.log('RegionSelectorView mounted - 区域选择器视图已加载')
   window.addEventListener('keydown', handleKeyDown)
+
+  // 同步录制状态：让左下角工具栏与主窗口按钮一致
+  try {
+    unlistenRecordingState = await ipc.onRecordingStateChanged((state) => {
+      isRecording.value = !!state.recording
+    })
+  } catch (err) {
+    console.warn('Failed to listen recording state in region-selector:', err)
+  }
 
   // 读取录制模式（由主窗口写入 localStorage），决定交互方式：
   // - region: 通过拖拽边框/覆盖层创建/调整
@@ -1322,9 +1260,6 @@ onMounted(async () => {
   } catch (err) {
     console.error('Failed to set initial click through:', err)
   }
-  
-  // 定时检测鼠标位置并控制窗口点击穿透
-  mouseCheckInterval = setInterval(checkMousePosition, 50) // 每50ms检测一次
   
   // 关键：必须有一个默认矩形，否则窗口完全透明（用户就会觉得“绿色边框窗口不显示”）
   try {
@@ -1381,14 +1316,13 @@ onUnmounted(() => {
     mouseMoveHandler = null
   }
   
-  // 清理鼠标检测定时器
-  if (mouseCheckInterval) {
-    clearInterval(mouseCheckInterval)
-    mouseCheckInterval = null
-  }
-  
   // 清理放大镜更新定时器
   stopMagnifierUpdate()
+
+  if (unlistenRecordingState) {
+    try { unlistenRecordingState() } catch {}
+    unlistenRecordingState = null
+  }
   
   // 恢复窗口点击穿透
   ipc.setRegionSelectorClickThrough(true).catch(err => console.error('Failed to restore click through:', err))
@@ -1424,7 +1358,6 @@ onUnmounted(() => {
   -khtml-user-drag: none;
   -moz-user-drag: none;
   -o-user-drag: none;
-  user-drag: none;
 }
 
 /* 拖动区域已移除，改用中间的移动图标 */
@@ -1527,7 +1460,6 @@ onUnmounted(() => {
   -webkit-user-select: none;
   -webkit-user-drag: none; /* 禁用拖拽 ghost image */
   -moz-user-drag: none;
-  user-drag: none;
   -webkit-touch-callout: none; /* 禁用长按菜单 */
 }
 
@@ -1606,7 +1538,6 @@ onUnmounted(() => {
   -webkit-user-select: none;
   -webkit-user-drag: none; /* 禁用拖拽 ghost image */
   -moz-user-drag: none;
-  user-drag: none;
   -webkit-touch-callout: none; /* 禁用长按菜单 */
 }
 

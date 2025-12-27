@@ -108,6 +108,12 @@ export const onRegionSelectionCancelled = (callback: () => void) => {
   })
 }
 
+export const onRecordingStateChanged = (callback: (state: { recording: boolean; paused: boolean }) => void) => {
+  return listen<{ recording: boolean; paused: boolean }>('recording-state-changed', (event) => {
+    callback(event.payload)
+  })
+}
+
 // Event listeners
 export const onKeyEvent = (callback: (event: TimelineEvent) => void) => {
   return listen<TimelineEvent>('key-event', (event) => {

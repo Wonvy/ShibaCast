@@ -438,10 +438,17 @@ const handlePauseRecording = async () => {
   try {
     // TODO: 实现暂停功能
     isPaused.value = true
-    alert('录屏已暂停')
+    // 暂停时继续显示绿色边框窗口，方便调整区域
+    if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
+      try {
+        await ipc.showRegionSelector()
+        isSelectingRegion.value = true
+      } catch (err) {
+        console.error('Failed to show region selector on pause:', err)
+      }
+    }
   } catch (error: any) {
     console.error('Failed to pause recording:', error)
-    alert('暂停录屏失败：' + (error?.toString() || '未知错误'))
   }
 }
 
@@ -449,10 +456,15 @@ const handleResumeRecording = async () => {
   try {
     // TODO: 实现恢复功能
     isPaused.value = false
-    alert('录屏已继续')
+    // 继续录制时隐藏绿色边框窗口，避免遮挡/干扰
+    try {
+      await ipc.closeRegionSelector()
+      isSelectingRegion.value = false
+    } catch (err) {
+      console.error('Failed to close region selector on resume:', err)
+    }
   } catch (error: any) {
     console.error('Failed to resume recording:', error)
-    alert('恢复录屏失败：' + (error?.toString() || '未知错误'))
   }
 }
 
@@ -462,20 +474,29 @@ const handleStopRecording = async () => {
     isRecording.value = false
     isPaused.value = false
     selectedRegion.value = null
-    alert('录屏已停止')
+    // 停止后回到可调整状态：如果仍在全屏/区域模式，显示绿色边框窗口
+    if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
+      try {
+        await ipc.showRegionSelector()
+        isSelectingRegion.value = true
+      } catch (err) {
+        console.error('Failed to show region selector after stop:', err)
+      }
+    }
   } catch (error: any) {
     console.error('Failed to stop recording:', error)
-    alert('停止录屏失败：' + (error?.toString() || '未知错误'))
   }
 }
 
 // 先注册 onUnmounted，避免在异步函数中注册导致的问题
 let unlistenSelected: (() => void) | null = null
 let unlistenCancelled: (() => void) | null = null
+let unlistenRecordingState: (() => void) | null = null
 
 onUnmounted(() => {
   if (unlistenSelected) unlistenSelected()
   if (unlistenCancelled) unlistenCancelled()
+  if (unlistenRecordingState) unlistenRecordingState()
   
   // 组件卸载时隐藏区域选择器窗口
   // 注意：如果切换到其他选项卡，MainView 也会处理隐藏
@@ -521,6 +542,16 @@ onMounted(async () => {
     })
   } catch (error) {
     console.error('Failed to set up region selection listeners:', error)
+  }
+
+  // 监听录制状态变化（region-selector 工具栏 / 主窗口都靠它同步按钮状态）
+  try {
+    unlistenRecordingState = await ipc.onRecordingStateChanged((state) => {
+      isRecording.value = !!state.recording
+      isPaused.value = !!state.paused
+    })
+  } catch (error) {
+    console.error('Failed to set up recording state listener:', error)
   }
   
   // 初始模式为全屏，显示区域选择器窗口

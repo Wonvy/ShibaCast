@@ -7,6 +7,12 @@ use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordingUiStateEvent {
+    pub recording: bool,
+    pub paused: bool,
+}
+
 pub struct RecordingState {
     pub service: Arc<Mutex<RecordingService>>,
 }
@@ -290,7 +296,7 @@ pub struct StartRecordingRequest {
 #[tauri::command]
 pub fn start_recording(
     request: StartRecordingRequest,
-    _app: AppHandle,
+    app: AppHandle,
     state: State<'_, RecordingState>,
     region_selector_controller: State<'_, RegionSelectorControllerState>,
 ) -> Result<(), String> {
@@ -334,26 +340,58 @@ pub fn start_recording(
             format!("Failed to lock recording service: {}", e)
         })?;
     
-    service.start_recording(mode, &request.output_path, show_cursor, quality, screen_id, record_mouse)
+    service
+        .start_recording(mode, &request.output_path, show_cursor, quality, screen_id, record_mouse)
         .map_err(|e| {
             log::error!("启动录制失败: {}", e);
+            // 尝试同步 UI：录制失败则回到未录制状态
+            let _ = app.emit(
+                "recording-state-changed",
+                RecordingUiStateEvent {
+                    recording: false,
+                    paused: false,
+                },
+            );
             e.to_string()
-        })
+        })?;
+
+    // 同步 UI：录制开始
+    let _ = app.emit(
+        "recording-state-changed",
+        RecordingUiStateEvent {
+            recording: true,
+            paused: false,
+        },
+    );
+
+    Ok(())
 }
 
 #[tauri::command]
-pub fn stop_recording(state: State<'_, RecordingState>) -> Result<(), String> {
+pub fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) -> Result<(), String> {
     log::info!("收到停止录制请求");
     let service = state.service.lock()
         .map_err(|e| {
             log::error!("锁定录制服务失败: {}", e);
             format!("Failed to lock recording service: {}", e)
         })?;
-    service.stop_recording()
+    service
+        .stop_recording()
         .map_err(|e| {
             log::error!("停止录制失败: {}", e);
             e.to_string()
-        })
+        })?;
+
+    // 同步 UI：录制停止
+    let _ = app.emit(
+        "recording-state-changed",
+        RecordingUiStateEvent {
+            recording: false,
+            paused: false,
+        },
+    );
+
+    Ok(())
 }
 
 #[tauri::command]
