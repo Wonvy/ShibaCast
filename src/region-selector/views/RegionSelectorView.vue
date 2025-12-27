@@ -18,12 +18,16 @@
         class="selection-resize-border"
         @mousedown.stop="handleBorderMouseDown"
         @mousemove="handleBorderMouseMove"
+        @dblclick.stop="handleResetSelection"
+        title="双击可重置选区位置"
       ></div>
 
       <!-- 中间移动图标 -->
       <div 
         class="move-icon"
         @mousedown.stop.prevent="startMove"
+        @dblclick.stop="handleResetSelection"
+        title="双击可重置选区位置"
       >
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 2V6M12 18V22M2 12H6M18 12H22" stroke="#4caf50" stroke-width="2" stroke-linecap="round"/>
@@ -35,20 +39,39 @@
       </div>
 
       <!-- 工具栏 -->
-      <div class="selection-toolbar" :class="{ outside: !isFullscreenRect }" @mousedown.stop>
-        <button class="toolbar-btn record-btn" type="button" @click.stop.prevent="handleRecordOrPause">
-          <svg v-if="!isRecording" width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" fill="#ff3b30" /></svg>
-          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="6" width="4" height="12" rx="1" fill="#ffffff" /><rect x="13" y="6" width="4" height="12" rx="1" fill="#ffffff" /></svg>
+      <div class="selection-toolbar" :style="toolbarStyle" @mousedown.stop>
+        <button 
+          class="toolbar-btn record-btn" 
+          type="button" 
+          :title="isRecording ? (isPaused ? '继续录制' : '暂停录制') : '开始录制'"
+          @click.stop.prevent="handleRecordOrPause"
+        >
+          <template v-if="!isRecording">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" fill="#ff3b30" /></svg>
+          </template>
+          <template v-else>
+            <!-- 继续按钮 (三角形) -->
+            <svg v-if="isPaused" width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M8 5V19L19 12L8 5Z" fill="#ffffff" /></svg>
+            <!-- 暂停按钮 (双竖线) -->
+            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="6" width="4" height="12" rx="1" fill="#ffffff" /><rect x="13" y="6" width="4" height="12" rx="1" fill="#ffffff" /></svg>
+          </template>
         </button>
-        <button class="toolbar-btn stop-btn" type="button" @click.stop.prevent="handleStopRecording"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" /></svg></button>
+        <button 
+          class="toolbar-btn stop-btn" 
+          type="button" 
+          title="结束并保存录制"
+          @click.stop.prevent="handleStopRecording"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" /></svg>
+        </button>
         
         <!-- 透明度滑块 -->
-        <div class="opacity-slider-wrapper" @mousedown.stop>
-          <input type="range" v-model.number="maskOpacity" min="0" max="0.9" step="0.01" class="opacity-slider" title="调整遮罩透明度" />
+        <div class="opacity-slider-wrapper" @mousedown.stop title="调整遮罩透明度">
+          <input type="range" v-model.number="maskOpacity" min="0" max="0.9" step="0.01" class="opacity-slider" />
         </div>
 
         <!-- 自定义应用选择器 -->
-        <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown">
+        <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown" :title="selectedApp || '点击选择目标应用'">
           <div class="selected-app-display">
             <template v-if="selectedApp">
               <img v-if="getSelectedAppIcon" :src="'data:image/png;base64,' + getSelectedAppIcon" class="app-icon" />
@@ -113,6 +136,47 @@ const toggleAppDropdown = async () => {
 
 const rectStyle = computed(() => selectionRect.value ? { left: `${selectionRect.value.x}px`, top: `${selectionRect.value.y}px`, width: `${selectionRect.value.width}px`, height: `${selectionRect.value.height}px` } : {})
 const isFullscreenRect = computed(() => selectionRect.value ? selectionRect.value.width > window.innerWidth - 50 : false)
+
+const toolbarStyle = computed(() => {
+  if (!selectionRect.value) return {}
+  const r = selectionRect.value
+  const toolbarHeight = 45
+  const toolbarWidth = 420
+  const margin = 8
+  
+  // 使用全屏幕（整个虚拟桌面）的尺寸，而不是单个窗口的 innerWidth
+  // 这样在多屏环境下，位置计算会更准确
+  const screens = allScreens.value
+  const minX = Math.min(...screens.map(s => s.x))
+  const minY = Math.min(...screens.map(s => s.y))
+  const maxX = Math.max(...screens.map(s => s.x + s.width))
+  const maxY = Math.max(...screens.map(s => s.y + s.height))
+  
+  const sf = windowScaleFactor.value || 1
+  const virtualWidth = (maxX - minX) / sf
+  const virtualHeight = (maxY - minY) / sf
+  
+  const style: any = { left: '0px' }
+  
+  // 1. 垂直定位：如果下方空间不足，则移到选区内部底部
+  if (r.y + r.height + toolbarHeight + margin > virtualHeight) {
+    style.bottom = `${margin}px`
+  } else {
+    style.bottom = `-${toolbarHeight + margin}px`
+  }
+  
+  // 2. 水平定位：修正靠近右边缘时的溢出
+  // 注意：toolbarWidth 是逻辑像素
+  if (r.x + toolbarWidth > virtualWidth - margin) {
+    const offset = (virtualWidth - margin) - (r.x + toolbarWidth)
+    style.left = `${Math.min(0, offset)}px`
+  } else if (r.x < margin) {
+    style.left = `${margin - r.x}px`
+  }
+  
+  return style
+})
+
 const maskStyle = computed(() => ({ backgroundColor: `rgba(0, 0, 0, ${maskOpacity.value})` }))
 const holeStyle = computed(() => {
   if (!selectionRect.value) return {}
@@ -218,31 +282,82 @@ const updateMagnifierContent = async () => {
   }
 
   const cx = tx - Math.floor(cs / 2), cy = ty - Math.floor(cs / 2)
-  const dx = Math.round(magnifierSize / 2 - (tx - cx) * (zoom / sf)), dy = Math.round(magnifierSize / 2 - (ty - cy) * (zoom / sf))
 
   try {
     isCapturing = true
+    // 捕获一个很小的物理像素区域
     const frame = await ipc.captureScreenRegionRaw(Math.round(cx), Math.round(cy), Math.round(cs), Math.round(cs))
     if (frame) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, magnifierSize, magnifierSize)
       const img = new ImageData(new Uint8ClampedArray(atob(frame.rgba_base64).split('').map(c => c.charCodeAt(0))), frame.width, frame.height)
       const temp = document.createElement('canvas'); temp.width = frame.width; temp.height = frame.height; temp.getContext('2d')!.putImageData(img, 0, 0)
-      ctx.imageSmoothingEnabled = false; ctx.drawImage(temp, dx, dy, cs * zoom, cs * zoom)
+      
+      // 关键修复：强制拉伸绘制，确保放大效果明显
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(temp, 0, 0, frame.width, frame.height, 0, 0, magnifierSize, magnifierSize)
+      
       drawMagnifierUI(tx, ty)
     }
   } catch {} finally { isCapturing = false }
 }
 
-const drawMagnifierUI = (mx: number, my: number) => {
+const drawMagnifierUI = (tx: number, ty: number) => {
   const ctx = magnifierOverlayCanvas.value?.getContext('2d'); if (!ctx) return
   if (magnifierOverlayCanvas.value!.width !== magnifierSize) magnifierOverlayCanvas.value!.width = magnifierOverlayCanvas.value!.height = magnifierSize
   ctx.clearRect(0, 0, magnifierSize, magnifierSize)
-  ctx.save(); ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'; ctx.setLineDash([4, 4]); const c = magnifierSize / 2
-  ctx.beginPath(); ctx.moveTo(0, c); ctx.lineTo(magnifierSize, c); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(c, 0); ctx.lineTo(c, magnifierSize); ctx.stroke()
+  
+  const sf = windowScaleFactor.value
+  const zoom = magnifierZoom.value
+  const r = selectionRect.value
+  if (!r) return
+
+  const minX = Math.min(...allScreens.value.map(s => s.x))
+  const minY = Math.min(...allScreens.value.map(s => s.y))
+
+  // 计算选区在物理像素下的四边位置
+  const left = minX + r.x * sf
+  const top = minY + r.y * sf
+  const right = left + r.width * sf
+  const bottom = top + r.height * sf
+
+  const centerX = magnifierSize / 2
+  const centerY = magnifierSize / 2
+
+  // 物理像素转放大镜画布坐标
+  const toCanvasX = (px: number) => centerX + (px - tx) * (zoom / sf)
+  const toCanvasY = (py: number) => centerY + (py - ty) * (zoom / sf)
+
+  ctx.save()
+  
+  // 1. 绘制选区边缘十字线 (绿色)
+  ctx.strokeStyle = '#4caf50'
+  ctx.setLineDash([3, 3])
+  ctx.lineWidth = 1.5
+
+  const lx = toCanvasX(left), rx = toCanvasX(right)
+  const ty_c = toCanvasY(top), by = toCanvasY(bottom)
+
+  // 只有在放大镜视野内的边才画线
+  if (lx >= 0 && lx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, magnifierSize); ctx.stroke() }
+  if (rx >= 0 && rx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(rx, 0); ctx.lineTo(rx, magnifierSize); ctx.stroke() }
+  if (ty_c >= 0 && ty_c <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, ty_c); ctx.lineTo(magnifierSize, ty_c); ctx.stroke() }
+  if (by >= 0 && by <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(magnifierSize, by); ctx.stroke() }
+
+  // 2. 绘制中心准星 (蓝色)
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'
+  ctx.setLineDash([5, 5])
+  ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(0, centerY); ctx.lineTo(magnifierSize, centerY); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(centerX, 0); ctx.lineTo(centerX, magnifierSize); ctx.stroke()
+
   ctx.restore()
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, 80, 20); ctx.fillStyle = '#4caf50'; ctx.font = '10px monospace'
-  ctx.fillText(`${Math.round(mx)},${Math.round(my)}`, 5, 14)
+
+  // 3. 坐标文字显示
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'
+  ctx.fillRect(0, 0, 110, 20)
+  ctx.fillStyle = '#4caf50'
+  ctx.font = '11px monospace'
+  ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5, 14)
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -264,31 +379,106 @@ const handleKeyDown = (e: KeyboardEvent) => {
 
 const handleMouseLeaveInteractive = () => {}
 const toggleWindowPick = () => {}
-const handleRecordOrPause = () => {}
-const handleStopRecording = () => ipc.stopRecording()
+const handleRecordOrPause = async () => {
+  if (!selectionRect.value) return
+  
+  if (isRecording.value) {
+    // 切换暂停状态
+    const newPaused = !isPaused.value
+    await ipc.setRecordingUiState(true, newPaused)
+  } else {
+    try {
+      const sf = windowScaleFactor.value
+      const minX = Math.min(...allScreens.value.map(s => s.x))
+      const minY = Math.min(...allScreens.value.map(s => s.y))
+      
+      await ipc.startRecording({
+        mode: 'region',
+        rect: {
+          x: Math.round(selectionRect.value.x * sf + minX),
+          y: Math.round(selectionRect.value.y * sf + minY),
+          width: Math.round(selectionRect.value.width * sf),
+          height: Math.round(selectionRect.value.height * sf)
+        },
+        window_id: null,
+        output_path: '' 
+      })
+    } catch (err) {
+      console.error('开始录制失败:', err)
+    }
+  }
+}
+
+const handleStopRecording = () => {
+  ipc.stopRecording().catch(err => console.error('停止录制失败:', err))
+}
+
 const handleAppSelect = () => syncRegion()
-const selectApp = (app: ipc.AppInfo) => {
+
+const handleResetSelection = () => {
+  const screens = allScreens.value
+  if (screens.length === 0) return
+  
+  const primary = screens.find(s => s.is_primary) || screens[0]
+  const sf = windowScaleFactor.value || 1
+  const w = Math.round((primary.width / sf) * 0.6)
+  const h = Math.round((primary.height / sf) * 0.6)
+  const minX = Math.min(...screens.map(s => s.x))
+  const minY = Math.min(...screens.map(s => s.y))
+  const x = Math.round((primary.x - minX) / sf + (primary.width / sf - w) / 2)
+  const y = Math.round((primary.y - minY) / sf + (primary.height / sf - h) / 2)
+  
+  selectionRect.value = { x, y, width: w, height: h }
+  syncRegion()
+}
+
+const syncRegion = () => {
+  if (!selectionRect.value) return
+  ipc.regionSelected(selectionRect.value)
+}
+
+const selectApp = async (app: ipc.AppInfo) => {
   selectedApp.value = app.name
   showAppDropdown.value = false
   
-  // 自动调整选区大小和位置以匹配目标应用
   if (app.windows && app.windows.length > 0) {
-    const win = app.windows[0] // 默认取该应用的主窗口
+    const win = app.windows[0]
     const sf = windowScaleFactor.value
     
-    // 计算虚拟桌面的物理原点（处理多屏情况）
+    // 关键：重新同步屏幕信息，确保坐标换算基准无误
+    allScreens.value = await ipc.getScreens()
     const minX = Math.min(...allScreens.value.map(s => s.x))
     const minY = Math.min(...allScreens.value.map(s => s.y))
     
-    // 将后端的全局物理像素转换为前端的逻辑像素
+    // 修正 Windows 10/11 的 DWM 阴影边框
+    // 这些边框在系统 API 中被计入窗口大小，但在视觉上是透明的
+    let offsetX = 0;
+    let offsetY = 0;
+    let widthCorrection = 0;
+    let heightCorrection = 0;
+
+    if (win.is_maximized) {
+      // 最大化窗口：Windows 会将窗口延伸到屏幕外约 8px 以隐藏边框
+      offsetX = 8;
+      offsetY = 8;
+      widthCorrection = -16;
+      heightCorrection = -16;
+    } else {
+      // 普通窗口：补偿 7px-8px 的隐形阴影区域
+      // 经过对截图分析，顶部也存在微小的透明判定区，通常为 0~2px
+      offsetX = 8;
+      offsetY = 0; 
+      widthCorrection = -16;
+      heightCorrection = -8;
+    }
+
     selectionRect.value = {
-      x: (win.rect.x - minX) / sf,
-      y: (win.rect.y - minY) / sf,
-      width: win.rect.width / sf,
-      height: win.rect.height / sf
+      x: (win.rect.x - minX + offsetX) / sf,
+      y: (win.rect.y - minY + offsetY) / sf,
+      width: (win.rect.width + widthCorrection) / sf,
+      height: (win.rect.height + heightCorrection) / sf
     }
     
-    // 立即同步更新
     syncRegion()
   } else {
     handleAppSelect()
@@ -308,6 +498,13 @@ const closeAppDropdown = (e: MouseEvent) => {
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('mousedown', closeAppDropdown)
+  
+  // 监听录制状态变化，同步 UI 按钮
+  ipc.onRecordingStateChanged((state) => {
+    isRecording.value = state.recording
+    isPaused.value = state.paused
+  })
+  
   allScreens.value = await ipc.getScreens()
   windowScaleFactor.value = await (getCurrentWindow() as any).scaleFactor()
   
@@ -340,23 +537,64 @@ onUnmounted(() => {
 .magnifier { position: fixed; border-radius: 50%; border: 2px solid #4caf50; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 10000; background: #000; }
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
-.selection-toolbar { position: absolute; left: 0; bottom: -50px; display: flex; align-items: center; gap: 8px; background: #111; padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(0,0,0,0.8); }
-.toolbar-btn { background: #333; border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: background 0.2s; }
-.toolbar-btn:hover { background: #444; }
+.selection-toolbar { position: absolute; left: 0; bottom: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; }
+.toolbar-btn { 
+  background: rgba(255, 255, 255, 0.1); 
+  border: none; 
+  color: white; 
+  cursor: pointer; 
+  padding: 6px; 
+  border-radius: 4px; 
+  display: flex; 
+  align-items: center; 
+  justify-content: center; 
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
+}
+.toolbar-btn:hover { 
+  background: rgba(255, 255, 255, 0.25); 
+  transform: scale(1.1); 
+}
+.toolbar-btn:active { 
+  transform: scale(0.9); 
+}
 .toolbar-btn.active { background: #4caf50; }
 
-.opacity-slider-wrapper { display: flex; align-items: center; padding: 0 4px; border-left: 1px solid rgba(255,255,255,0.1); margin-left: 4px; }
+.record-btn:hover svg circle { fill: #ff5c5c; }
+.stop-btn:hover svg rect { fill: #f0f0f0; }
+
+.opacity-slider-wrapper { display: flex; align-items: center; padding: 0 4px; border-left: 1px solid rgba(255,255,255,0.2); margin-left: 4px; transition: opacity 0.2s; }
+.opacity-slider-wrapper:hover { opacity: 0.8; }
 .opacity-slider { width: 80px; height: 4px; cursor: pointer; accent-color: #4caf50; }
 
-.custom-app-selector { position: relative; min-width: 120px; max-width: 200px; height: 28px; background: #222; border-radius: 4px; cursor: pointer; user-select: none; font-size: 12px; color: white; display: flex; align-items: center; padding: 0 8px; border: 1px solid rgba(255,255,255,0.1); }
+.custom-app-selector { 
+  position: relative; 
+  min-width: 120px; 
+  max-width: 200px; 
+  height: 28px; 
+  background: rgba(255, 255, 255, 0.1); 
+  border-radius: 4px; 
+  cursor: pointer; 
+  user-select: none; 
+  font-size: 12px; 
+  color: white; 
+  display: flex; 
+  align-items: center; 
+  padding: 0 8px; 
+  border: 1px solid rgba(255,255,255,0.2); 
+  transition: all 0.2s;
+}
+.custom-app-selector:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.4);
+}
 .selected-app-display { display: flex; align-items: center; gap: 6px; width: 100%; }
 .selected-app-display span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .app-icon { width: 16px; height: 16px; object-fit: contain; }
 .app-icon-placeholder { width: 16px; height: 16px; background: rgba(255,255,255,0.1); border-radius: 2px; }
 .dropdown-arrow { margin-left: 4px; opacity: 0.7; }
-.app-dropdown-list { position: absolute; bottom: 34px; left: 0; width: 100%; min-width: 180px; max-height: 300px; background: #222; border: 1px solid #444; border-radius: 6px; overflow-y: auto; z-index: 1000; box-shadow: 0 -4px 12px rgba(0,0,0,0.8); }
+.app-dropdown-list { position: absolute; bottom: 34px; left: 0; width: 100%; min-width: 180px; max-height: 300px; background: rgba(0, 0, 0, 0.9); border: 1px solid #444; border-radius: 6px; overflow-y: auto; z-index: 1000; box-shadow: 0 -4px 16px rgba(0,0,0,1); }
 .app-option { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; transition: background 0.2s; }
-.app-option:hover { background: #333; }
+.app-option:hover { background: #222; }
 .app-option.active { background: #1a4a1c; }
 .app-option span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

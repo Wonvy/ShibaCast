@@ -440,39 +440,37 @@ const startRecording = async () => {
 
 const handlePauseRecording = async () => {
   try {
-    // TODO: 实现暂停功能
-    isPaused.value = true
-    // 广播 UI 状态（region-selector 工具栏需要切换成“播放”）
-    ipc.setRecordingUiState(true, true).catch(err => console.error('Failed to set recording ui state (pause):', err))
-    // 暂停时继续显示绿色边框窗口，方便调整区域
+    // 统一切换到暂停状态
+    await ipc.setRecordingUiState(true, true)
+    
+    // 暂停时如果是在全屏/区域模式，显示区域选择器方便微调
     if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
       try {
         await ipc.showRegionSelector()
         isSelectingRegion.value = true
       } catch (err) {
-        console.error('Failed to show region selector on pause:', err)
+        console.error('暂停时显示区域选择器失败:', err)
       }
     }
   } catch (error: any) {
-    console.error('Failed to pause recording:', error)
+    console.error('暂停录制失败:', error)
   }
 }
 
 const handleResumeRecording = async () => {
   try {
-    // TODO: 实现恢复功能
-    isPaused.value = false
-    // 广播 UI 状态（工具栏切回“暂停/停止”）
-    ipc.setRecordingUiState(true, false).catch(err => console.error('Failed to set recording ui state (resume):', err))
-    // 继续录制时隐藏绿色边框窗口，避免遮挡/干扰
+    // 统一切换到继续录制状态
+    await ipc.setRecordingUiState(true, false)
+    
+    // 继续录制时隐藏区域选择器，避免干扰
     try {
       await ipc.closeRegionSelector()
       isSelectingRegion.value = false
     } catch (err) {
-      console.error('Failed to close region selector on resume:', err)
+      console.error('继续录制时隐藏区域选择器失败:', err)
     }
   } catch (error: any) {
-    console.error('Failed to resume recording:', error)
+    console.error('恢复录制失败:', error)
   }
 }
 
