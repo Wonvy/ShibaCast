@@ -33,28 +33,25 @@
       </div>
     </div>
 
-    <!-- 显示选项 - 单独一行 -->
+    <!-- 悬浮窗布局调整 - 单独一行 -->
     <div class="config-card-full">
       <div class="card-title">
         <EyeIcon class="icon-xs" />
-        <span>显示选项</span>
+        <span>悬浮窗布局调整</span>
       </div>
       <div class="card-content-horizontal">
         <div class="setting-item-sm">
-          <span>悬浮窗开关</span>
+          <span>进入调整模式</span>
           <label class="toggle-sm">
-            <input type="checkbox" v-model="overlayVisible" @change="toggleOverlay" />
+            <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
             <span class="slider"></span>
           </label>
         </div>
-        <div class="setting-item-sm">
-          <span>位置锁定</span>
-          <label class="toggle-sm">
-            <input type="checkbox" :checked="settingsStore.overlayLocked" @change="handleToggleLocked" />
-            <span class="slider"></span>
-          </label>
+        <div class="adjustment-hint" v-if="layoutAdjustmentMode">
+          <SparklesIcon class="icon-xs pulse" />
+          <span>现在可以拖拽悬浮窗位置或拉伸边缘调整大小</span>
         </div>
-        <button @click="testShortcut" class="btn-ghost-xs">发送测试按键</button>
+        <button @click="testShortcut" class="btn-ghost-xs" v-else>发送测试按键</button>
       </div>
     </div>
 
@@ -138,9 +135,26 @@ import {
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
 const settingsStore = useSettingsStore()
-const overlayVisible = ref(false)
+const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
+
+const handleLayoutAdjustmentChange = async () => {
+  if (layoutAdjustmentMode.value) {
+    // 进入调整模式：显示并解锁（允许拖拽和缩放）
+    await ipc.overlayShow()
+    await ipc.overlaySetLocked(false)
+    settingsStore.setOverlayLocked(false)
+    // 通知悬浮层进入调整模式（显示边框等）
+    await emit('adjustment-mode-changed', { active: true })
+  } else {
+    // 退出调整模式：锁定
+    await ipc.overlaySetLocked(true)
+    settingsStore.setOverlayLocked(true)
+    // 通知悬浮层退出调整模式
+    await emit('adjustment-mode-changed', { active: false })
+  }
+}
 
 const keyDisplayStyles = [
   { value: 'default' as KeyDisplayStyle, label: '默认' },
@@ -168,15 +182,6 @@ const currentShortcuts = computed(() => {
   return Array.from(shortcutMap.values())
 })
 
-const toggleOverlay = async () => {
-  if (overlayVisible.value) {
-    await ipc.overlayShow()
-    await ipc.overlaySetLocked(settingsStore.overlayLocked)
-  } else {
-    await ipc.overlayHide()
-  }
-}
-
 import { emit } from '@tauri-apps/api/event'
 
 const selectStyle = async (style: KeyDisplayStyle) => {
@@ -187,36 +192,24 @@ const selectStyle = async (style: KeyDisplayStyle) => {
 }
 
 const testShortcut = async () => {
-  if (!overlayVisible.value) {
-    overlayVisible.value = true
-    await ipc.overlayShow()
-    await new Promise(resolve => setTimeout(resolve, 500))
-  }
-  await ipc.testKeyEvent(['Control', 'S'], '测试显示')
+  await ipc.overlayShow()
+  await ipc.testKeyEvent(['ControlLeft', 'KeyS'], '测试显示')
 }
 
 const handleStart = async () => {
   try {
     await sessionStore.start()
     await ipc.overlayShow()
-    overlayVisible.value = true
   } catch (e) { console.error(e) }
 }
 
 const handleStop = async () => {
   await sessionStore.stop()
   await ipc.overlayHide()
-  overlayVisible.value = false
 }
 
 const handlePause = () => sessionStore.pause()
 const handleResume = () => sessionStore.resume()
-
-const handleToggleLocked = async () => {
-  const newLocked = !settingsStore.overlayLocked
-  settingsStore.setOverlayLocked(newLocked)
-  await ipc.overlaySetLocked(newLocked)
-}
 
 const getStatusText = () => {
   if (!sessionStore.isActive) return '未监听'
@@ -383,6 +376,19 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
+.adjustment-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--accent);
+  animation: fadeIn 0.3s ease-out;
+}
+
+.pulse {
+  animation: pulse 1.5s infinite;
+}
+
 .btn-ghost-xs {
   padding: 0.4rem 0.8rem;
   background: transparent;
@@ -420,7 +426,7 @@ onUnmounted(() => {
 .style-dropdown {
   flex: 1;
   padding: 0.5rem 0.75rem;
-  background: var(--bg-tertiary);
+  background: transparent;
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-primary);
@@ -468,26 +474,12 @@ onUnmounted(() => {
 
 .preview-stage {
   width: 100%;
-  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  overflow: hidden;
-  border: 1px solid var(--border);
   min-height: 120px;
-}
-
-.preview-default {
-  background: #1a1a1a;
-}
-
-.preview-3d {
-  background: #1a1a1a;
-}
-
-.preview-apple {
-  background: #f5f5f7;
+  background: transparent;
 }
 
 .preview-hint { text-align: center; font-size: 0.65rem; color: var(--text-tertiary); }

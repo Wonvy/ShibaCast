@@ -1,9 +1,20 @@
 <template>
-  <div class="overlay-view">
+  <div 
+    class="overlay-view"
+    :class="{ 'adjustment-active': isAdjustmentMode }"
+    @mousedown="handleGlobalMouseDown"
+  >
+    <!-- 调整模式下的背景指示 -->
+    <div v-if="isAdjustmentMode" class="adjustment-overlay">
+      <div class="adjustment-label">
+        <SparklesIcon class="icon-sm" />
+        <span>布局调整模式：可拖拽中心及拉伸边缘</span>
+      </div>
+    </div>
+
     <div 
       class="key-center"
-      :class="{ 'draggable': canDrag, 'locked': !canDrag }"
-      @mousedown="startDrag"
+      :class="{ 'draggable': canDrag || isAdjustmentMode, 'locked': !canDrag && !isAdjustmentMode }"
     >
       <KeyDisplay />
     </div>
@@ -19,117 +30,44 @@ import * as ipc from '@/shared/ipc'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useSettingsStore } from '@/shared/stores/settings'
+import { SparklesIcon } from '@heroicons/vue/24/outline'
 import type { KeyDisplayStyle } from '@/shared/types'
 
 const settingsStore = useSettingsStore()
 const cameraEnabled = ref(false)
-const isDragging = ref(false)
-const dragStart = ref<{ x: number; y: number } | null>(null)
-const windowPosition = ref<{ x: number; y: number }>({ x: 0, y: 0 })
+const isAdjustmentMode = ref(false)
 
 const canDrag = computed(() => !settingsStore.overlayLocked)
 
-// 防抖函数，避免频繁更新位置
-let positionUpdateTimer: ReturnType<typeof setTimeout> | null = null
-
-const startDrag = async (e: MouseEvent) => {
+const handleGlobalMouseDown = async (e: MouseEvent) => {
   if (e.button !== 0) return // 只处理左键
-  if (!canDrag.value) return // 如果锁定则不处理拖拽
   
-  isDragging.value = true
-  dragStart.value = { x: e.clientX, y: e.clientY }
-  
-  try {
-    const window = getCurrentWindow()
-    const position = await window.outerPosition()
-    windowPosition.value = { x: position.x, y: position.y }
-  } catch (error) {
-    console.error('Failed to get window position:', error)
-  }
-  
-  // 添加全局事件监听
-  document.addEventListener('mousemove', handleDragMove)
-  document.addEventListener('mouseup', handleDragEnd)
-  
-  e.preventDefault()
-  e.stopPropagation()
-}
-
-const handleDragMove = async (e: MouseEvent) => {
-  if (!isDragging.value || !dragStart.value) return
-  
-  const deltaX = e.clientX - dragStart.value.x
-  const deltaY = e.clientY - dragStart.value.y
-  
-  const newX = windowPosition.value.x + deltaX
-  const newY = windowPosition.value.y + deltaY
-  
-  // 使用防抖，每 50ms 更新一次位置
-  if (positionUpdateTimer) {
-    clearTimeout(positionUpdateTimer)
-  }
-  
-  positionUpdateTimer = setTimeout(async () => {
+  // 调整模式下，允许拖拽整个窗口
+  if (isAdjustmentMode.value) {
     try {
-      await ipc.overlaySetPosition(newX, newY)
-      windowPosition.value = { x: newX, y: newY }
-      // 更新 dragStart，使下一次移动基于新位置
-      if (dragStart.value) {
-        dragStart.value.x = e.clientX
-        dragStart.value.y = e.clientY
-      }
+      const window = getCurrentWindow()
+      await window.startDragging()
     } catch (error) {
-      console.error('Failed to update window position:', error)
+      console.error('Failed to start dragging:', error)
     }
-  }, 50)
-  
-  e.preventDefault()
-}
-
-const handleDragEnd = () => {
-  // 移除全局事件监听
-  document.removeEventListener('mousemove', handleDragMove)
-  document.removeEventListener('mouseup', handleDragEnd)
-  
-  if (positionUpdateTimer) {
-    clearTimeout(positionUpdateTimer)
-    positionUpdateTimer = null
   }
-  
-  isDragging.value = false
-  dragStart.value = null
 }
-
-const onDrag = () => {
-  // 这个方法现在不需要了，但保留以避免模板错误
-}
-
-const endDrag = () => {
-  handleDragEnd()
-}
-
-import { listen } from '@tauri-apps/api/event'
 
 onMounted(async () => {
   // 监听键盘事件
-  const unlisten = await ipc.onKeyEvent((event) => {
+  const unlisten = await ipc.onKeyEvent((_event) => {
     // 事件由 KeyDisplay 组件处理
   })
   
   // 监听风格变化事件
   const unlistenStyle = await listen<{ style: KeyDisplayStyle }>('style-changed', (event) => {
-    console.log('Style changed event received:', event.payload.style)
     settingsStore.setKeyDisplayStyle(event.payload.style)
   })
-  
-  // 获取初始窗口位置
-  try {
-    const window = getCurrentWindow()
-    const position = await window.outerPosition()
-    windowPosition.value = { x: position.x, y: position.y }
-  } catch (error) {
-    console.error('Failed to get initial window position:', error)
-  }
+
+  // 监听调整模式变化
+  const unlistenAdjustment = await listen<{ active: boolean }>('adjustment-mode-changed', (event) => {
+    isAdjustmentMode.value = event.payload.active
+  })
   
   // 监听锁定状态变化
   watch(() => settingsStore.overlayLocked, async (locked) => {
@@ -137,11 +75,9 @@ onMounted(async () => {
   })
   
   onUnmounted(() => {
-    if (positionUpdateTimer) {
-      clearTimeout(positionUpdateTimer)
-    }
     unlisten()
     unlistenStyle()
+    unlistenAdjustment()
   })
 })
 </script>
@@ -161,47 +97,38 @@ body {
   width: 100vw;
   height: 100vh;
   position: relative;
-  pointer-events: none;
+  pointer-events: none; /* 默认穿透 */
   background-color: transparent;
+  transition: border 0.3s ease;
 }
 
-.drag-handle {
+/* 调整模式样式 */
+.overlay-view.adjustment-active {
+  pointer-events: auto; /* 调整模式下接收点击 */
+  background: rgba(94, 106, 210, 0.05);
+  border: 2px dashed var(--accent);
+}
+
+.adjustment-overlay {
   position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 60px;
-  height: 30px;
-  background: rgba(26, 26, 26, 0.7);
-  border: 1px solid rgba(74, 158, 255, 0.3);
-  border-radius: 6px;
-  pointer-events: auto;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
-  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
-  user-select: none;
+  pointer-events: none;
 }
 
-.drag-handle {
-  cursor: move;
-}
-
-.drag-handle.locked {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.drag-handle:hover:not(.locked) {
-  background: rgba(26, 26, 26, 0.9);
-  border-color: rgba(74, 158, 255, 0.6);
-}
-
-.drag-handle-icon {
-  width: 16px;
-  height: 16px;
-  color: rgba(94, 106, 210, 0.8);
+.adjustment-label {
+  background: var(--accent);
+  color: white;
+  padding: 0.4rem 0.8rem;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  box-shadow: 0 4px 12px rgba(94, 106, 210, 0.3);
 }
 
 .key-center {
@@ -209,12 +136,11 @@ body {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  pointer-events: none;
-  transition: transform 0.2s ease;
+  pointer-events: none; /* 按键显示不应该拦截点击，除非是调整模式 */
 }
 
 .key-center.draggable {
-  pointer-events: auto;
+  pointer-events: auto; /* 只有在可拖拽时才接收点击 */
   cursor: move;
 }
 
@@ -222,12 +148,7 @@ body {
   cursor: default;
 }
 
-.key-center.draggable:hover {
-  transform: translate(-50%, -50%) scale(1.02);
-}
-
-.drag-handle {
-  display: none;
-}
+/* 动画 */
+.icon-sm { width: 14px; height: 14px; }
 </style>
 

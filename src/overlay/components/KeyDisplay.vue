@@ -206,7 +206,6 @@ onMounted(async () => {
   background: rgba(26, 26, 26, 0.95);
   border: 2px solid var(--accent);
   border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(74, 158, 255, 0.3), 0 0 0 1px rgba(74, 158, 255, 0.1);
   backdrop-filter: blur(15px);
   min-width: 140px;
   overflow: hidden;
@@ -293,15 +292,12 @@ onMounted(async () => {
 @keyframes pulse {
   0% {
     transform: scale(0.95);
-    box-shadow: 0 4px 20px rgba(74, 158, 255, 0.3), 0 0 0 1px rgba(74, 158, 255, 0.1);
   }
   50% {
     transform: scale(1.05);
-    box-shadow: 0 8px 30px rgba(74, 158, 255, 0.5), 0 0 0 3px rgba(74, 158, 255, 0.3);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 4px 20px rgba(74, 158, 255, 0.3), 0 0 0 1px rgba(74, 158, 255, 0.1);
   }
 }
 
@@ -340,7 +336,6 @@ onMounted(async () => {
   border: none;
   border-radius: 8px;
   box-shadow: 
-    0 8px 16px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 0 0 1px rgba(0, 0, 0, 0.3);
   transform-style: preserve-3d;
@@ -372,29 +367,18 @@ onMounted(async () => {
 .key-item.style-3d:active {
   transform: translateY(1px) translateZ(0);
   box-shadow: 
-    0 1px 2px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(0, 0, 0, 0.2);
+    0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 @keyframes pulse3d {
   0% {
     transform: scale(0.95) translateZ(0);
-    box-shadow: 
-      0 8px 16px rgba(0, 0, 0, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
   50% {
     transform: scale(1.05) translateZ(10px);
-    box-shadow: 
-      0 12px 24px rgba(0, 0, 0, 0.5),
-      inset 0 1px 0 rgba(255, 255, 255, 0.15),
-      0 0 20px rgba(74, 158, 255, 0.3);
   }
   100% {
     transform: scale(1) translateZ(0);
-    box-shadow: 
-      0 8px 16px rgba(0, 0, 0, 0.4),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 }
 
@@ -403,9 +387,6 @@ onMounted(async () => {
   background: rgba(255, 255, 255, 0.95);
   border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 12px;
-  box-shadow: 
-    0 4px 12px rgba(0, 0, 0, 0.15),
-    0 0 0 0.5px rgba(0, 0, 0, 0.05);
   backdrop-filter: blur(20px) saturate(180%);
   min-width: 140px;
 }

@@ -43,6 +43,9 @@ impl OverlayService {
     pub fn set_locked(&self, locked: bool) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(window) = self.app_handle.get_webview_window("overlay") {
             window.set_ignore_cursor_events(locked)?;
+            // 锁定后不允许调整大小，解锁后允许
+            window.set_resizable(!locked)?;
+            
             *self.app_state.overlay_state.write().unwrap() = {
                 let mut state = self.app_state.overlay_state.read().unwrap().clone();
                 state.locked = locked;
