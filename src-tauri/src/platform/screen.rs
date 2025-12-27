@@ -61,8 +61,10 @@ impl ScreenDetector for UnsupportedScreenDetector {
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use super::{ScreenDetector, ScreenInfo};
-    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY};
     use windows::Win32::Foundation::{LPARAM, BOOL};
+    use windows::Win32::Graphics::Gdi::EnumDisplayDevicesW;
+    use windows::Win32::Graphics::Gdi::DISPLAY_DEVICEW;
 
     pub struct WindowsScreenDetector;
 
@@ -70,6 +72,30 @@ mod windows_impl {
         pub fn new() -> Self {
             Self
         }
+    }
+
+    fn get_monitor_name(device_name: &[u16]) -> String {
+        let mut device = DISPLAY_DEVICEW {
+            cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+
+        unsafe {
+            // 首先枚举显示适配器
+            if EnumDisplayDevicesW(
+                windows::core::PCWSTR(device_name.as_ptr()),
+                0,
+                &mut device,
+                0,
+            ).as_bool() {
+                let name = String::from_utf16_lossy(&device.DeviceString);
+                let trimmed = name.trim_matches(char::from(0)).trim().to_string();
+                if !trimmed.is_empty() {
+                    return trimmed;
+                }
+            }
+        }
+        "未知显示器".to_string()
     }
 
     impl ScreenDetector for WindowsScreenDetector {
@@ -111,26 +137,31 @@ mod windows_impl {
                 return Ok(None);
             }
 
-            let mut monitor_info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            let mut monitor_info = MONITORINFOEXW {
+                monitorInfo: MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFOEXW>() as u32,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
 
             unsafe {
-                let result = GetMonitorInfoW(hmonitor, &mut monitor_info);
+                let result = GetMonitorInfoW(hmonitor, &mut monitor_info.monitorInfo);
                 if !result.as_bool() {
                     return Ok(None);
                 }
             }
 
+            let name = get_monitor_name(&monitor_info.szDevice);
+
             let screen = ScreenInfo {
                 id: 0,
-                name: format!("Monitor {}", hmonitor.0),
-                x: monitor_info.rcMonitor.left,
-                y: monitor_info.rcMonitor.top,
-                width: (monitor_info.rcMonitor.right - monitor_info.rcMonitor.left) as u32,
-                height: (monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top) as u32,
-                is_primary: (monitor_info.dwFlags & 1) != 0, // MONITORINFOF_PRIMARY
+                name,
+                x: monitor_info.monitorInfo.rcMonitor.left,
+                y: monitor_info.monitorInfo.rcMonitor.top,
+                width: (monitor_info.monitorInfo.rcMonitor.right - monitor_info.monitorInfo.rcMonitor.left) as u32,
+                height: (monitor_info.monitorInfo.rcMonitor.bottom - monitor_info.monitorInfo.rcMonitor.top) as u32,
+                is_primary: (monitor_info.monitorInfo.dwFlags & 1) != 0, // MONITORINFOF_PRIMARY
             };
 
             Ok(Some(screen))
@@ -145,21 +176,26 @@ mod windows_impl {
     ) -> BOOL {
         let screens = &mut *(lparam.0 as *mut Vec<ScreenInfo>);
         
-        let mut monitor_info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        let mut monitor_info = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
             ..Default::default()
         };
 
-        let result = GetMonitorInfoW(hmonitor, &mut monitor_info);
+        let result = GetMonitorInfoW(hmonitor, &mut monitor_info.monitorInfo);
         if result.as_bool() {
+            let name = get_monitor_name(&monitor_info.szDevice);
+            
             screens.push(ScreenInfo {
                 id: screens.len() as u32,
-                name: format!("Monitor {}", hmonitor.0),
-                x: monitor_info.rcMonitor.left,
-                y: monitor_info.rcMonitor.top,
-                width: (monitor_info.rcMonitor.right - monitor_info.rcMonitor.left) as u32,
-                height: (monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top) as u32,
-                is_primary: (monitor_info.dwFlags & 1) != 0,
+                name,
+                x: monitor_info.monitorInfo.rcMonitor.left,
+                y: monitor_info.monitorInfo.rcMonitor.top,
+                width: (monitor_info.monitorInfo.rcMonitor.right - monitor_info.monitorInfo.rcMonitor.left) as u32,
+                height: (monitor_info.monitorInfo.rcMonitor.bottom - monitor_info.monitorInfo.rcMonitor.top) as u32,
+                is_primary: (monitor_info.monitorInfo.dwFlags & 1) != 0,
             });
         }
 

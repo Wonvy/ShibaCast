@@ -41,7 +41,7 @@ export interface RecordingRect {
 }
 
 export interface StartRecordingRequest {
-  mode: 'fullscreen' | 'region' | 'window'
+  mode: 'fullscreen' | 'region'
   rect: RecordingRect | null
   window_id: string | null
   output_path: string
@@ -74,6 +74,9 @@ export const stopRecording = (): Promise<void> => invoke('stop_recording')
 
 export const setRecordingUiState = (recording: boolean, paused: boolean): Promise<void> =>
   invoke('set_recording_ui_state', { recording, paused })
+
+export const setRegionSelectorRect = (rect: RecordingRect): Promise<void> =>
+  invoke('set_region_selector_rect', { rect })
 
 export const getWindows = (): Promise<WindowInfo[]> => invoke('get_windows')
 export const focusWindow = (windowId: string): Promise<void> => invoke('focus_window', { windowId })

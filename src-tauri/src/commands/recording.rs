@@ -29,6 +29,12 @@ pub fn set_recording_ui_state(app: AppHandle, recording: bool, paused: bool) -> 
     Ok(())
 }
 
+#[tauri::command]
+pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(), String> {
+    let _ = app.emit("set-region-selector-rect", rect);
+    Ok(())
+}
+
 pub struct RecordingState {
     pub service: Arc<Mutex<RecordingService>>,
 }

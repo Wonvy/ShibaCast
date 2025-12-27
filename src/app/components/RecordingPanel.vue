@@ -1,185 +1,205 @@
 <template>
   <div class="recording-panel">
-    <div class="recording-controls">
-      <div class="mode-selector">
-        <label>录屏模式：</label>
-        <select v-model="recordingMode" class="mode-select">
-          <option value="fullscreen">全屏</option>
-          <option value="region">区域选择</option>
-          <option value="window">窗口选择</option>
-        </select>
-      </div>
+    <!-- 顶部主要控制区 -->
+    <div class="main-controls-section">
+      <div class="control-group">
+        <h3 class="group-title">录制范围</h3>
+        <div class="mode-selector-wrapper">
+          <div class="mode-buttons">
+            <button 
+              @click="recordingMode = 'fullscreen'" 
+              :class="['mode-btn', { active: recordingMode === 'fullscreen' }]"
+              title="全屏录制"
+            >
+              <ComputerDesktopIcon class="mode-btn-icon" />
+              <span>全屏</span>
+            </button>
+            <button 
+              @click="recordingMode = 'region'" 
+              :class="['mode-btn', { active: recordingMode === 'region' }]"
+              title="自定义区域录制"
+            >
+              <ViewfinderCircleIcon class="mode-btn-icon" />
+              <span>区域</span>
+            </button>
+          </div>
 
-      <div v-if="recordingMode === 'fullscreen'" class="screen-selector">
-        <label>选择屏幕：</label>
-        <select v-model="selectedScreenId" class="screen-select">
-          <option :value="null">所有屏幕（主屏幕）</option>
-          <option v-for="screen in screens" :key="screen.id" :value="screen.id">
-            {{ screen.name }} {{ screen.is_primary ? '(主屏幕)' : '' }} - {{ screen.width }}×{{ screen.height }}
-          </option>
-        </select>
-        <button @click="refreshScreens" class="btn btn-secondary btn-sm">
-          <ArrowPathIcon class="btn-icon" />
-          <span>刷新</span>
-        </button>
-      </div>
+          <div class="mode-details">
+            <div v-if="recordingMode === 'fullscreen'" class="detail-item">
+              <label>选择屏幕</label>
+              <div class="select-with-refresh">
+                <select v-model="selectedScreenId" class="custom-select">
+                  <option :value="null">所有屏幕（主屏幕）</option>
+                  <option v-for="screen in screens" :key="screen.id" :value="screen.id">
+                    {{ screen.name }} {{ screen.is_primary ? '(主屏幕)' : '' }} - {{ screen.width }}x{{ screen.height }}
+                  </option>
+                </select>
+                <button @click="refreshScreens" class="refresh-btn" title="刷新屏幕列表">
+                  <ArrowPathIcon class="refresh-icon" />
+                </button>
+              </div>
+            </div>
 
-      <div v-if="recordingMode === 'window'" class="window-selector">
-        <label>选择窗口：</label>
-        <select v-model="selectedWindowId" class="window-select">
-          <option value="">请选择窗口</option>
-          <option v-for="window in windows" :key="window.id" :value="window.id">
-            {{ window.title }}
-          </option>
-        </select>
-        <button @click="refreshWindows" class="btn btn-secondary btn-sm">
-          <ArrowPathIcon class="btn-icon" />
-          <span>刷新</span>
-        </button>
-      </div>
-
-      <div class="recording-actions">
-        <!-- 左侧：开始 / 暂停 / 继续（类似绿色边框窗口工具栏） -->
-        <button
-          v-if="!isRecording && !isPaused"
-          @click="handleStartRecording"
-          class="btn btn-primary"
-        >
-          <VideoCameraIcon class="btn-icon" />
-          <span>录制</span>
-        </button>
-        <button
-          v-else-if="isRecording && !isPaused"
-          @click="handlePauseRecording"
-          class="btn btn-warning"
-        >
-          <PauseIcon class="btn-icon" />
-          <span>暂停</span>
-        </button>
-        <button
-          v-else
-          @click="handleResumeRecording"
-          class="btn btn-primary"
-        >
-          <PlayIcon class="btn-icon" />
-          <span>继续</span>
-        </button>
-
-        <!-- 右侧：停止（始终显示，未录制时禁用） -->
-        <button
-          @click="handleStopRecording"
-          class="btn"
-          :class="(!isRecording && !isPaused) ? 'btn-secondary' : 'btn-danger'"
-          :disabled="!isRecording && !isPaused"
-        >
-          <StopIcon class="btn-icon" />
-          <span>停止</span>
-        </button>
-      </div>
-      
-      <div class="recording-options">
-        <h3>录屏选项</h3>
-        <div class="options-grid">
-          <div class="option-item">
-            <label>保存位置</label>
-            <div class="path-selector">
-              <input 
-                type="text" 
-                v-model="outputFolder" 
-                class="path-input"
-                placeholder="选择保存文件夹..."
-                readonly
-              />
-              <button @click="selectOutputFolder" class="btn btn-secondary btn-sm">
-                <FolderIcon class="btn-icon" />
-                <span>选择</span>
-              </button>
+            <div v-if="recordingMode === 'region'" class="detail-item region-info">
+              <p v-if="selectedRegion" class="selected-rect-info">
+                已选区域: {{ selectedRegion.width }}x{{ selectedRegion.height }} ({{ Math.round(selectedRegion.x) }}, {{ Math.round(selectedRegion.y) }})
+              </p>
+              <p v-else class="hint-text">请在半透明窗口中拖动选择区域</p>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="action-section">
+        <div class="record-actions-main">
+          <button
+            v-if="!isRecording && !isPaused"
+            @click="handleStartRecording"
+            class="action-btn start-btn"
+          >
+            <VideoCameraIcon class="action-icon" />
+            <span>开始录制</span>
+          </button>
           
-          <div class="option-item">
-            <label>清晰度（质量）</label>
-            <select v-model="recordingOptions.quality" class="option-select">
-              <option value="highest">最高 (文件最大)</option>
-              <option value="high">高 (推荐)</option>
-              <option value="medium">中 (平衡)</option>
-              <option value="low">低 (文件较小)</option>
-              <option value="lowest">最低 (文件最小)</option>
-            </select>
-          </div>
-          
-          <div class="option-item">
-            <label>编码器</label>
-            <select v-model="recordingOptions.encoder" class="option-select">
-              <option value="libx264">H.264 (libx264)</option>
-              <option value="libx265">H.265 (libx265)</option>
-              <option value="vp9">VP9</option>
-            </select>
-          </div>
-          
-          <div class="option-item">
-            <label>帧率</label>
-            <select v-model="recordingOptions.framerate" class="option-select">
-              <option value="60">60 fps</option>
-              <option value="30">30 fps</option>
-              <option value="24">24 fps</option>
-            </select>
-          </div>
-          
-          <div class="option-item">
-            <label>音频</label>
-            <select v-model="recordingOptions.audio" class="option-select">
-              <option value="system">系统声音</option>
-              <option value="microphone">麦克风</option>
-              <option value="both">系统+麦克风</option>
-              <option value="none">无音频</option>
-            </select>
-          </div>
-          
-          <div class="option-item">
-            <label>比特率</label>
-            <select v-model="recordingOptions.bitrate" class="option-select">
-              <option value="high">高 (8 Mbps)</option>
-              <option value="medium">中 (5 Mbps)</option>
-              <option value="low">低 (2 Mbps)</option>
-            </select>
-          </div>
-          
-          <div class="option-item">
-            <label>格式</label>
-            <select v-model="recordingOptions.format" class="option-select">
-              <option value="mp4">MP4</option>
-              <option value="mkv">MKV</option>
-              <option value="webm">WebM</option>
-            </select>
-          </div>
-          
-          <div class="option-item option-item-full">
-            <label class="checkbox-label">
-              <input 
-                type="checkbox" 
-                v-model="recordingOptions.showCursor"
-                class="checkbox-input"
-              />
-              <span>显示鼠标指针</span>
-            </label>
-          </div>
-          
-          <div class="option-item option-item-full">
-            <label class="checkbox-label">
-              <input 
-                type="checkbox" 
-                v-model="recordingOptions.recordMouse"
-                class="checkbox-input"
-              />
-              <span>记录鼠标操作（移动、点击、滚轮等，用于后期合成）</span>
-            </label>
+          <div v-else class="recording-state-btns">
+            <button
+              v-if="!isPaused"
+              @click="handlePauseRecording"
+              class="action-btn pause-btn"
+            >
+              <PauseIcon class="action-icon" />
+              <span>暂停</span>
+            </button>
+            <button
+              v-else
+              @click="handleResumeRecording"
+              class="action-btn resume-btn"
+            >
+              <PlayIcon class="action-icon" />
+              <span>继续</span>
+            </button>
+            
+            <button
+              @click="handleStopRecording"
+              class="action-btn stop-btn active"
+            >
+              <StopIcon class="action-icon" />
+              <span>停止</span>
+            </button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- 区域选择器现在在独立的全屏窗口中显示 -->
+    <!-- 底部详细设置区 -->
+    <div class="options-section">
+      <div class="options-group">
+        <h3 class="group-title">保存设置</h3>
+        <div class="option-row">
+          <div class="option-field full-width">
+            <label><FolderIcon class="field-icon" /> 保存位置</label>
+            <div class="path-input-group">
+              <input 
+                type="text" 
+                v-model="outputFolder" 
+                class="custom-input"
+                readonly
+              />
+              <button @click="selectOutputFolder" class="browse-btn">
+                <span>更改目录</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="options-group">
+        <h3 class="group-title">视频参数</h3>
+        <div class="options-grid">
+          <div class="option-field">
+            <label><AdjustmentsHorizontalIcon class="field-icon" /> 清晰度</label>
+            <select v-model="recordingOptions.quality" class="custom-select">
+              <option value="highest">最高 (无损)</option>
+              <option value="high">高 (推荐)</option>
+              <option value="medium">中 (平衡)</option>
+              <option value="low">低 (极速)</option>
+              <option value="lowest">最低 (兼容)</option>
+            </select>
+          </div>
+          
+          <div class="option-field">
+            <label><CpuChipIcon class="field-icon" /> 编码器</label>
+            <select v-model="recordingOptions.encoder" class="custom-select">
+              <option value="libx264">H.264 (常用)</option>
+              <option value="libx265">H.265 (高效)</option>
+              <option value="vp9">VP9 (Google)</option>
+            </select>
+          </div>
+          
+          <div class="option-field">
+            <label><ClockIcon class="field-icon" /> 帧率</label>
+            <div class="framerate-custom-wrapper">
+              <select v-model="recordingOptions.framerate" class="custom-select">
+                <option value="60">60 FPS</option>
+                <option value="30">30 FPS</option>
+                <option value="24">24 FPS</option>
+                <option v-if="!['60', '30', '24'].includes(String(recordingOptions.framerate))" :value="recordingOptions.framerate">{{ recordingOptions.framerate }} FPS</option>
+              </select>
+              <button @click="handleCustomFramerate" class="refresh-btn" title="自定义帧率">
+                <PlusIcon class="refresh-icon" />
+              </button>
+            </div>
+          </div>
+          
+          <div class="option-field">
+            <label><DocumentDuplicateIcon class="field-icon" /> 格式</label>
+            <select v-model="recordingOptions.format" class="custom-select">
+              <option value="mp4">MP4</option>
+              <option value="mkv">MKV</option>
+              <option value="webm">WebM</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="options-group">
+        <h3 class="group-title">其他选项</h3>
+        <div class="options-grid">
+          <div class="option-field">
+            <label><SpeakerWaveIcon class="field-icon" /> 音频源</label>
+            <select v-model="recordingOptions.audio" class="custom-select">
+              <option value="system">系统声音</option>
+              <option value="microphone">麦克风</option>
+              <option value="both">混音</option>
+              <option value="none">静音</option>
+            </select>
+          </div>
+
+          <div class="option-field">
+            <label><ChartBarIcon class="field-icon" /> 比特率</label>
+            <select v-model="recordingOptions.bitrate" class="custom-select">
+              <option value="high">高 (8M)</option>
+              <option value="medium">中 (5M)</option>
+              <option value="low">低 (2M)</option>
+            </select>
+          </div>
+          
+          <div class="checkbox-options">
+            <label class="custom-checkbox">
+              <input type="checkbox" v-model="recordingOptions.showCursor" />
+              <span class="checkmark"></span>
+              <span class="checkbox-text">录制鼠标指针</span>
+            </label>
+            
+            <label class="custom-checkbox">
+              <input type="checkbox" v-model="recordingOptions.recordMouse" />
+              <span class="checkmark"></span>
+              <span class="checkbox-text">记录鼠标轨迹 (用于后期处理)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -193,37 +213,79 @@ import {
   ViewfinderCircleIcon,
   PauseIcon,
   PlayIcon,
-  FolderIcon
+  FolderIcon,
+  ComputerDesktopIcon,
+  AdjustmentsHorizontalIcon,
+  CpuChipIcon,
+  ClockIcon,
+  DocumentDuplicateIcon,
+  SpeakerWaveIcon,
+  ChartBarIcon,
+  PlusIcon
 } from '@heroicons/vue/24/outline'
 import { open } from '@tauri-apps/plugin-dialog'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
-interface WindowInfo {
-  id: string
-  title: string
-  rect: {
-    x: number
-    y: number
-    width: number
-    height: number
-  }
-  is_minimized: boolean
-}
-
-const recordingMode = ref<'fullscreen' | 'region' | 'window'>('fullscreen')
-const selectedWindowId = ref('')
+const recordingMode = ref<'fullscreen' | 'region'>('fullscreen')
 const selectedScreenId = ref<number | null>(null)
-const windows = ref<WindowInfo[]>([])
-const screens = ref<Array<{ id: number; name: string; width: number; height: number; is_primary: boolean }>>([])
+const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
 const isRecording = ref(false)
 const isPaused = ref(false)
 const isSelectingRegion = ref(false)
 const selectedRegion = ref<{ x: number; y: number; width: number; height: number } | null>(null)
 
+// 用于在模式切换时通知区域选择器调整大小
+const updateRegionSelectorRect = async (rect: { x: number; y: number; width: number; height: number }) => {
+  try {
+    // 将 rect 存入 localStorage，区域选择器窗口会监听到 storage 事件或在下次显示时读取
+    localStorage.setItem('region_selector_rect', JSON.stringify(rect))
+    // 同时通过 emit 通知，如果窗口已经打开
+    await ipc.setRegionSelectorRect(rect)
+  } catch (error) {
+    console.error('Failed to update region selector rect:', error)
+  }
+}
+
+// 监听全屏模式下的屏幕选择变化
+watch(selectedScreenId, async (newScreenId) => {
+  if (recordingMode.value !== 'fullscreen') return
+
+  if (newScreenId === null) {
+    // 选择所有屏幕时，计算所有屏幕的并集（即整个虚拟桌面区域）
+    if (screens.value.length > 0) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+      screens.value.forEach(s => {
+        minX = Math.min(minX, s.x)
+        minY = Math.min(minY, s.y)
+        maxX = Math.max(maxX, s.x + (s.width || 0))
+        maxY = Math.max(maxY, s.y + (s.height || 0))
+      })
+      
+      await updateRegionSelectorRect({
+        x: minX,
+        y: minY,
+        width: maxX - minX,
+        height: maxY - minY
+      })
+    }
+  } else {
+    const screen = screens.value.find(s => s.id === newScreenId)
+    if (screen) {
+      await updateRegionSelectorRect({
+        x: screen.x,
+        y: screen.y,
+        width: screen.width,
+        height: screen.height
+      })
+    }
+  }
+})
+
 const outputFolder = ref('recordings')
 const recordingOptions = ref({
   quality: 'high',  // 清晰度：highest, high, medium, low, lowest
   encoder: 'libx264',
-  framerate: '30',
+  framerate: 30,
   audio: 'system',
   bitrate: 'medium',
   format: 'mp4',
@@ -242,6 +304,18 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_bitrate', newOptions.bitrate)
   localStorage.setItem('recording_audio', newOptions.audio)
 }, { deep: true })
+
+const handleCustomFramerate = () => {
+  const custom = prompt('请输入自定义帧率 (1-144):', recordingOptions.value.framerate)
+  if (custom !== null) {
+    const val = parseInt(custom)
+    if (!isNaN(val) && val >= 1 && val <= 144) {
+      recordingOptions.value.framerate = String(val)
+    } else {
+      alert('请输入 1 到 144 之间的有效数字')
+    }
+  }
+}
 
 const selectOutputFolder = async () => {
   try {
@@ -300,20 +374,14 @@ const checkFFmpeg = async () => {
   }
 }
 
-const refreshWindows = async () => {
-  try {
-    windows.value = await ipc.getWindows()
-  } catch (error) {
-    console.error('Failed to get windows:', error)
-  }
-}
-
 const refreshScreens = async () => {
   try {
     const screenList = await ipc.getScreens()
     screens.value = screenList.map(screen => ({
       id: screen.id,
       name: screen.name,
+      x: screen.x,
+      y: screen.y,
       width: screen.width,
       height: screen.height,
       is_primary: screen.is_primary
@@ -371,7 +439,7 @@ const startRecording = async () => {
         show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
         quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
         record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
-        framerate: recordingOptions.value.framerate || '30', // 帧率
+        framerate: String(recordingOptions.value.framerate || '30'), // 帧率
         encoder: recordingOptions.value.encoder || 'libx264', // 编码器
         bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
         audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
@@ -406,11 +474,7 @@ const startRecording = async () => {
     }
     
     // 确定录制模式
-    let finalMode: 'fullscreen' | 'region' | 'window' = recordingMode.value
-    if (recordingMode.value === 'fullscreen' && selectedRegion.value) {
-      // 如果全屏模式下选择了区域，则使用区域模式
-      finalMode = 'region'
-    }
+    let finalMode: 'fullscreen' | 'region' = recordingMode.value
     
     await ipc.startRecording({
       mode: finalMode,
@@ -420,13 +484,13 @@ const startRecording = async () => {
         width: Math.round(selectedRegion.value.width),
         height: Math.round(selectedRegion.value.height),
       } : null,
-      window_id: recordingMode.value === 'window' ? selectedWindowId.value : null,
+      window_id: null,
       output_path: outputPath,
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
       quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
       screen_id: finalMode === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
       record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
-      framerate: recordingOptions.value.framerate || '30', // 帧率
+      framerate: String(recordingOptions.value.framerate || '30'), // 帧率
       encoder: recordingOptions.value.encoder || 'libx264', // 编码器
       bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
       audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
@@ -571,9 +635,9 @@ onMounted(async () => {
   
   const savedFramerate = localStorage.getItem('recording_framerate')
   if (savedFramerate) {
-    recordingOptions.value.framerate = savedFramerate
+    recordingOptions.value.framerate = parseInt(savedFramerate, 10) || 30
   } else {
-    localStorage.setItem('recording_framerate', recordingOptions.value.framerate)
+    localStorage.setItem('recording_framerate', String(recordingOptions.value.framerate))
   }
   
   const savedEncoder = localStorage.getItem('recording_encoder')
@@ -600,12 +664,7 @@ onMounted(async () => {
   // 延迟一下，确保后端 setup 完成
   await new Promise(resolve => setTimeout(resolve, 100))
   
-  // 加载窗口列表和显示器列表
-  try {
-    await refreshWindows()
-  } catch (error) {
-    console.error('Failed to refresh windows:', error)
-  }
+  // 加载显示器列表
   try {
     await refreshScreens()
   } catch (error) {
@@ -663,51 +722,58 @@ onMounted(async () => {
 })
 
 // 监听模式变化
-watch(recordingMode, async (newMode, oldMode) => {
-  if (newMode === 'window') {
-    refreshWindows()
-    // 窗口模式隐藏区域选择器窗口
-    try {
-      await ipc.closeRegionSelector()
-    } catch (error) {
-      console.error('Failed to close region selector:', error)
-    }
-    isSelectingRegion.value = false
-    // 窗口模式不清空区域，保留之前的选择
-    // selectedRegion.value = null
-  } else if (newMode === 'fullscreen' || newMode === 'region') {
-    // 全屏或区域模式立即显示区域选择器窗口
-    try {
-      // 添加短暂延迟，确保窗口状态稳定
-      await new Promise(resolve => setTimeout(resolve, 100))
-      try {
-        localStorage.setItem('region_selector_mode', newMode)
-        // 不在这里写 region_selector_rect，避免把“全局坐标”当成“窗口内坐标”导致错位
-      } catch {}
-      await ipc.showRegionSelector()
-      isSelectingRegion.value = true
+watch(recordingMode, async (newMode) => {
+  if (newMode === 'region') {
+    // 切换到区域模式，恢复默认大小（主屏幕的 60%）
+    const primary = screens.value.find(s => s.is_primary) || screens.value[0]
+    if (primary) {
+      const w = Math.round(primary.width * 0.6)
+      const h = Math.round(primary.height * 0.6)
+      const x = primary.x + (primary.width - w) / 2
+      const y = primary.y + (primary.height - h) / 2
       
-      // 如果从窗口模式切换过来，且之前没有选择区域，初始化一个默认区域
-      if (oldMode === 'window' && !selectedRegion.value) {
-        // 区域会在 RegionSelectorView 的 onMounted 中自动初始化
+      await updateRegionSelectorRect({ x, y, width: w, height: h })
+    }
+  } else if (newMode === 'fullscreen') {
+    // 切换到全屏模式，根据当前选择的 screenId 调整
+    if (selectedScreenId.value === null) {
+      // 如果没有选择具体屏幕（即“所有屏幕”），计算并集
+      if (screens.value.length > 0) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+        screens.value.forEach(s => {
+          minX = Math.min(minX, s.x)
+          minY = Math.min(minY, s.y)
+          maxX = Math.max(maxX, s.x + (s.width || 0))
+          maxY = Math.max(maxY, s.y + (s.height || 0))
+        })
+        await updateRegionSelectorRect({
+          x: minX,
+          y: minY,
+          width: maxX - minX,
+          height: maxY - minY
+        })
       }
-    } catch (error) {
-      console.error('Failed to show region selector:', error)
-      // 重试一次
-      try {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        try {
-          localStorage.setItem('region_selector_mode', newMode)
-          if (selectedRegion.value) {
-            localStorage.setItem('region_selector_rect', JSON.stringify(selectedRegion.value))
-          }
-        } catch {}
-        await ipc.showRegionSelector()
-        isSelectingRegion.value = true
-      } catch (retryError) {
-        console.error('Retry failed to show region selector:', retryError)
+    } else {
+      const targetScreen = screens.value.find(s => s.id === selectedScreenId.value)
+      if (targetScreen) {
+        await updateRegionSelectorRect({
+          x: targetScreen.x,
+          y: targetScreen.y,
+          width: targetScreen.width,
+          height: targetScreen.height
+        })
       }
     }
+  }
+  
+  // 确保区域选择器显示
+  try {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    localStorage.setItem('region_selector_mode', newMode)
+    await ipc.showRegionSelector()
+    isSelectingRegion.value = true
+  } catch (error) {
+    console.error('Failed to show region selector on mode change:', error)
   }
 }, { immediate: false })
 </script>
@@ -716,285 +782,425 @@ watch(recordingMode, async (newMode, oldMode) => {
 .recording-panel {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1.5rem;
+  padding: 1rem;
   height: 100%;
   overflow-y: auto;
+  background: var(--bg-primary);
 }
 
-.recording-controls {
+/* Group Titles */
+.group-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+}
+
+/* Main Controls Section */
+.main-controls-section {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 1.5rem;
+  padding: 1.25rem;
+  background: var(--bg-secondary);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.mode-selector-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.mode-buttons {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.mode-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mode-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+
+.mode-btn.active {
+  background: var(--accent-light);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.mode-btn-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.mode-details {
+  background: var(--bg-tertiary);
+  padding: 1rem;
+  border-radius: 8px;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+}
+
+.detail-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.detail-item label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.select-with-refresh {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.region-info {
+  justify-content: center;
+  text-align: center;
+}
+
+.hint-text {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.selected-rect-info {
+  font-family: monospace;
+  font-size: 0.9rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Action Section */
+.action-section {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-left: 1px solid var(--border);
+  padding-left: 1.5rem;
+}
+
+.record-actions-main {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding: 1rem;
-  background: var(--bg-secondary);
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  transition: all 0.15s ease;
 }
 
-.recording-controls:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-tertiary);
-}
-
-.mode-selector,
-.window-selector,
-.screen-selector {
+.action-btn {
+  width: 100%;
+  height: 60px;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.mode-selector label,
-.window-selector label,
-.screen-selector label {
-  font-size: 0.9rem;
-  color: var(--text-secondary);
-  min-width: 80px;
-}
-
-.mode-select,
-.window-select,
-.screen-select {
-  flex: 1;
-  padding: 0.5rem 0.75rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-primary);
-  transition: all 0.15s ease;
-  font-size: 0.875rem;
-}
-
-.mode-select:hover,
-.window-select:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-elevated);
-}
-
-.mode-select:focus,
-.window-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-light);
-}
-
-.window-selector {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.window-select {
-  flex: 1;
-}
-
-.btn-sm {
-  padding: 0.4rem 0.8rem;
-  font-size: 0.85rem;
-}
-
-.recording-actions {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.btn {
-  padding: 0.5rem 1rem;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.15s ease;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-danger {
-  background: var(--error);
-  color: white;
-}
-
-.btn-danger:hover {
-  background: #e53935;
-}
-
-.btn-secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-elevated);
-  border-color: var(--border-hover);
-}
-
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 0.5rem;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-}
-
-.btn-warning {
-  background: var(--warning);
-  color: white;
-}
-
-.btn-warning:hover {
-  background: #ff8c00;
-}
-
-.recording-options {
-  padding: 1rem;
-  background: var(--bg-secondary);
-  border-radius: 6px;
-  border: 1px solid var(--border);
-}
-
-.options-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1rem;
-}
-
-.recording-options h3 {
-  margin: 0;
-  font-size: 1rem;
+  gap: 0.75rem;
+  border-radius: 12px;
+  font-size: 1.1rem;
   font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  border: none;
+}
+
+.start-btn {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: white;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+}
+
+.start-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 15px rgba(16, 185, 129, 0.4);
+}
+
+.recording-state-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pause-btn, .resume-btn {
+  height: 50px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
   color: var(--text-primary);
 }
 
-.btn-link {
-  background: transparent;
-  border: none;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 0.875rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  transition: all 0.15s ease;
-}
-
-.btn-link:hover {
+.pause-btn:hover, .resume-btn:hover {
   background: var(--bg-elevated);
-  color: var(--accent-hover);
 }
 
-.btn-icon-small {
-  width: 14px;
-  height: 14px;
+.stop-btn {
+  height: 50px;
+  background: #ef4444;
+  color: white;
+  box-shadow: 0 4px 10px rgba(239, 68, 68, 0.2);
+}
+
+.stop-btn:hover {
+  background: #dc2626;
+  transform: translateY(-1px);
+}
+
+.action-icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* Options Section */
+.options-section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+  gap: 1.5rem;
+}
+
+.options-group {
+  background: var(--bg-secondary);
+  padding: 1.25rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
 }
 
 .options-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: 1rem;
 }
 
-.option-item {
+.option-field {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
-.option-item label {
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.option-select {
-  padding: 0.5rem 0.75rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  transition: all 0.15s ease;
-  cursor: pointer;
-}
-
-.option-select:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-elevated);
-}
-
-.option-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-light);
-}
-
-.path-selector {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.path-input {
-  flex: 1;
-  padding: 0.5rem 0.75rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  transition: all 0.15s ease;
-}
-
-.path-input:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-elevated);
-}
-
-.path-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-light);
-}
-
-.option-item-full {
+.option-field.full-width {
   grid-column: 1 / -1;
 }
 
-.checkbox-label {
+.option-field label {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  user-select: none;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
-.checkbox-input {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-  accent-color: var(--accent);
+.field-icon {
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
 }
 
-.checkbox-label span {
-  font-size: 0.875rem;
+/* Custom Controls */
+.custom-select, .custom-input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   color: var(--text-primary);
+  font-size: 0.9rem;
+  transition: all 0.15s ease;
+}
+
+.custom-select:hover, .custom-input:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-elevated);
+}
+
+.custom-select:focus, .custom-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-light);
+}
+
+.path-input-group, .select-with-refresh, .framerate-custom-wrapper {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.input-with-unit {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-with-unit .custom-input {
+  padding-right: 3.5rem;
+}
+
+.unit-label {
+  position: absolute;
+  right: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  pointer-events: none;
+  background: var(--bg-tertiary);
+  padding-left: 0.5rem;
+}
+
+.browse-btn {
+  white-space: nowrap;
+  padding: 0 1rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.browse-btn:hover {
+  background: var(--accent-hover);
+}
+
+.refresh-btn {
+  padding: 0.5rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.refresh-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Checkboxes */
+.checkbox-options {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.custom-checkbox {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding-left: 28px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  user-select: none;
+  color: var(--text-primary);
+}
+
+.custom-checkbox input {
+  position: absolute;
+  opacity: 0;
+  cursor: pointer;
+  height: 0;
+  width: 0;
+}
+
+.checkmark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 18px;
+  width: 18px;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.custom-checkbox:hover input ~ .checkmark {
+  border-color: var(--accent);
+}
+
+.custom-checkbox input:checked ~ .checkmark {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+.checkmark:after {
+  content: "";
+  position: absolute;
+  display: none;
+}
+
+.custom-checkbox input:checked ~ .checkmark:after {
+  display: block;
+}
+
+.custom-checkbox .checkmark:after {
+  left: 6px;
+  top: 2px;
+  width: 4px;
+  height: 9px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* Scrollbar styling */
+.recording-panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.recording-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.recording-panel::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 10px;
+}
+
+.recording-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+@media (max-width: 850px) {
+  .main-controls-section {
+    grid-template-columns: 1fr;
+  }
+  
+  .action-section {
+    border-left: none;
+    padding-left: 0;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
 }
 </style>

@@ -104,6 +104,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import * as ipc from '../../shared/ipc'
 
@@ -621,6 +622,7 @@ const closeAppDropdown = (e: MouseEvent) => {
 
 let recordingStateUnlisten: (() => void) | null = null
 let recordingStoppedUnlisten: (() => void) | null = null
+let setRegionSelectorRectUnlisten: (() => void) | null = null
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
@@ -636,6 +638,39 @@ onMounted(async () => {
   recordingStoppedUnlisten = await ipc.onRecordingStopped((event) => {
     console.log('录制已停止，文件保存位置:', event.output_path)
   })
+
+  // 监听主窗口发送的选区调整请求
+  try {
+    setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', (event) => {
+      const rect = event.payload
+      // 这里的 rect 是屏幕物理像素坐标。
+      // RegionSelectorView 窗口覆盖了所有屏幕，坐标原点在 (minX, minY)。
+      // 需要转换为相对于窗口左上角的逻辑像素坐标。
+      
+      const sf = windowScaleFactor.value || 1
+      const screens = allScreens.value
+      if (screens.length === 0) return
+
+      const minX = Math.min(...screens.map(s => s.x))
+      const minY = Math.min(...screens.map(s => s.y))
+      
+      const newSelection = {
+        x: (rect.x - minX) / sf,
+        y: (rect.y - minY) / sf,
+        width: rect.width / sf,
+        height: rect.height / sf
+      }
+      
+      console.log('[RegionSelector] Remote rect update:', rect, '->', newSelection)
+      selectionRect.value = newSelection
+      // 持久化到本地，确保下次打开也是这个位置
+      localStorage.setItem('region_selector_rect', JSON.stringify(newSelection))
+      // 同步给后端，以便立即更新点击穿透区域
+      syncRegion()
+    })
+  } catch (error) {
+    console.error('Failed to listen for set-region-selector-rect:', error)
+  }
   
   allScreens.value = await ipc.getScreens()
   windowScaleFactor.value = await (getCurrentWindow() as any).scaleFactor()
@@ -658,6 +693,7 @@ onUnmounted(() => {
   window.removeEventListener('mousedown', closeAppDropdown)
   if (recordingStateUnlisten) recordingStateUnlisten()
   if (recordingStoppedUnlisten) recordingStoppedUnlisten()
+  if (setRegionSelectorRectUnlisten) setRegionSelectorRectUnlisten()
 })
 </script>
 
