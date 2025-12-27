@@ -3,7 +3,13 @@
     class="overlay-view"
     :class="{ 'adjustment-active': isAdjustmentMode }"
   >
-    <!-- 调整模式下的拖拽层：用于手动拖拽移动窗口（留出边缘用于调整大小） -->
+    <!-- 调整模式视觉图层：仅在开启时存在，包含边框和底色 -->
+    <div v-if="isAdjustmentMode" class="adjustment-ui-container">
+      <div class="adjustment-border-outer"></div>
+      <div class="adjustment-border-inner"></div>
+    </div>
+
+    <!-- 调整模式下的拖拽层：用于手动拖拽移动窗口 -->
     <div
       v-if="isAdjustmentMode"
       class="drag-layer"
@@ -169,14 +175,40 @@ body {
   pointer-events: auto; /* 调整模式下接收点击 */
 }
 
+.adjustment-ui-container {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: rgba(94, 106, 210, 0.15); /* 调整模式专属背景色 */
+  z-index: 0;
+}
+
+.adjustment-border-outer {
+  position: absolute;
+  inset: 0;
+  border: 4px solid #5e6ad2;
+  z-index: 9999;
+  box-sizing: border-box;
+}
+
+.adjustment-border-inner {
+  position: absolute;
+  inset: 4px;
+  border: 2px dashed rgba(255, 255, 255, 0.5);
+  z-index: 9999;
+}
+
 .drag-layer {
   position: absolute;
-  /* 留出边缘给系统 resize hit-test（无边框窗口缩放依赖边缘区域） */
+  /* 留出边缘给系统 resize hit-test */
   inset: 14px;
   z-index: 9998;
   pointer-events: auto;
   cursor: move;
-  background: rgba(0, 0, 0, 0.01); /* 极低不透明度确保能捕捉点击，解决透明窗口点击穿透问题 */
+  background: rgba(94, 106, 210, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .key-center {
@@ -184,30 +216,13 @@ body {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  pointer-events: none; /* 按键显示不应该拦截点击，除非是调整模式 */
+  pointer-events: none;
+  z-index: 10;
 }
 
 .key-center.draggable {
-  pointer-events: auto; /* 只有在可拖拽时才接收点击 */
+  pointer-events: auto;
   cursor: move;
-}
-
-/* 调整模式下的轮廓线 */
-.overlay-view.adjustment-active::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 3px dashed var(--accent);
-  pointer-events: none;
-  z-index: 9999;
-  box-sizing: border-box;
-}
-
-.overlay-view.adjustment-active::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .key-center.draggable {

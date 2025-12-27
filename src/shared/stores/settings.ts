@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import type { KeyDisplayStyle, KeyDisplaySettings } from '../types'
+import { ref, computed, watch } from 'vue'
+import type { KeyDisplayStyle, KeyDisplaySettings, CustomStyle } from '../types'
 
 export const useSettingsStore = defineStore('settings', () => {
   const keyDisplayStyle = ref<KeyDisplayStyle>(
@@ -28,6 +28,17 @@ export const useSettingsStore = defineStore('settings', () => {
   )
   const opacity = ref<number>(
     Number(localStorage.getItem('keyOpacity')) || 0.95
+  )
+
+  // 自定义样式默认值
+  const DEFAULT_HTML = '<div class="custom-key-bubble">\n  <div class="keys">{{keys}}</div>\n  <div class="label">{{label}}</div>\n</div>'
+  const DEFAULT_CSS = '.custom-key-bubble {\n  background: rgba(0,0,0,0.85);\n  color: white;\n  padding: 12px 20px;\n  border-radius: 12px;\n  border: 2px solid #5e6ad2;\n  box-shadow: 0 8px 24px rgba(0,0,0,0.2);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n.keys {\n  font-family: ui-monospace, monospace;\n  font-weight: 800;\n  font-size: 1.4rem;\n  color: #5e6ad2;\n}\n.label {\n  font-size: 0.9rem;\n  opacity: 0.8;\n}'
+
+  const customHtml = ref<string>(
+    localStorage.getItem('keyCustomHtml') || DEFAULT_HTML
+  )
+  const customCss = ref<string>(
+    localStorage.getItem('keyCustomCss') || DEFAULT_CSS
   )
 
   const setKeyDisplayStyle = (style: KeyDisplayStyle) => {
@@ -66,6 +77,130 @@ export const useSettingsStore = defineStore('settings', () => {
     localStorage.setItem('keyOpacity', String(op))
   }
 
+  const setCustomHtml = (html: string) => {
+    customHtml.value = html
+    localStorage.setItem('keyCustomHtml', html)
+  }
+
+  const setCustomCss = (css: string) => {
+    customCss.value = css
+    localStorage.setItem('keyCustomCss', css)
+  }
+
+  const resetCustomStyle = () => {
+    setCustomHtml(DEFAULT_HTML)
+    setCustomCss(DEFAULT_CSS)
+  }
+
+  // 自定义风格列表管理
+  const loadCustomStyles = (): CustomStyle[] => {
+    try {
+      const stored = localStorage.getItem('customStyles')
+      return stored ? JSON.parse(stored) : []
+    } catch {
+      return []
+    }
+  }
+
+  const saveCustomStyles = (styles: CustomStyle[]) => {
+    localStorage.setItem('customStyles', JSON.stringify(styles))
+  }
+
+  const customStyles = ref<CustomStyle[]>(loadCustomStyles())
+  const currentCustomStyleId = ref<string | null>(
+    localStorage.getItem('currentCustomStyleId')
+  )
+
+  const saveCustomStyle = (name: string, html: string, css: string, id?: string): CustomStyle => {
+    const now = Date.now()
+    let style: CustomStyle
+
+    if (id) {
+      // 更新现有风格
+      const index = customStyles.value.findIndex(s => s.id === id)
+      if (index !== -1) {
+        style = {
+          ...customStyles.value[index],
+          name,
+          html,
+          css,
+          updatedAt: now
+        }
+        customStyles.value[index] = style
+      } else {
+        // ID 不存在，创建新的
+        style = {
+          id: `custom-${now}`,
+          name,
+          html,
+          css,
+          createdAt: now,
+          updatedAt: now
+        }
+        customStyles.value.push(style)
+      }
+    } else {
+      // 创建新风格
+      style = {
+        id: `custom-${now}`,
+        name,
+        html,
+        css,
+        createdAt: now,
+        updatedAt: now
+      }
+      customStyles.value.push(style)
+    }
+
+    saveCustomStyles(customStyles.value)
+    return style
+  }
+
+  const deleteCustomStyle = (id: string) => {
+    const index = customStyles.value.findIndex(s => s.id === id)
+    if (index !== -1) {
+      customStyles.value.splice(index, 1)
+      saveCustomStyles(customStyles.value)
+      // 如果删除的是当前使用的风格，清除当前选择
+      if (currentCustomStyleId.value === id) {
+        currentCustomStyleId.value = null
+        localStorage.removeItem('currentCustomStyleId')
+        setCustomHtml(DEFAULT_HTML)
+        setCustomCss(DEFAULT_CSS)
+      }
+    }
+  }
+
+  const loadCustomStyle = (id: string) => {
+    const style = customStyles.value.find(s => s.id === id)
+    if (style) {
+      setCustomHtml(style.html)
+      setCustomCss(style.css)
+      currentCustomStyleId.value = id
+      if (id) {
+        localStorage.setItem('currentCustomStyleId', id)
+      } else {
+        localStorage.removeItem('currentCustomStyleId')
+      }
+      return style
+    }
+    return null
+  }
+
+  // 监听 currentCustomStyleId 变化，同步到 localStorage
+  watch(currentCustomStyleId, (newId) => {
+    if (newId) {
+      localStorage.setItem('currentCustomStyleId', newId)
+    } else {
+      localStorage.removeItem('currentCustomStyleId')
+    }
+  })
+
+  const getCurrentCustomStyle = computed(() => {
+    if (!currentCustomStyleId.value) return null
+    return customStyles.value.find(s => s.id === currentCustomStyleId.value) || null
+  })
+
   const getSettings = (): KeyDisplaySettings => ({
     style: keyDisplayStyle.value,
     overlayLocked: overlayLocked.value,
@@ -74,6 +209,8 @@ export const useSettingsStore = defineStore('settings', () => {
     fadeOutDuration: fadeOutDuration.value,
     fontSize: fontSize.value,
     opacity: opacity.value,
+    customHtml: customHtml.value,
+    customCss: customCss.value,
   })
 
   return {
@@ -84,6 +221,8 @@ export const useSettingsStore = defineStore('settings', () => {
     fadeOutDuration,
     fontSize,
     opacity,
+    customHtml,
+    customCss,
     setKeyDisplayStyle,
     setOverlayLocked,
     setDisplayDuration,
@@ -91,6 +230,15 @@ export const useSettingsStore = defineStore('settings', () => {
     setFadeOutDuration,
     setFontSize,
     setOpacity,
+    setCustomHtml,
+    setCustomCss,
+    resetCustomStyle,
+    customStyles,
+    currentCustomStyleId,
+    getCurrentCustomStyle,
+    saveCustomStyle,
+    deleteCustomStyle,
+    loadCustomStyle,
     getSettings,
   }
 })

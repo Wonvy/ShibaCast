@@ -23,6 +23,128 @@
             </option>
           </select>
         </div>
+
+        <!-- 自定义样式编辑器 -->
+        <div v-if="selectedStyle === 'custom' || isCustomStyle(selectedStyle)" class="custom-style-editors">
+          <div class="editor-header-full">
+            <div class="header-left">
+              <CodeBracketIcon class="icon-xs" />
+              <span>自定义渲染引擎 (HTML/CSS)</span>
+            </div>
+            <div class="header-actions">
+              <select 
+                v-model="currentCustomStyleId" 
+                @change="handleCustomStyleChange"
+                class="custom-style-selector"
+                v-if="settingsStore.customStyles && settingsStore.customStyles.length > 0"
+              >
+                <option value="">新建风格...</option>
+                <option 
+                  v-for="style in settingsStore.customStyles" 
+                  :key="style.id"
+                  :value="style.id"
+                >
+                  {{ style.name }}
+                </option>
+              </select>
+              <button @click="showSaveDialog = true" class="btn-ghost-xs">
+                <BookmarkIcon class="icon-xs" />
+                <span>{{ currentCustomStyleId ? '更新' : '保存' }}</span>
+              </button>
+              <button @click="showManageDialog = true" class="btn-ghost-xs">
+                <Cog6ToothIcon class="icon-xs" />
+                <span>管理</span>
+              </button>
+              <button @click="settingsStore.resetCustomStyle()" class="btn-ghost-xs">
+                <ArrowPathIcon class="icon-xs" />
+                <span>重置</span>
+              </button>
+            </div>
+          </div>
+          <div class="editor-row">
+            <div class="editor-column">
+              <label v-pre>HTML 模板 (可用 {{keys}}, {{label}})</label>
+              <textarea v-model="customHtml" class="custom-textarea" placeholder="例如: <div class='my-key'>{{keys}}</div>"></textarea>
+            </div>
+            <div class="editor-column">
+              <label>CSS 样式</label>
+              <textarea v-model="customCss" class="custom-textarea" placeholder="例如: .my-key { color: red; }"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- 保存自定义风格对话框 -->
+        <div v-if="showSaveDialog" class="modal-overlay" @click.self="showSaveDialog = false">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h3>{{ currentCustomStyleId ? '更新自定义风格' : '保存自定义风格' }}</h3>
+              <button @click="showSaveDialog = false" class="modal-close">×</button>
+            </div>
+            <div class="modal-body">
+              <div class="form-group">
+                <label>风格名称</label>
+                <input 
+                  v-model="newStyleName" 
+                  type="text" 
+                  class="form-input"
+                  placeholder="例如：我的炫酷风格"
+                  @keyup.enter="handleSaveStyle"
+                />
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button @click="showSaveDialog = false" class="btn-secondary">取消</button>
+              <button @click="handleSaveStyle" class="btn-primary">保存</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 管理自定义风格对话框 -->
+        <div v-if="showManageDialog" class="modal-overlay" @click.self="showManageDialog = false">
+          <div class="modal-content modal-large">
+            <div class="modal-header">
+              <h3>管理自定义风格</h3>
+              <button @click="showManageDialog = false" class="modal-close">×</button>
+            </div>
+            <div class="modal-body">
+              <div v-if="!settingsStore.customStyles || settingsStore.customStyles.length === 0" class="empty-state">
+                <p>还没有保存的自定义风格</p>
+              </div>
+              <div v-else class="style-list">
+                <div 
+                  v-for="style in settingsStore.customStyles" 
+                  :key="style.id"
+                  class="style-item"
+                  :class="{ 'active': currentCustomStyleId === style.id }"
+                >
+                  <div class="style-info">
+                    <div class="style-name">{{ style.name }}</div>
+                    <div class="style-meta">
+                      创建于 {{ formatDate(style.createdAt) }}
+                      <span v-if="style.updatedAt !== style.createdAt">
+                        · 更新于 {{ formatDate(style.updatedAt) }}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="style-actions">
+                    <button @click="loadStyle(style.id)" class="btn-icon-sm">
+                      <ArrowDownTrayIcon class="icon-xs" />
+                    </button>
+                    <button @click="editStyle(style)" class="btn-icon-sm">
+                      <PencilIcon class="icon-xs" />
+                    </button>
+                    <button @click="deleteStyle(style.id)" class="btn-icon-sm danger">
+                      <TrashIcon class="icon-xs" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button @click="showManageDialog = false" class="btn-secondary">关闭</button>
+            </div>
+          </div>
+        </div>
         
         <div class="style-preview-box">
           <div class="preview-stage" :class="selectedStyle ? `preview-${selectedStyle}` : ''">
@@ -212,7 +334,14 @@ import {
   StopIcon, 
   CommandLineIcon,
   SparklesIcon,
-  QueueListIcon
+  QueueListIcon,
+  CodeBracketIcon,
+  ArrowPathIcon,
+  BookmarkIcon,
+  Cog6ToothIcon,
+  ArrowDownTrayIcon,
+  PencilIcon,
+  TrashIcon
 } from '@heroicons/vue/24/outline'
 import { emit as emitEvent } from '@tauri-apps/api/event'
 
@@ -227,19 +356,44 @@ const {
   fadeOutDuration, 
   fontSize, 
   opacity,
-  keyDisplayStyle: selectedStyle 
+  keyDisplayStyle: selectedStyle,
+  customHtml,
+  customCss,
+  currentCustomStyleId: currentCustomStyleIdRef
 } = storeToRefs(settingsStore)
+
+const fadeOutDurationMs = computed(() => `${fadeOutDuration.value}ms`)
+const fontSizePx = computed(() => `${fontSize.value}px`)
 
 const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
 
+// 自定义风格管理
+const showSaveDialog = ref(false)
+const showManageDialog = ref(false)
+const newStyleName = ref('')
+const currentCustomStyleId = currentCustomStyleIdRef
+
 // 监听参数变化并通知外部
-watch(displayDuration, (val) => emitEvent('visual-params-changed', { displayDuration: val }))
-watch(maxDisplayCount, (val) => emitEvent('visual-params-changed', { maxDisplayCount: val }))
-watch(fadeOutDuration, (val) => emitEvent('visual-params-changed', { fadeOutDuration: val }))
-watch(fontSize, (val) => emitEvent('visual-params-changed', { fontSize: val }))
-watch(opacity, (val) => emitEvent('visual-params-changed', { opacity: val }))
+const visualParams = [displayDuration, maxDisplayCount, fadeOutDuration, fontSize, opacity]
+watch(visualParams, () => {
+  emitEvent('visual-params-changed', {
+    displayDuration: displayDuration.value,
+    maxDisplayCount: maxDisplayCount.value,
+    fadeOutDuration: fadeOutDuration.value,
+    fontSize: fontSize.value,
+    opacity: opacity.value
+  })
+})
+
+// 监听自定义样式变化
+watch([customHtml, customCss], () => {
+  emitEvent('visual-params-changed', {
+    customHtml: customHtml.value,
+    customCss: customCss.value
+  })
+})
 
 const handleLayoutAdjustmentChange = async () => {
   if (layoutAdjustmentMode.value) {
@@ -256,13 +410,103 @@ const handleLayoutAdjustmentChange = async () => {
   }
 }
 
-const keyDisplayStyles = [
-  { value: 'default' as KeyDisplayStyle, label: '默认' },
-  { value: '3d' as KeyDisplayStyle, label: '3D' },
-  { value: 'apple' as KeyDisplayStyle, label: '苹果' },
-  { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
-  { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
-]
+const keyDisplayStyles = computed(() => {
+  const baseStyles = [
+    { value: 'default' as KeyDisplayStyle, label: '默认' },
+    { value: '3d' as KeyDisplayStyle, label: '3D' },
+    { value: 'apple' as KeyDisplayStyle, label: '苹果' },
+    { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
+    { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
+    { value: 'custom' as KeyDisplayStyle, label: '自定义 (HTML/CSS)' },
+  ]
+  // 添加已保存的自定义风格
+  const customStylesList = (settingsStore.customStyles || []).map(style => ({
+    value: style.id as KeyDisplayStyle,
+    label: `📝 ${style.name}`
+  }))
+  return [...baseStyles, ...customStylesList]
+})
+
+const isCustomStyle = (style: KeyDisplayStyle) => {
+  return style.startsWith('custom-')
+}
+
+const handleCustomStyleChange = () => {
+  if (currentCustomStyleId.value) {
+    const style = settingsStore.loadCustomStyle(currentCustomStyleId.value)
+    if (style) {
+      settingsStore.setKeyDisplayStyle(style.id as KeyDisplayStyle)
+      selectedStyle.value = style.id as KeyDisplayStyle
+      emitEvent('style-changed', { style: style.id })
+    }
+  } else {
+    // 切换到新建模式
+    settingsStore.setKeyDisplayStyle('custom')
+    selectedStyle.value = 'custom'
+    settingsStore.resetCustomStyle()
+  }
+}
+
+const handleSaveStyle = () => {
+  if (!newStyleName.value.trim()) {
+    alert('请输入风格名称')
+    return
+  }
+  const style = settingsStore.saveCustomStyle(
+    newStyleName.value.trim(),
+    customHtml.value,
+    customCss.value,
+    currentCustomStyleId.value || undefined
+  )
+  currentCustomStyleId.value = style.id
+  settingsStore.setKeyDisplayStyle(style.id as KeyDisplayStyle)
+  selectedStyle.value = style.id as KeyDisplayStyle
+  showSaveDialog.value = false
+  newStyleName.value = ''
+  emitEvent('style-changed', { style: style.id })
+}
+
+const loadStyle = (id: string) => {
+  const style = settingsStore.loadCustomStyle(id)
+  if (style) {
+    settingsStore.setKeyDisplayStyle(style.id as KeyDisplayStyle)
+    selectedStyle.value = style.id as KeyDisplayStyle
+    showManageDialog.value = false
+    emitEvent('style-changed', { style: style.id })
+  }
+}
+
+const editStyle = (style: any) => {
+  currentCustomStyleId.value = style.id
+  newStyleName.value = style.name
+  settingsStore.loadCustomStyle(style.id)
+  settingsStore.setKeyDisplayStyle(style.id as KeyDisplayStyle)
+  selectedStyle.value = style.id as KeyDisplayStyle
+  showManageDialog.value = false
+  showSaveDialog.value = true
+}
+
+const deleteStyle = (id: string) => {
+  if (confirm('确定要删除这个自定义风格吗？')) {
+    settingsStore.deleteCustomStyle(id)
+    if (selectedStyle.value === id) {
+      settingsStore.setKeyDisplayStyle('custom')
+      selectedStyle.value = 'custom'
+      settingsStore.resetCustomStyle()
+    }
+  }
+}
+
+const formatDate = (timestamp: number) => {
+  const date = new Date(timestamp)
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
 
 const currentShortcuts = computed(() => {
   if (!currentApp.value) return []
@@ -285,6 +529,18 @@ const currentShortcuts = computed(() => {
 const selectStyle = async (style: KeyDisplayStyle) => {
   selectedStyle.value = style
   settingsStore.setKeyDisplayStyle(style)
+  
+  // 如果是自定义风格 ID，加载对应的风格
+  if (isCustomStyle(style)) {
+    const customStyle = settingsStore.loadCustomStyle(style)
+    if (customStyle) {
+      currentCustomStyleId.value = style
+    }
+  } else if (style === 'custom') {
+    // 如果是通用自定义模式，清除当前选择的自定义风格
+    currentCustomStyleId.value = null
+  }
+  
   await emitEvent('style-changed', { style })
 }
 
@@ -317,6 +573,14 @@ let unlistenAppFn: any = null
 let unlistenKeyFn: any = null
 
 onMounted(async () => {
+  // 如果当前选择的是自定义风格 ID，加载对应的风格
+  if (isCustomStyle(selectedStyle.value) && selectedStyle.value !== 'custom') {
+    const style = settingsStore.loadCustomStyle(selectedStyle.value)
+    if (style) {
+      currentCustomStyleId.value = style.id
+    }
+  }
+  
   unlistenAppFn = await ipc.onActiveAppChanged(info => { if (info?.app_id) currentApp.value = info })
   unlistenKeyFn = await ipc.onKeyEvent(event => {
     if (event) {
@@ -508,6 +772,318 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+.custom-style-editors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.editor-header-full {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.2);
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.custom-style-selector {
+  padding: 0.35rem 0.75rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+  min-width: 150px;
+}
+
+.custom-style-selector:hover {
+  border-color: var(--accent);
+}
+
+.custom-style-selector:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
+/* Modal Styles */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  backdrop-filter: blur(4px);
+}
+
+.modal-content {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 400px;
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-large {
+  min-width: 600px;
+  max-width: 800px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.modal-close:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.modal-body {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.form-group label {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.form-input {
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
+.btn-primary, .btn-secondary {
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  transition: all 0.2s;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: white;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover {
+  background: var(--bg-elevated);
+}
+
+.empty-state {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--text-tertiary);
+}
+
+.style-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.style-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: all 0.2s;
+}
+
+.style-item:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--accent);
+}
+
+.style-item.active {
+  border-color: var(--accent);
+  background: rgba(94, 106, 210, 0.1);
+}
+
+.style-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.style-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.25rem;
+}
+
+.style-meta {
+  font-size: 0.7rem;
+  color: var(--text-tertiary);
+}
+
+.style-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.btn-icon-sm {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-icon-sm:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.btn-icon-sm.danger:hover {
+  background: rgba(255, 82, 82, 0.1);
+  border-color: rgba(255, 82, 82, 0.3);
+  color: #ff5252;
+}
+
+.editor-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.editor-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.editor-column label {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.custom-textarea {
+  width: 100%;
+  height: 150px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  padding: 0.75rem;
+  resize: vertical;
+}
+
+.custom-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .style-label {

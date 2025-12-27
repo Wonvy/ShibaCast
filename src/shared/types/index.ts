@@ -62,7 +62,16 @@ export interface ActiveAppInfo {
   app_name: string
 }
 
-export type KeyDisplayStyle = 'default' | '3d' | 'apple' | 'keyboard-win' | 'keyboard-mac'
+export type KeyDisplayStyle = 'default' | '3d' | 'apple' | 'keyboard-win' | 'keyboard-mac' | 'custom' | string
+
+export interface CustomStyle {
+  id: string
+  name: string
+  html: string
+  css: string
+  createdAt: number
+  updatedAt: number
+}
 
 export interface KeyDisplaySettings {
   style: KeyDisplayStyle
@@ -73,5 +82,9 @@ export interface KeyDisplaySettings {
   fadeOutDuration: number  // 淡出动画时长（毫秒），默认 300ms
   fontSize: number  // 字体大小（px），默认 16px
   opacity: number  // 透明度（0-1），默认 0.95
+  // 自定义样式接口
+  customHtml?: string
+  customCss?: string
+  customStyleId?: string  // 当前使用的自定义风格 ID
 }
 
