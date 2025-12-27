@@ -39,34 +39,38 @@
       </div>
 
       <div class="recording-actions">
-        <button 
-          v-if="!isRecording && !isPaused" 
-          @click="handleStartRecording" 
+        <!-- 左侧：开始 / 暂停 / 继续（类似绿色边框窗口工具栏） -->
+        <button
+          v-if="!isRecording && !isPaused"
+          @click="handleStartRecording"
           class="btn btn-primary"
         >
           <VideoCameraIcon class="btn-icon" />
-          <span>开始录制</span>
+          <span>录制</span>
         </button>
-        <button 
+        <button
           v-else-if="isRecording && !isPaused"
-          @click="handlePauseRecording" 
+          @click="handlePauseRecording"
           class="btn btn-warning"
         >
           <PauseIcon class="btn-icon" />
           <span>暂停</span>
         </button>
-        <button 
-          v-else-if="isPaused"
-          @click="handleResumeRecording" 
+        <button
+          v-else
+          @click="handleResumeRecording"
           class="btn btn-primary"
         >
           <PlayIcon class="btn-icon" />
           <span>继续</span>
         </button>
-        <button 
-          v-if="isRecording || isPaused"
-          @click="handleStopRecording" 
-          class="btn btn-danger"
+
+        <!-- 右侧：停止（始终显示，未录制时禁用） -->
+        <button
+          @click="handleStopRecording"
+          class="btn"
+          :class="(!isRecording && !isPaused) ? 'btn-secondary' : 'btn-danger'"
+          :disabled="!isRecording && !isPaused"
         >
           <StopIcon class="btn-icon" />
           <span>停止</span>
@@ -720,6 +724,7 @@ watch(recordingMode, async (newMode, oldMode) => {
 .recording-actions {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
 }
 
 .btn {
