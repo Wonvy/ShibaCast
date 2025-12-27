@@ -141,6 +141,12 @@ export const onRecordingStateChanged = (callback: (state: { recording: boolean; 
   })
 }
 
+export const onRecordingStopped = (callback: (event: { output_path: string }) => void) => {
+  return listen<{ output_path: string }>('recording-stopped', (event) => {
+    callback(event.payload)
+  })
+}
+
 // Event listeners
 export const onKeyEvent = (callback: (event: TimelineEvent) => void) => {
   return listen<TimelineEvent>('key-event', (event) => {

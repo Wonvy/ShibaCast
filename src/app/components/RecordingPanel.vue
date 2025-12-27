@@ -231,6 +231,14 @@ const recordingOptions = ref({
   recordMouse: false // 是否记录鼠标事件
 })
 
+// 监听录制选项变化，保存到 localStorage，以便区域选择器可以读取
+watch(recordingOptions, (newOptions) => {
+  localStorage.setItem('recording_quality', newOptions.quality)
+  localStorage.setItem('recording_format', newOptions.format)
+  localStorage.setItem('recording_show_cursor', String(newOptions.showCursor))
+  localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
+}, { deep: true })
+
 const selectOutputFolder = async () => {
   try {
     const selected = await open({
@@ -518,6 +526,35 @@ onMounted(async () => {
   const savedFolder = localStorage.getItem('recording_output_folder')
   if (savedFolder) {
     outputFolder.value = savedFolder
+  }
+  
+  // 从本地存储加载录制选项，如果没有则保存默认值
+  const savedQuality = localStorage.getItem('recording_quality')
+  if (savedQuality) {
+    recordingOptions.value.quality = savedQuality as any
+  } else {
+    localStorage.setItem('recording_quality', recordingOptions.value.quality)
+  }
+  
+  const savedFormat = localStorage.getItem('recording_format')
+  if (savedFormat) {
+    recordingOptions.value.format = savedFormat
+  } else {
+    localStorage.setItem('recording_format', recordingOptions.value.format)
+  }
+  
+  const savedShowCursor = localStorage.getItem('recording_show_cursor')
+  if (savedShowCursor !== null) {
+    recordingOptions.value.showCursor = savedShowCursor === 'true'
+  } else {
+    localStorage.setItem('recording_show_cursor', String(recordingOptions.value.showCursor))
+  }
+  
+  const savedRecordMouse = localStorage.getItem('recording_record_mouse')
+  if (savedRecordMouse !== null) {
+    recordingOptions.value.recordMouse = savedRecordMouse === 'true'
+  } else {
+    localStorage.setItem('recording_record_mouse', String(recordingOptions.value.recordMouse))
   }
   
   // 延迟一下，确保后端 setup 完成

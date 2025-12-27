@@ -13,6 +13,11 @@ pub struct RecordingUiStateEvent {
     pub paused: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordingStoppedEvent {
+    pub output_path: String,
+}
+
 #[tauri::command]
 pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, RecordingState>) -> Result<(), String> {
     Ok(())
@@ -259,8 +264,11 @@ pub async fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) ->
     // 在阻塞线程中运行停止逻辑，避免 UI 无响应
     tauri::async_runtime::spawn_blocking(move || {
         let svc_lock = svc.lock().map_err(|e| e.to_string())?;
-        svc_lock.stop_recording().map_err(|e| e.to_string())?;
+        let output_path = svc_lock.stop_recording().map_err(|e| e.to_string())?;
         let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+        if !output_path.is_empty() {
+            let _ = app_inner.emit("recording-stopped", RecordingStoppedEvent { output_path });
+        }
         Ok::<(), String>(())
     }).await.map_err(|e| e.to_string())?
 }

@@ -34,6 +34,7 @@ pub struct RecordingService {
     ffmpeg_path: PathBuf,
     mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
     mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
+    current_output_path: Arc<Mutex<Option<String>>>, // 当前录制的输出路径
 }
 
 impl RecordingService {
@@ -48,6 +49,7 @@ impl RecordingService {
             ffmpeg_path,
             mouse_hook: Arc::new(Mutex::new(None)),
             mouse_events: Arc::new(Mutex::new(Vec::new())),
+            current_output_path: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -148,6 +150,11 @@ impl RecordingService {
         
         log::info!("开始录制 - 模式: {:?}, 输出路径: {}, 显示光标: {}, 清晰度: CRF {}", mode, output_path, show_cursor, crf_value);
         
+        // 记录区域录制的坐标信息（用于调试多显示器问题）
+        if let RecordingMode::Region(ref rect) = mode {
+            log::info!("区域录制坐标 - rect: x={}, y={}, width={}, height={}", rect.x, rect.y, rect.width, rect.height);
+        }
+        
         // 检查是否已有录制进程在运行
         let mut process_guard = self.ffmpeg_process.lock()
             .map_err(|e| {
@@ -237,21 +244,41 @@ impl RecordingService {
             RecordingMode::Region(rect) => {
                 #[cfg(target_os = "windows")]
                 {
-                    // gdigrab 的 desktop 输入以“虚拟桌面左上角”为 (0,0)。
-                    // 当用户的显示器布局存在负坐标（例如左侧屏幕 x=-1920）时，
-                    // 前端传入的 rect.x/rect.y 是 Windows 全局坐标（可为负），
-                    // 需要减去虚拟桌面原点才能得到 gdigrab 需要的非负 offset。
+                    // gdigrab 的 desktop 输入的 offset_x/offset_y 是相对于主显示器的，不是虚拟桌面左上角！
+                    // 主显示器的坐标通常是 (0, 0)，但可能不是最小的 x/y。
+                    // 前端传入的 rect.x/rect.y 是 Windows 全局坐标（可为负）。
+                    // 需要找到主显示器，然后计算相对于主显示器的偏移。
                     let (offset_x, offset_y) = {
                         use crate::platform::screen::create_screen_detector;
                         if let Ok(screens) = create_screen_detector().get_screens() {
                             if !screens.is_empty() {
-                                let mut min_x = i32::MAX;
-                                let mut min_y = i32::MAX;
-                                for s in &screens {
-                                    min_x = min_x.min(s.x);
-                                    min_y = min_y.min(s.y);
+                                // 找到主显示器（is_primary = true）
+                                let primary_screen = screens.iter()
+                                    .find(|s| s.is_primary)
+                                    .or_else(|| screens.first());
+                                
+                                if let Some(primary) = primary_screen {
+                                    // 计算相对于主显示器的偏移
+                                    let offset_x = rect.x.saturating_sub(primary.x);
+                                    let offset_y = rect.y.saturating_sub(primary.y);
+                                    
+                                    log::info!("gdigrab 坐标转换 - 全局坐标: ({}, {}), 主显示器位置: ({}, {}), offset: ({}, {})", 
+                                        rect.x, rect.y, primary.x, primary.y, offset_x, offset_y);
+                                    (offset_x, offset_y)
+                                } else {
+                                    // 如果没有找到主显示器，使用虚拟桌面左上角（向后兼容）
+                                    let mut min_x = i32::MAX;
+                                    let mut min_y = i32::MAX;
+                                    for s in &screens {
+                                        min_x = min_x.min(s.x);
+                                        min_y = min_y.min(s.y);
+                                    }
+                                    let offset_x = rect.x.saturating_sub(min_x);
+                                    let offset_y = rect.y.saturating_sub(min_y);
+                                    log::warn!("未找到主显示器，使用虚拟桌面左上角 - 全局坐标: ({}, {}), 虚拟桌面原点: ({}, {}), offset: ({}, {})", 
+                                        rect.x, rect.y, min_x, min_y, offset_x, offset_y);
+                                    (offset_x, offset_y)
                                 }
-                                (rect.x.saturating_sub(min_x), rect.y.saturating_sub(min_y))
                             } else {
                                 (rect.x, rect.y)
                             }
@@ -332,6 +359,13 @@ impl RecordingService {
         
         *process_guard = Some(process);
         log::info!("录制已成功启动，输出文件: {}", output_path_str);
+        
+        // 保存当前输出路径
+        {
+            let mut path_guard = self.current_output_path.lock()
+                .map_err(|e| format!("Failed to lock output path: {}", e))?;
+            *path_guard = Some(output_path_str.clone());
+        }
         
         // 如果启用鼠标记录，启动鼠标钩子
         if record_mouse {
@@ -454,10 +488,17 @@ impl RecordingService {
         Ok(())
     }
 
-    pub fn stop_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn stop_recording(&self) -> Result<String, Box<dyn std::error::Error>> {
         use std::io::Write;
         
         log::info!("停止录制...");
+        
+        // 获取当前输出路径
+        let output_path = {
+            let path_guard = self.current_output_path.lock()
+                .map_err(|e| format!("Failed to lock output path: {}", e))?;
+            path_guard.clone()
+        };
         
         // 停止鼠标记录
         self.stop_mouse_recording()?;
@@ -525,10 +566,22 @@ impl RecordingService {
             }
             
             log::info!("录制已停止");
+            
+            // 清除保存的输出路径
+            {
+                let mut path_guard = self.current_output_path.lock()
+                    .map_err(|e| format!("Failed to lock output path: {}", e))?;
+                *path_guard = None;
+            }
+            
+            // 返回输出路径
+            if let Some(path) = output_path {
+                return Ok(path);
+            }
         } else {
             log::warn!("没有正在运行的录制进程");
         }
-        Ok(())
+        Ok("".to_string())
     }
 
 }

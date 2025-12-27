@@ -459,21 +459,67 @@ const handleRecordOrPause = async () => {
     await ipc.setRecordingUiState(true, newPaused)
   } else {
     try {
+      // 重要：在录制前重新获取屏幕信息，确保坐标计算的准确性
+      // 因为屏幕配置可能在应用运行期间发生变化
+      allScreens.value = await ipc.getScreens()
       const sf = windowScaleFactor.value
       const minX = Math.min(...allScreens.value.map(s => s.x))
       const minY = Math.min(...allScreens.value.map(s => s.y))
       
+      // 从 localStorage 读取输出文件夹设置，与主窗口保持一致
+      const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
+      const savedFormat = localStorage.getItem('recording_format') || 'mp4'
+      const timestamp = Date.now()
+      const outputPath = `${savedFolder}/recording_${timestamp}.${savedFormat}`
+      
+      // 从 localStorage 读取主窗口的录制设置，确保参数一致
+      const savedQuality = localStorage.getItem('recording_quality') || 'high'
+      const savedShowCursor = localStorage.getItem('recording_show_cursor')
+      const savedRecordMouse = localStorage.getItem('recording_record_mouse')
+      
+      // 解析布尔值：如果 localStorage 中有值，使用该值；否则使用默认值
+      // showCursor 默认为 true，recordMouse 默认为 false
+      const showCursor = savedShowCursor !== null ? savedShowCursor === 'true' : true
+      const recordMouse = savedRecordMouse !== null ? savedRecordMouse === 'true' : false
+      
+      // 区域选择器窗口的位置是 (minX, minY)，覆盖整个虚拟桌面
+      // selectionRect.value 是相对于窗口的逻辑坐标
+      // 需要转换为全局物理坐标（Windows 虚拟桌面坐标，可以是负数）
+      // 
+      // 重要：区域选择器窗口的 clientX/clientY 坐标系是从窗口左上角 (0,0) 开始的
+      // 窗口本身位于虚拟桌面的 (minX, minY) 位置
+      // 所以全局物理坐标 = 窗口位置 + 逻辑坐标 * 缩放因子
+      const globalX = Math.round(selectionRect.value.x * sf + minX)
+      const globalY = Math.round(selectionRect.value.y * sf + minY)
+      const globalWidth = Math.round(selectionRect.value.width * sf)
+      const globalHeight = Math.round(selectionRect.value.height * sf)
+      
+      console.log('录制坐标转换:', {
+        selectionRect: selectionRect.value,
+        sf,
+        minX,
+        minY,
+        allScreens: allScreens.value,
+        globalRect: { x: globalX, y: globalY, width: globalWidth, height: globalHeight },
+        recordingOptions: { showCursor, quality: savedQuality, recordMouse }
+      })
+      
       await ipc.startRecording({
         mode: 'region',
         rect: {
-          x: Math.round(selectionRect.value.x * sf + minX),
-          y: Math.round(selectionRect.value.y * sf + minY),
-          width: Math.round(selectionRect.value.width * sf),
-          height: Math.round(selectionRect.value.height * sf)
+          x: globalX,
+          y: globalY,
+          width: globalWidth,
+          height: globalHeight
         },
         window_id: null,
-        output_path: '' 
+        output_path: outputPath,
+        show_cursor: showCursor,
+        quality: savedQuality as any,
+        record_mouse: recordMouse
       })
+      
+      console.log('录屏已开始（区域模式），输出路径:', outputPath)
     } catch (err) {
       console.error('开始录制失败:', err)
     }
@@ -565,14 +611,22 @@ const closeAppDropdown = (e: MouseEvent) => {
   }
 }
 
+let recordingStateUnlisten: (() => void) | null = null
+let recordingStoppedUnlisten: (() => void) | null = null
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('mousedown', closeAppDropdown)
   
   // 监听录制状态变化，同步 UI 按钮
-  ipc.onRecordingStateChanged((state) => {
+  recordingStateUnlisten = await ipc.onRecordingStateChanged((state) => {
     isRecording.value = state.recording
     isPaused.value = state.paused
+  })
+  
+  // 监听录制停止事件，记录文件保存位置
+  recordingStoppedUnlisten = await ipc.onRecordingStopped((event) => {
+    console.log('录制已停止，文件保存位置:', event.output_path)
   })
   
   allScreens.value = await ipc.getScreens()
@@ -594,6 +648,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('mousemove', handleMouseMoveOnly)
   window.removeEventListener('mousedown', closeAppDropdown)
+  if (recordingStateUnlisten) recordingStateUnlisten()
+  if (recordingStoppedUnlisten) recordingStoppedUnlisten()
 })
 </script>
 
