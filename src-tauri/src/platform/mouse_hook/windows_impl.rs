@@ -1,7 +1,7 @@
 use crate::platform::mouse_hook::{MouseButton, MouseEvent, MouseEventType, MouseHook};
 use std::sync::mpsc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,139 +12,125 @@ use windows::{
     Win32::UI::WindowsAndMessaging::*,
 };
 
-// 我们不再使用全局静态变量来存储钩子句柄，因为可能有多个钩子实例（例如选区和录制同时进行）
-static mut GLOBAL_MOUSE_SENDER: Option<mpsc::Sender<MouseEvent>> = None;
-static mut GLOBAL_MOUSE_RUNNING: Option<Arc<AtomicBool>> = None;
-static mut RECORDING_START_TIME: Option<Instant> = None;
+// 全局状态管理，支持多个监听器共享同一个系统钩子
+struct GlobalHookState {
+    senders: Vec<(u64, mpsc::Sender<MouseEvent>, Instant)>,
+    hook: Option<HHOOK>,
+    thread: Option<thread::JoinHandle<()>>,
+    running: Option<Arc<AtomicBool>>,
+    next_id: u64,
+}
+
+static GLOBAL_STATE: Mutex<GlobalHookState> = Mutex::new(GlobalHookState {
+    senders: Vec::new(),
+    hook: None,
+    thread: None,
+    running: None,
+    next_id: 1,
+});
 
 pub struct WindowsMouseHook {
+    id: u64,
     sender: mpsc::Sender<MouseEvent>,
     receiver: mpsc::Receiver<MouseEvent>,
-    handle: Option<thread::JoinHandle<()>>,
-    running: Option<Arc<AtomicBool>>,
-    recording_start_time: Option<Instant>,
+    start_time: Option<Instant>,
 }
 
 impl WindowsMouseHook {
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::channel();
         Self {
+            id: 0, // 启动时分配
             sender,
             receiver,
-            handle: None,
-            running: None,
-            recording_start_time: None,
+            start_time: None,
         }
     }
 }
 
 impl MouseHook for WindowsMouseHook {
     fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.handle.is_some() {
-            return Ok(());
-        }
-
-        let recording_start = Instant::now();
-        self.recording_start_time = Some(recording_start);
+        let mut state = GLOBAL_STATE.lock().map_err(|_| "Failed to lock global state")?;
         
-        unsafe {
-            RECORDING_START_TIME = Some(recording_start);
-        }
-
-        let running = Arc::new(AtomicBool::new(true));
-        let running_thread = running.clone();
-        let sender = self.sender.clone();
-        let (install_tx, install_rx) = mpsc::channel::<Result<(), String>>();
+        self.id = state.next_id;
+        state.next_id += 1;
         
-        // 设置全局变量 (注意：这里仍存在多实例竞争 sender 的问题，但暂时先修复钩子卸载问题)
-        // TODO: 考虑完全移除全局静态变量，或者使用 ThreadLocal/Map
-        unsafe {
-            GLOBAL_MOUSE_SENDER = Some(sender.clone());
-            GLOBAL_MOUSE_RUNNING = Some(running.clone());
-        }
-        
-        let handle = thread::spawn(move || {
-            unsafe {
-                // 获取当前模块句柄
-                let hmod = match GetModuleHandleW(None) {
-                    Ok(h) => h,
-                    Err(e) => {
-                        let _ = install_tx.send(Err(format!("GetModuleHandleW failed: {:?}", e)));
-                        return;
-                    }
-                };
+        let start_time = Instant::now();
+        self.start_time = Some(start_time);
+        state.senders.push((self.id, self.sender.clone(), start_time));
 
-                // 安装低级鼠标钩子
-                let hook_result = SetWindowsHookExA(
-                    WH_MOUSE_LL,
-                    Some(mouse_hook_proc),
-                    HINSTANCE(hmod.0),
-                    0,
-                );
-
-                let hook = match hook_result {
-                    Ok(h) => {
-                        let _ = install_tx.send(Ok(()));
-                        h
-                    }
-                    Err(e) => {
-                        let _ = install_tx.send(Err(format!("Failed to install mouse hook: {:?}", e)));
-                        return;
-                    }
-                };
-
-                // 使用 PeekMessage 非阻塞消息循环
-                let mut msg = MSG::default();
-                while running_thread.load(Ordering::SeqCst) {
-                    let has_msg = PeekMessageA(&mut msg, None, 0, 0, PM_REMOVE).as_bool();
-                    
-                    if has_msg {
-                        if msg.message == WM_QUIT {
-                            break;
+        if state.hook.is_none() {
+            let running = Arc::new(AtomicBool::new(true));
+            let running_thread = running.clone();
+            let (install_tx, install_rx) = mpsc::channel::<Result<HHOOK, String>>();
+            
+            let handle = thread::spawn(move || {
+                unsafe {
+                    let hmod = match GetModuleHandleW(None) {
+                        Ok(h) => h,
+                        Err(e) => {
+                            let _ = install_tx.send(Err(format!("GetModuleHandleW failed: {:?}", e)));
+                            return;
                         }
-                        TranslateMessage(&msg);
-                        DispatchMessageA(&msg);
-                    } else {
-                        // 没有消息时短暂休眠，避免 CPU 占用过高
-                        thread::sleep(Duration::from_millis(1));
+                    };
+
+                    let hook_result = SetWindowsHookExA(
+                        WH_MOUSE_LL,
+                        Some(mouse_hook_proc),
+                        HINSTANCE(hmod.0),
+                        0,
+                    );
+
+                    match hook_result {
+                        Ok(h) => {
+                            let _ = install_tx.send(Ok(h));
+                            
+                            let mut msg = MSG::default();
+                            while running_thread.load(Ordering::SeqCst) {
+                                if PeekMessageA(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                                    if msg.message == WM_QUIT { break; }
+                                    TranslateMessage(&msg);
+                                    DispatchMessageA(&msg);
+                                } else {
+                                    thread::sleep(Duration::from_millis(1));
+                                }
+                            }
+                            let _ = UnhookWindowsHookEx(h);
+                        }
+                        Err(e) => {
+                            let _ = install_tx.send(Err(format!("Failed to install mouse hook: {:?}", e)));
+                        }
                     }
                 }
+            });
 
-                // 卸载钩子：使用本线程创建的局部句柄
-                let _ = UnhookWindowsHookEx(hook);
+            match install_rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(Ok(h)) => {
+                    state.hook = Some(h);
+                    state.thread = Some(handle);
+                    state.running = Some(running);
+                }
+                Ok(Err(e)) => return Err(e.into()),
+                Err(_) => return Err("Timeout installing mouse hook".into()),
             }
-        });
-
-        // 等待钩子安装完成
-        match install_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => {
-                self.handle = Some(handle);
-                self.running = Some(running);
-                Ok(())
-            }
-            Ok(Err(e)) => Err(e.into()),
-            Err(_) => Err("Timeout waiting for mouse hook installation".into()),
         }
+
+        Ok(())
     }
 
     fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(running) = &self.running {
-            running.store(false, Ordering::SeqCst);
-        }
-
-        if let Some(handle) = self.handle.take() {
-            // 注意：不要在这里调用 PostQuitMessage。
-            // PostQuitMessage 会向“当前线程”的消息队列投递 WM_QUIT；
-            // stop() 通常在主线程调用，这会导致主事件循环退出，表现为应用窗口“自动退出”。
-            // 我们的 hook 线程使用 PeekMessage + running 标志位轮询，设置 running=false 后会自行退出。
-            let _ = handle.join();
-        }
-
-        self.running = None;
-        self.recording_start_time = None;
+        let mut state = GLOBAL_STATE.lock().map_err(|_| "Failed to lock global state")?;
         
-        unsafe {
-            RECORDING_START_TIME = None;
+        state.senders.retain(|(id, _, _)| *id != self.id);
+
+        if state.senders.is_empty() {
+            if let Some(running) = state.running.take() {
+                running.store(false, Ordering::SeqCst);
+            }
+            if let Some(handle) = state.thread.take() {
+                let _ = handle.join();
+            }
+            state.hook = None;
         }
 
         Ok(())
@@ -165,89 +151,38 @@ unsafe extern "system" fn mouse_hook_proc(
         let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         let x = ms.pt.x;
         let y = ms.pt.y;
-        
-        // 获取录制开始时间
-        let recording_start = RECORDING_START_TIME.unwrap_or_else(Instant::now);
-        let timestamp = Instant::now().duration_since(recording_start).as_millis() as u64;
+        let now = Instant::now();
 
-        let event = match wparam.0 as u32 {
-            WM_MOUSEMOVE => Some(MouseEvent {
-                event_type: MouseEventType::Move,
-                x,
-                y,
-                timestamp,
-                button: None,
-                delta: None,
-            }),
-            WM_LBUTTONDOWN => Some(MouseEvent {
-                event_type: MouseEventType::Click,
-                x,
-                y,
-                timestamp,
-                button: Some(MouseButton::Left),
-                delta: None,
-            }),
-            WM_LBUTTONUP => Some(MouseEvent {
-                // 用于识别拖拽结束（region-selector 需要依赖这个来恢复点击穿透）
-                event_type: MouseEventType::DragEnd,
-                x,
-                y,
-                timestamp,
-                button: Some(MouseButton::Left),
-                delta: None,
-            }),
-            WM_RBUTTONDOWN => Some(MouseEvent {
-                event_type: MouseEventType::RightClick,
-                x,
-                y,
-                timestamp,
-                button: Some(MouseButton::Right),
-                delta: None,
-            }),
-            WM_MBUTTONDOWN => Some(MouseEvent {
-                event_type: MouseEventType::MiddleClick,
-                x,
-                y,
-                timestamp,
-                button: Some(MouseButton::Middle),
-                delta: None,
-            }),
+        let event_type = match wparam.0 as u32 {
+            WM_MOUSEMOVE => Some((MouseEventType::Move, None, None)),
+            WM_LBUTTONDOWN => Some((MouseEventType::Click, Some(MouseButton::Left), None)),
+            WM_LBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Left), None)),
+            WM_RBUTTONDOWN => Some((MouseEventType::RightClick, Some(MouseButton::Right), None)),
+            WM_MBUTTONDOWN => Some((MouseEventType::MiddleClick, Some(MouseButton::Middle), None)),
             WM_MOUSEWHEEL => {
-                // 滚轮事件，delta 在 high word 中
-                let mouse_data = ms.mouseData;
-                let delta = ((mouse_data >> 16) as i16) as i32;
-                Some(MouseEvent {
-                    event_type: MouseEventType::Wheel,
-                    x,
-                    y,
-                    timestamp,
-                    button: None,
-                    delta: Some(delta),
-                })
+                let delta = ((ms.mouseData >> 16) as i16) as i32;
+                Some((MouseEventType::Wheel, None, Some(delta)))
             },
             WM_MOUSEHWHEEL => {
-                // 水平滚轮事件
-                let mouse_data = ms.mouseData;
-                let delta = ((mouse_data >> 16) as i16) as i32;
-                Some(MouseEvent {
-                    event_type: MouseEventType::Wheel,
-                    x,
-                    y,
-                    timestamp,
-                    button: None,
-                    delta: Some(delta),
-                })
+                let delta = ((ms.mouseData >> 16) as i16) as i32;
+                Some((MouseEventType::Wheel, None, Some(delta)))
             },
             _ => None,
         };
 
-        if let Some(e) = event {
-            unsafe {
-                // SAFETY: This is safe because we only read from the static and don't create
-                // a mutable reference. The static is only modified during initialization.
-                let sender_ptr = &raw const GLOBAL_MOUSE_SENDER;
-                if let Some(sender) = (*sender_ptr).as_ref() {
-                    let _ = sender.send(e);
+        if let Some((et, button, delta)) = event_type {
+            if let Ok(state) = GLOBAL_STATE.try_lock() {
+                for (_, sender, start_time) in &state.senders {
+                    let timestamp = now.duration_since(*start_time).as_millis() as u64;
+                    let event = MouseEvent {
+                        event_type: et.clone(),
+                        x,
+                        y,
+                        timestamp,
+                        button: button.clone(),
+                        delta,
+                    };
+                    let _ = sender.send(event);
                 }
             }
         }
@@ -255,5 +190,3 @@ unsafe extern "system" fn mouse_hook_proc(
 
     CallNextHookEx(None, code, wparam, lparam)
 }
-
-

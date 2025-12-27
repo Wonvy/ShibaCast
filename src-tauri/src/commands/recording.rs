@@ -222,9 +222,15 @@ pub async fn start_recording(
     
     // 在阻塞线程中运行录制启动逻辑，避免卡顿 UI
     tauri::async_runtime::spawn_blocking(move || {
-        // 先停止区域选择器的控制器（如果正在运行）
-        if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
-            stop_region_selector_controller(rsc_state.inner());
+        // 重要：在区域录制模式下，我们不再停止 RegionSelectorController。
+        // 因为用户仍然需要通过区域选择器的工具栏来点击“停止录制”。
+        // 且由于我们已经重构了 mouse_hook 以支持多监听器，这两者现在可以共存。
+        
+        // 只有在非区域录制模式下，才考虑停止（如果用户是从区域选择器切过去的）
+        if !matches!(mode, RecordingMode::Region(_)) {
+            if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
+                stop_region_selector_controller(rsc_state.inner());
+            }
         }
 
         let svc_lock = svc.lock().map_err(|e| e.to_string())?;
