@@ -306,6 +306,8 @@ const getVirtualDesktopBoundsPx = () => {
       maxX = Math.max(maxX, s.x + s.width)
       maxY = Math.max(maxY, s.y + s.height)
     }
+    // 调试日志：确认前端计算出的虚拟桌面边界是否正确
+    console.log('Virtual Desktop Bounds (px):', { minX, minY, maxX, maxY })
     return { minX, minY, maxX, maxY }
   }
   // 回退：用窗口原点 + 当前窗口 scaleFactor 估算（不如 getScreens 准确，但至少不为 0）
@@ -1616,34 +1618,34 @@ const updateMagnifierContent = async () => {
     baseCanvasInitialized = true
   }
   
-  // 计算要捕获的区域（以鼠标为中心的一小块区域）
-  // 现在捕获走“全局物理像素”，因此 captureSize 也用物理像素。
-  // 适配 DPI：让同样的 UI 大小在高 DPI 下捕获更多物理像素，避免看起来“放大倍率不对/糊/抖”
+  // 适配 DPI：让同样的 UI 大小在高 DPI 下捕获更多物理像素
   const sf = windowScaleFactor.value || 1
-  const captureSize = Math.max(1, Math.floor((magnifierSize / magnifierZoom.value) * sf))
+  const zoom = magnifierZoom.value || 2
+  // captureSize 表示我们要从屏幕上截取的“物理像素区域”的大小
+  const captureSize = Math.max(1, Math.round((magnifierSize / zoom) * sf))
 
-  // 使用系统全局鼠标坐标，避免跨屏时 WebView viewport/scaleFactor 的不一致
-  const globalPos = await ipc.getGlobalMousePosition()
-  const mousePxX = Math.round(globalPos.x)
-  const mousePxY = Math.round(globalPos.y)
+  // 使用系统全局鼠标坐标（物理像素），这是最可靠的数据源，不受 CSS 缩放干扰
+  // 注意：后端返回的是元组 (i32, i32)，在前端体现为数组 [x, y]
+  const globalPos = await ipc.getGlobalMousePosition() as unknown as [number, number]
+  const mousePxX = Math.round(globalPos[0])
+  const mousePxY = Math.round(globalPos[1])
 
+  // 获取虚拟桌面边界（物理像素）
   const bounds = getVirtualDesktopBoundsPx()
-  const desiredX = mousePxX - Math.floor(captureSize / 2)
-  const desiredY = mousePxY - Math.floor(captureSize / 2)
-  const maxX = bounds.maxX - captureSize
-  const maxY = bounds.maxY - captureSize
-  const captureX = Math.max(bounds.minX, Math.min(desiredX, maxX))
-  const captureY = Math.max(bounds.minY, Math.min(desiredY, maxY))
+  
+  // 以鼠标为中心计算截取框的左上角（物理像素）
+  // 关键：不再强行用 Math.max(bounds.minX, ...) 截断，
+  // 因为后端 capture_screen_region_raw 能处理全局物理坐标。
+  // 手动截断会导致 mousePxX - captureX 算出来的偏移量不固定，导致画面“跳动”。
+  const captureX = mousePxX - Math.floor(captureSize / 2)
+  const captureY = mousePxY - Math.floor(captureSize / 2)
 
-  const cursorOffsetX = mousePxX - captureX // cursor 在截取图中的位置（source px, physical）
-  const cursorOffsetY = mousePxY - captureY
+  // 渲染位置计算：
+  // 我们要让鼠标所在的物理像素点映射到放大镜 Canvas 的中心。
+  // drawX/drawY 是截取的位图在 Canvas 上的绘制起点。
+  const drawX = Math.round(magnifierSize / 2 - (mousePxX - captureX) * (zoom / sf))
+  const drawY = Math.round(magnifierSize / 2 - (mousePxY - captureY) * (zoom / sf))
 
-  const drawX = Math.round(magnifierSize / 2 - cursorOffsetX * magnifierZoom.value)
-  const drawY = Math.round(magnifierSize / 2 - cursorOffsetY * magnifierZoom.value)
-
-  // 不再每次先画占位符（会造成闪烁）
-  // - 没有历史帧：画一次占位符
-  // - 有历史帧：保持上一帧内容，等新帧准备好后一次性替换
   // 重要：避免频闪
   // - 没有历史帧才画“空底图”
   // - 有历史帧且本次拿不到新帧，则完全不动底图（保持上一帧），避免“空一下”
@@ -1653,7 +1655,7 @@ const updateMagnifierContent = async () => {
   
   try {
     isCapturing = true
-    // 优先走 DXGI raw RGBA（更接近 Snipaste/PixPin：无 PNG 编解码、低延迟、几乎不闪）
+    // 优先走 DXGI raw RGBA
     try {
       const frame = await ipc.captureScreenRegionRaw(
         Math.round(captureX),
@@ -1662,9 +1664,6 @@ const updateMagnifierContent = async () => {
         Math.round(captureSize)
       )
 
-      // frame === null 表示 DXGI “没新帧”
-      // - 已有历史帧：保持上一帧（避免回退 PNG 造成闪/慢）
-      // - 没有历史帧：必须回退 PNG，否则用户会看到“黑底”，误以为放大镜失效（拖拽时最常见）
       if (!frame) {
         if (hasMagnifierFrame) return
         throw new Error('DXGI no frame yet')
@@ -1672,7 +1671,6 @@ const updateMagnifierContent = async () => {
 
       if (showMagnifier.value && frame.width > 0 && frame.height > 0) {
         const bytes = decodeBase64ToBytes(frame.rgba_base64)
-        // ImageData 需要 Uint8ClampedArray；避免 ArrayBufferLike 类型问题，直接复制到 clamped
         const clamped = new Uint8ClampedArray(bytes)
         const imgData = new ImageData(clamped, frame.width, frame.height)
 
@@ -1690,8 +1688,7 @@ const updateMagnifierContent = async () => {
         }
       }
     } catch (err) {
-      // DXGI raw 失败：回退旧的 PNG dataURL（兼容非 Windows 或 DXGI 失败场景）
-      // 不打印 error，避免刷屏；真正需要时再观察 Rust 日志
+      // DXGI 失败回退 PNG
     }
 
     const imageData = await ipc.captureScreenRegion(
@@ -1702,7 +1699,6 @@ const updateMagnifierContent = async () => {
     )
 
     if (imageData && showMagnifier.value) {
-      // 旧方案：PNG dataURL -> Image 解码
       const img = new Image()
       img.onload = () => {
         if (!showMagnifier.value) return
@@ -1710,7 +1706,6 @@ const updateMagnifierContent = async () => {
         renderMagnifier(ctx, img, drawX, drawY, captureSize, mousePxX, mousePxY)
       }
       img.src = imageData
-      return
     }
   } catch (err) {
     console.error('Failed to update magnifier:', err)
