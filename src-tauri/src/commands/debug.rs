@@ -1,7 +1,6 @@
 use crate::core::event_bus::AppEvent;
 use crate::core::timeline::TimelineEvent;
 use crate::platform::active_app::create_active_app_detector;
-use crate::core::state::EventBusState;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 

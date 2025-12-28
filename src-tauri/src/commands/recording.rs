@@ -1,4 +1,4 @@
-use crate::services::recording_service::{RecordingMode, RecordingRect, RecordingService};
+use crate::services::recording_service::{RecordingMode, RecordingRect};
 use crate::platform::mouse_hook::{create_mouse_hook, MouseButton, MouseEventType, MouseHook};
 use crate::core::state::RecordingState;
 use serde::{Deserialize, Serialize};

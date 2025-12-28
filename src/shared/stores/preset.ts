@@ -8,6 +8,26 @@ export const usePresetStore = defineStore('preset', () => {
   const presets = ref<Preset[]>([])
   const activePreset = ref<Preset | null>(null)
 
+  const syncEnabledPresetsWithRetry = async (presetIds: string[]) => {
+    if (presetIds.length === 0) return
+
+    // 后端启动早期可能尚未初始化 SessionService；做短暂重试避免 mounted 报错打断 UI
+    const maxAttempts = 30
+    const delayMs = 100
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await ipc.updateEnabledPresets(presetIds)
+        return
+      } catch (e: any) {
+        const msg = String(e?.message ?? e ?? '')
+        const canRetry = msg.includes('SessionService not initialized')
+        if (!canRetry || attempt === maxAttempts) throw e
+        await new Promise(resolve => setTimeout(resolve, delayMs))
+      }
+    }
+  }
+
   const loadPresets = async () => {
     const loadedPresets = await ipc.listPresets()
     // 初始化 enabled 状态，从本地存储加载
@@ -22,7 +42,7 @@ export const usePresetStore = defineStore('preset', () => {
     })
     
     // 同步开启状态到后端
-    await ipc.updateEnabledPresets(presets.value.filter(p => p.enabled).map(p => p.preset_id))
+    await syncEnabledPresetsWithRetry(presets.value.filter(p => p.enabled).map(p => p.preset_id))
   }
 
   const setActive = async (presetId: string | null) => {
@@ -39,7 +59,7 @@ export const usePresetStore = defineStore('preset', () => {
     if (preset) {
       preset.enabled = !preset.enabled
       localStorage.setItem(`preset_enabled_${presetId}`, String(preset.enabled))
-      await ipc.updateEnabledPresets(presets.value.filter(p => p.enabled).map(p => p.preset_id))
+      await syncEnabledPresetsWithRetry(presets.value.filter(p => p.enabled).map(p => p.preset_id))
     }
   }
 

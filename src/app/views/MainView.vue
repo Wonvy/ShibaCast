@@ -241,12 +241,6 @@ watch(activeTab, async (newTab, oldTab) => {
 
 onMounted(async () => {
   await presetStore.loadPresets()
-  
-  // 初始化启用的预设
-  const enabledIds = presetStore.presets.filter(p => p.enabled).map(p => p.preset_id)
-  if (enabledIds.length > 0) {
-    await ipc.updateEnabledPresets(enabledIds)
-  }
 
   // 如果初始选项卡是快捷键，显示悬浮窗
   if (activeTab.value === 'shortcuts') {

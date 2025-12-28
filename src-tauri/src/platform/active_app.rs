@@ -47,7 +47,7 @@ mod windows_impl {
     use super::ActiveAppInfo;
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT};
-    use windows::Win32::Foundation::{HWND, HANDLE, CloseHandle, BOOL};
+    use windows::Win32::Foundation::CloseHandle;
 
     pub struct WindowsActiveAppDetector;
 

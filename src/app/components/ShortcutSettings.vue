@@ -602,9 +602,9 @@ onUnmounted(() => {
 .shortcut-settings {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.6rem;
   height: 100%;
-  padding: 0.75rem;
+  padding: 0.6rem;
   background: var(--bg-primary);
   overflow: hidden;
 }
@@ -613,11 +613,12 @@ onUnmounted(() => {
 .top-control-bar {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 0.5rem 0.8rem;
+  gap: 0.75rem;
+  padding: 0.45rem 0.7rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
+  flex-shrink: 0;
 }
 
 .session-status {
@@ -724,21 +725,22 @@ onUnmounted(() => {
 .config-card-full {
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .card-title {
-  padding: 0.5rem 0.75rem;
+  padding: 0.45rem 0.65rem;
   border-bottom: 1px solid var(--border);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   color: var(--text-tertiary);
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   text-transform: uppercase;
   background: rgba(255, 255, 255, 0.02);
 }
@@ -764,14 +766,14 @@ onUnmounted(() => {
 .style-layout-vertical {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding: 0.75rem;
+  gap: 0.75rem;
+  padding: 0.6rem;
 }
 
 .style-selector-row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
 }
 
 .custom-style-editors {
@@ -1139,7 +1141,7 @@ onUnmounted(() => {
 .style-preview-box {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .preview-stage {
@@ -1148,7 +1150,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   position: relative;
-  min-height: 120px;
+  min-height: 100px;
   background: transparent;
 }
 
@@ -1360,31 +1362,38 @@ onUnmounted(() => {
   flex-direction: column;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   min-height: 0;
+  overflow: hidden;
 }
 
 .inventory-header {
-  padding: 0.6rem 1rem;
+  padding: 0.5rem 0.8rem;
   border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--text-secondary);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   background: rgba(255, 255, 255, 0.01);
+  flex-shrink: 0;
 }
 
-.inventory-scroll { flex: 1; overflow-y: auto; padding: 0.5rem; }
+.inventory-scroll { 
+  flex: 1; 
+  overflow-y: auto; 
+  padding: 0.4rem; 
+  min-height: 0;
+}
 
 .inventory-row {
   display: grid;
-  grid-template-columns: 120px 1fr 100px;
+  grid-template-columns: 110px 1fr 90px;
   align-items: center;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  gap: 1rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  gap: 0.75rem;
   transition: background 0.2s;
 }
 
@@ -1404,7 +1413,12 @@ onUnmounted(() => {
 .row-label { font-size: 0.8rem; color: var(--text-primary); font-weight: 500; }
 .row-preset { font-size: 0.7rem; color: var(--text-tertiary); text-align: right; font-style: italic; }
 
-.row-empty { padding: 3rem 1rem; text-align: center; color: var(--text-tertiary); font-size: 0.8rem; }
+.row-empty { 
+  padding: 2rem 1rem; 
+  text-align: center; 
+  color: var(--text-tertiary); 
+  font-size: 0.75rem; 
+}
 
 /* Toggle Slider */
 .toggle-sm { position: relative; width: 30px; height: 16px; cursor: pointer; }
@@ -1417,27 +1431,28 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 /* Visual Parameters */
 .visual-params-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-  padding: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+  padding: 0.6rem;
 }
 
 .param-item {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .param-label {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-secondary);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .param-control {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
 }
 
 .param-slider {
@@ -1488,12 +1503,13 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 }
 
 .param-value {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-primary);
   font-weight: 600;
-  min-width: 60px;
+  min-width: 55px;
   text-align: right;
   font-family: ui-monospace, monospace;
+  flex-shrink: 0;
 }
 
 .custom-scrollbar::-webkit-scrollbar { width: 5px; }

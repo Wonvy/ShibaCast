@@ -6,7 +6,7 @@ mod core;
 mod platform;
 mod services;
 
-use crate::core::state::{SessionState, PresetState, EventBusState, RecordingState};
+// State types are used in app.manage() calls, but not directly imported
 use crate::commands::recording::RegionSelectorControllerState;
 use crate::core::event_bus::EventBus;
 use crate::services::recording_service::RecordingService;
@@ -26,6 +26,10 @@ fn main() {
     }
 
     tauri::Builder::default()
+        // 预先管理一个“占位”的 SessionService，避免前端在 mounted 过早 invoke 导致
+        // `state not managed`（setup() 还没跑完时，State 注入会失败）。
+        // setup() 里会把 None 填充为 Some(SessionService)。
+        .manage(Mutex::new(None::<SessionService>))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
@@ -51,22 +55,20 @@ fn main() {
             log::debug!("事件总线已初始化");
             
             // 初始化会话服务
-            let session_service = Arc::new(Mutex::new(SessionService::new(
+            let session_service = SessionService::new(
                 app_state.clone(),
                 event_bus.clone(),
                 app.handle().clone(),
-            )));
+            );
             log::debug!("会话服务已初始化");
             
             // 管理状态
-            app.manage(crate::core::state::SessionState {
-                service: session_service.clone(),
-                event_bus: event_bus.clone(),
-            });
-            
-            app.manage(crate::core::state::PresetState {
-                session_service,
-            });
+            // 直接管理 SessionService（避免 State<SessionState> 注入在某些环境下出现 TypeId/注入失败）
+            // 这样命令只需要注入 State<Mutex<SessionService>>，更稳定。
+            {
+                let holder = app.state::<Mutex<Option<SessionService>>>();
+                *holder.lock().unwrap() = Some(session_service);
+            }
             
             app.manage(crate::core::state::EventBusState {
                 event_bus: event_bus.clone(),

@@ -1,8 +1,9 @@
 use crate::core::app_state::get_app_state_from_handle;
 use crate::core::preset::loader::Preset;
 use crate::core::preset::matcher::PresetMatcher;
-use crate::core::state::PresetState;
+use crate::services::session_service::SessionService;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -48,7 +49,7 @@ pub fn import_preset(file_path: String, app: AppHandle) -> Result<Preset, String
 pub fn set_active_preset(
     preset_id: Option<String>,
     app: AppHandle,
-    preset_state: State<'_, crate::core::state::PresetState>,
+    session_service: State<'_, Mutex<Option<SessionService>>>,
 ) -> Result<(), String> {
     let app_state = get_app_state_from_handle(&app)?;
     let presets = crate::core::preset::loader::list_presets(Some(&app))
@@ -57,8 +58,10 @@ pub fn set_active_preset(
     let mut matcher = PresetMatcher::new(presets);
     matcher.set_active_preset(preset_id.as_deref());
     
-    if let Ok(session_service) = preset_state.session_service.lock() {
-        session_service.set_preset_matcher(matcher);
+    {
+        let guard = session_service.lock().map_err(|e| e.to_string())?;
+        let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
+        svc.set_preset_matcher(matcher);
     }
     
     *app_state.current_preset.write().unwrap() = preset_id.and_then(|id| {
@@ -82,7 +85,7 @@ pub fn get_active_preset(app: AppHandle) -> Result<Option<Preset>, String> {
 pub fn update_enabled_presets(
     preset_ids: Vec<String>,
     app: AppHandle,
-    preset_state: State<'_, crate::core::state::PresetState>,
+    session_service: State<'_, Mutex<Option<SessionService>>>,
 ) -> Result<(), String> {
     let all_presets = crate::core::preset::loader::list_presets(Some(&app))
         .map_err(|e| e.to_string())?;
@@ -95,8 +98,10 @@ pub fn update_enabled_presets(
     
     let matcher = PresetMatcher::new(enabled_presets);
     
-    if let Ok(session_service) = preset_state.session_service.lock() {
-        session_service.set_preset_matcher(matcher);
+    {
+        let guard = session_service.lock().map_err(|e| e.to_string())?;
+        let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
+        svc.set_preset_matcher(matcher);
     }
     
     Ok(())
@@ -126,4 +131,3 @@ pub fn save_preset(preset: Preset, app: AppHandle) -> Result<(), String> {
     log::info!("预设已保存: {}", file_path.display());
     Ok(())
 }
-
