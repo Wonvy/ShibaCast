@@ -249,7 +249,7 @@ onMounted(async () => {
   
   // 监听事件
   unlistenKey = await ipc.onKeyEvent(async (event) => {
-    console.log('MainView received key event:', event)
+    // console.log('MainView received key event:', event)
     sessionStore.addEvent(event)
   })
   

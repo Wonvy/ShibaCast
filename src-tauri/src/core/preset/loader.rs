@@ -47,9 +47,46 @@ impl Preset {
 }
 
 fn normalize_key_string(keys: &[String]) -> String {
-    let mut normalized: Vec<String> = keys.iter().map(|k| k.to_lowercase()).collect();
+    let mut normalized: Vec<String> = keys.iter()
+        .map(|k| normalize_key_name(k))
+        .collect();
     normalized.sort();
     normalized.join("+")
+}
+
+fn normalize_key_name(key: &str) -> String {
+    let key_lower = key.to_lowercase();
+    // 将预设文件中的键名映射到后端返回的键名格式
+    match key_lower.as_str() {
+        "ctrl" | "control" | "controlleft" | "controlright" => "controlleft".to_string(),
+        "alt" | "altleft" | "altright" => "altleft".to_string(),
+        "shift" | "shiftleft" | "shiftright" => "shiftleft".to_string(),
+        "meta" | "win" | "metaleft" | "metaright" => "metaleft".to_string(),
+        "esc" | "escape" => "escape".to_string(),
+        "del" | "delete" => "delete".to_string(),
+        "backspace" => "backspace".to_string(),
+        "enter" => "enter".to_string(),
+        "tab" => "tab".to_string(),
+        "space" => "space".to_string(),
+        "capslock" | "caps" => "capslock".to_string(),
+        "arrowup" | "up" => "arrowup".to_string(),
+        "arrowdown" | "down" => "arrowdown".to_string(),
+        "arrowleft" | "left" => "arrowleft".to_string(),
+        "arrowright" | "right" => "arrowright".to_string(),
+        // 功能键 F1-F12
+        key if key.starts_with("f") && key.len() > 1 => {
+            if let Ok(num) = key[1..].parse::<u8>() {
+                if num >= 1 && num <= 12 {
+                    return format!("f{}", num);
+                }
+            }
+            key_lower
+        }
+        // 单个字符键（A-Z, 0-9）保持小写
+        key if key.len() == 1 => key_lower,
+        // 其他键名保持原样（已小写）
+        _ => key_lower,
+    }
 }
 
 fn parse_key_string(s: &str) -> Vec<String> {

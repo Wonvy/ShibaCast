@@ -52,70 +52,14 @@
                   <input v-model="localPreset.app_id" type="text" placeholder="例如：com.adobe.Photoshop" />
                 </div>
                 <div class="form-group full-width">
-                  <label>绑定程序 (自动识别描述的关键)</label>
+                  <label>绑定程序 (匹配exe文件名)</label>
                   <div class="binding-input">
-                    <input v-model="localPreset.exe_path" type="text" placeholder="程序可执行文件路径" readonly />
+                    <input v-model="localPreset.exe_path" type="text" placeholder="例如：photoshop.exe" />
                     <div class="binding-actions">
-                      <button @click.stop="handleOpenAppPicker" class="btn-picker" title="从运行中的应用列表中选择">
-                        <WindowIcon class="icon-xs" />
-                        <span>选择窗口...</span>
-                      </button>
-                      <button @click="handleCaptureActiveApp" class="btn-capture" :class="{ 'is-capturing': captureCountdown > 0 }">
-                        <SparklesIcon v-if="captureCountdown === 0" class="icon-xs" />
-                        <span v-else class="countdown-num">{{ captureCountdown }}</span>
-                        <span>{{ captureCountdown > 0 ? '请切换到目标窗口...' : '一键捕获' }}</span>
-                      </button>
                       <button @click="handleBrowseExe" class="btn-browse">浏览文件...</button>
                     </div>
                   </div>
-                  <p class="input-hint">绑定后，当该程序窗口激活时，系统将自动应用此预设。</p>
-                </div>
-
-                <!-- 窗口选择器弹出层 -->
-                <div v-if="showAppPicker" class="app-picker-popover" v-click-outside="() => showAppPicker = false">
-                  <div class="picker-header">
-                    <span>选择运行中的程序</span>
-                    <button @click="showAppPicker = false" class="close-picker">
-                      <XMarkIcon class="icon-xs" />
-                    </button>
-                  </div>
-                  <div class="picker-search">
-                    <input v-model="appSearchQuery" type="text" placeholder="搜索程序名称..." ref="appSearchInput" />
-                  </div>
-                  <div class="picker-list custom-scrollbar">
-                    <div v-if="loadingApps" class="picker-loading">
-                      <ArrowPathIcon class="icon-sm spin" />
-                      <span>正在获取应用列表...</span>
-                    </div>
-                    <div v-else-if="filteredApps.length === 0" class="picker-empty">
-                      未找到匹配的运行程序
-                    </div>
-                    <div 
-                      v-for="app in filteredApps" 
-                      :key="app.name" 
-                      class="picker-item"
-                      @click="handleSelectApp(app)"
-                    >
-                      <div class="app-icon-wrapper">
-                        <img v-if="app.icon" :src="app.icon" class="app-icon" />
-                        <div v-else class="app-icon-placeholder">
-                          <WindowIcon class="icon-xs" />
-                        </div>
-                      </div>
-                      <div class="app-info">
-                        <div class="app-name">{{ app.name }}</div>
-                        <div class="app-path" :title="app.windows[0]?.process_path || ''">
-                          {{ app.windows[0]?.process_path || '未知路径' }}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="picker-footer">
-                    <button @click="handleOpenAppPicker" class="btn-refresh">
-                      <ArrowPathIcon class="icon-xs" />
-                      <span>刷新列表</span>
-                    </button>
-                  </div>
+                  <p class="input-hint">绑定后，当该程序窗口激活时，系统将自动应用此预设。只需匹配exe文件名即可。</p>
                 </div>
               </div>
             </div>
@@ -191,10 +135,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick, reactive } from 'vue'
+import { ref, onUnmounted, watch, nextTick, reactive } from 'vue'
 import loader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
-import type { Preset, PresetMapping } from '@/shared/types'
+import type { Preset } from '@/shared/types'
 import * as ipc from '@/shared/ipc'
 import { 
   XMarkIcon, 
@@ -203,13 +147,9 @@ import {
   QueueListIcon, 
   CodeBracketIcon,
   PlusIcon,
-  TrashIcon,
-  WindowIcon,
-  ArrowPathIcon,
-  SparklesIcon
+  TrashIcon
 } from '@heroicons/vue/24/outline'
 import { open } from '@tauri-apps/plugin-dialog'
-import { computed } from 'vue'
 
 const props = defineProps<{
   show: boolean
@@ -226,105 +166,6 @@ const editorContainer = ref<HTMLDivElement | null>(null)
 let editorInstance: editor.IStandaloneCodeEditor | null = null
 const isValid = ref(true)
 
-// App Picker 状态
-const showAppPicker = ref(false)
-const appSearchQuery = ref('')
-const loadingApps = ref(false)
-const runningApps = ref<ipc.AppInfo[]>([])
-const appSearchInput = ref<HTMLInputElement | null>(null)
-
-// 捕获状态
-const captureCountdown = ref(0)
-let captureTimer: any = null
-
-const handleCaptureActiveApp = async () => {
-  if (captureCountdown.value > 0) return
-  
-  captureCountdown.value = 3
-  captureTimer = setInterval(async () => {
-    captureCountdown.value--
-    if (captureCountdown.value <= 0) {
-      clearInterval(captureTimer)
-      try {
-        const appInfo = await ipc.getActiveApp()
-        if (appInfo && appInfo.app_path) {
-          localPreset.exe_path = appInfo.app_path
-          localPreset.app_id = appInfo.app_id
-          if (!localPreset.name) localPreset.name = appInfo.app_name
-          console.log('[PresetEditor] Captured active app:', appInfo)
-        }
-      } catch (error) {
-        console.error('Failed to capture active app:', error)
-      }
-    }
-  }, 1000)
-}
-
-const filteredApps = computed(() => {
-  if (!appSearchQuery.value) return runningApps.value
-  const query = appSearchQuery.value.toLowerCase()
-  return runningApps.value.filter(app => 
-    app.name.toLowerCase().includes(query) || 
-    app.windows.some(w => w.process_name?.toLowerCase().includes(query))
-  )
-})
-
-const handleOpenAppPicker = async () => {
-  console.log('[PresetEditor] Opening App Picker...')
-  showAppPicker.value = true
-  loadingApps.value = true
-  try {
-    const apps = await ipc.getApps()
-    console.log('[PresetEditor] Apps fetched:', apps)
-    // 过滤掉没有窗口或路径的应用
-    runningApps.value = apps.filter(app => app.windows.length > 0 && app.windows[0].process_path)
-    nextTick(() => {
-      appSearchInput.value?.focus()
-    })
-  } catch (error) {
-    console.error('Failed to fetch apps:', error)
-    alert('无法获取应用列表: ' + error)
-  } finally {
-    loadingApps.value = false
-  }
-}
-
-const handleSelectApp = (app: ipc.AppInfo) => {
-  console.log('[PresetEditor] Selected app:', app)
-  const window = app.windows[0]
-  if (window && window.process_path) {
-    localPreset.exe_path = window.process_path
-    // 如果没有名字，使用应用名称
-    if (!localPreset.name) {
-      localPreset.name = app.name
-    }
-    // 设置 app_id 为进程名称或 ID
-    localPreset.app_id = window.process_name || app.name.toLowerCase()
-    showAppPicker.value = false
-  }
-}
-
-// 指令实现：点击外部关闭
-const vClickOutside = {
-  mounted(el: any, binding: any) {
-    el.clickOutsideEvent = (event: any) => {
-      // 增加一个判断：如果点击的是打开按钮本身，不触发关闭
-      const isPickerBtn = event.target.closest('.btn-picker')
-      if (!(el === event.target || el.contains(event.target)) && !isPickerBtn) {
-        binding.value(event)
-      }
-    }
-    // 延迟添加监听，防止捕获当前的点击
-    setTimeout(() => {
-      document.addEventListener('click', el.clickOutsideEvent)
-    }, 100)
-  },
-  unmounted(el: any) {
-    if (el.clickOutsideEvent) {
-      document.removeEventListener('click', el.clickOutsideEvent)
-    }
-  },
-}
 
 // 本地可编辑的预设数据副本
 const localPreset = reactive<Preset>({
@@ -422,14 +263,15 @@ const handleBrowseExe = async () => {
     filters: [{ name: 'Executable', extensions: ['exe'] }]
   })
   if (selected && typeof selected === 'string') {
-    localPreset.exe_path = selected
-    // 尝试从路径中提取应用名称和 ID（简单处理）
+    // 只保存exe文件名，不保存完整路径
     const fileName = selected.split(/[\\/]/).pop() || ''
+    localPreset.exe_path = fileName.toLowerCase() // 统一转为小写便于匹配
+    // 尝试从文件名中提取应用名称和 ID
     if (fileName && !localPreset.name) {
-      localPreset.name = fileName.replace('.exe', '')
+      localPreset.name = fileName.replace(/\.exe$/i, '')
     }
     if (fileName && !localPreset.app_id) {
-      localPreset.app_id = fileName.toLowerCase()
+      localPreset.app_id = fileName.toLowerCase().replace(/\.exe$/, '')
     }
   }
 }
@@ -713,7 +555,7 @@ onUnmounted(() => {
   gap: 0.4rem;
 }
 
-.btn-picker, .btn-capture, .btn-browse {
+.btn-browse {
   flex: 1;
   display: flex;
   align-items: center;
@@ -731,213 +573,9 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.btn-picker:hover, .btn-capture:hover, .btn-browse:hover {
+.btn-browse:hover {
   background: var(--bg-elevated);
   border-color: var(--border-hover);
-}
-
-.btn-picker {
-  background: var(--accent-light);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.btn-capture.is-capturing {
-  background: var(--error);
-  color: white;
-  border-color: var(--error);
-  animation: pulse 1s infinite;
-}
-
-@keyframes pulse {
-  0% { opacity: 1; }
-  50% { opacity: 0.7; }
-  100% { opacity: 1; }
-}
-
-.countdown-num {
-  font-weight: 800;
-  font-size: 1rem;
-  margin-right: 0.2rem;
-}
-
-.btn-picker:hover {
-  background: var(--accent);
-  color: white;
-}
-
-/* App Picker Popover */
-.app-picker-popover {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  margin-top: 0.5rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--accent); /* 变成高亮色，更醒目 */
-  border-radius: 10px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
-  z-index: 9999; /* 确保在最顶层 */
-  display: flex;
-  flex-direction: column;
-  max-height: 400px;
-  overflow: hidden;
-  animation: slideDown 0.2s ease-out;
-}
-
-@keyframes slideDown {
-  from { opacity: 0; transform: translateY(-10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.picker-header {
-  padding: 0.75rem;
-  border-bottom: 1px solid #333;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.close-picker {
-  background: transparent;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  padding: 0.2rem;
-  border-radius: 4px;
-}
-
-.close-picker:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-primary);
-}
-
-.picker-search {
-  padding: 0.5rem;
-  border-bottom: 1px solid #333;
-}
-
-.picker-search input {
-  width: 100%;
-  padding: 0.4rem 0.6rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 0.8rem;
-}
-
-.picker-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0.25rem;
-}
-
-.picker-item {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.picker-item:hover {
-  background: var(--bg-tertiary);
-}
-
-.app-icon-wrapper {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-secondary);
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-
-.app-icon {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-
-.app-icon-placeholder {
-  color: var(--text-tertiary);
-}
-
-.app-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.app-name {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.app-path {
-  font-size: 0.7rem;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-
-.picker-loading, .picker-empty {
-  padding: 2rem;
-  text-align: center;
-  color: var(--text-tertiary);
-  font-size: 0.8rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.picker-footer {
-  padding: 0.5rem;
-  border-top: 1px solid #333;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.btn-refresh {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.3rem 0.6rem;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font-size: 0.7rem;
-  cursor: pointer;
-}
-
-.btn-refresh:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
 }
 
 .input-hint {

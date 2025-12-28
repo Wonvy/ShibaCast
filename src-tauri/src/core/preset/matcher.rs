@@ -38,10 +38,35 @@ impl PresetMatcher {
     }
 
     pub fn find_preset_by_app_id(&mut self, app_id: &str) -> Option<&Preset> {
-        // 查找匹配的预设
+        // 从完整路径中提取exe文件名（不区分大小写）
+        let current_exe_name = std::path::Path::new(app_id)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_lowercase());
+        
+        // 查找匹配的预设：匹配exe文件名（不区分大小写）
         let preset = self.presets.iter().find(|p| {
-            p.app_id.as_ref().map(|id| id == app_id).unwrap_or(false) ||
-            p.exe_path.as_ref().map(|path| path.to_lowercase() == app_id.to_lowercase()).unwrap_or(false)
+            // 如果预设的exe_path是文件名（不包含路径分隔符），则直接匹配文件名
+            if let Some(ref exe_path) = p.exe_path {
+                let preset_exe_name = exe_path.to_lowercase();
+                // 如果exe_path不包含路径分隔符，说明是纯文件名
+                if !preset_exe_name.contains('/') && !preset_exe_name.contains('\\') {
+                    if let Some(ref current_name) = &current_exe_name {
+                        return preset_exe_name == *current_name;
+                    }
+                } else {
+                    // 如果包含路径分隔符，提取文件名进行匹配
+                    let preset_file_name = std::path::Path::new(exe_path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.to_lowercase());
+                    if let (Some(ref current), Some(ref preset_name)) = (&current_exe_name, &preset_file_name) {
+                        return current == preset_name;
+                    }
+                }
+            }
+            // 也支持通过app_id匹配（向后兼容）
+            p.app_id.as_ref().map(|id| id.to_lowercase() == app_id.to_lowercase()).unwrap_or(false)
         });
         
         // 如果找到了，设置为当前预设；如果没找到，清空当前预设（这样会回退到系统默认）
