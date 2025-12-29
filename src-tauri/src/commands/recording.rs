@@ -582,6 +582,36 @@ pub async fn close_region_selector(
     Ok(())
 }
 
+#[tauri::command] 
+pub fn open_folder(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        // Windows: 使用 explorer 打开文件夹
+        Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+        Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+    Ok(())
+}
+
 #[tauri::command] pub fn get_log_file_path(app: AppHandle) -> Result<String, String> { crate::core::logging::get_log_file_path(&app).map(|p| p.to_string_lossy().to_string()).map_err(|e| e.to_string()) }
 #[tauri::command] pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String> { crate::platform::screen::create_screen_detector().get_screens().map_err(|e| e.to_string()) }
 #[tauri::command] pub fn focus_window(id: String) -> Result<(), String> {

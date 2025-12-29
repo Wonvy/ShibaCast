@@ -35,6 +35,7 @@ pub struct RecordingService {
     mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
     mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
     current_output_path: Arc<Mutex<Option<String>>>, // 当前录制的输出路径
+    current_recording_rect: Arc<Mutex<Option<RecordingRect>>>, // 当前录制的区域（用于坐标转换）
 }
 
 impl RecordingService {
@@ -50,6 +51,7 @@ impl RecordingService {
             mouse_hook: Arc::new(Mutex::new(None)),
             mouse_events: Arc::new(Mutex::new(Vec::new())),
             current_output_path: Arc::new(Mutex::new(None)),
+            current_recording_rect: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -248,32 +250,25 @@ impl RecordingService {
                     ]);
                 }
             }
-            RecordingMode::Region(rect) => {
+            RecordingMode::Region(ref rect) => {
                 #[cfg(target_os = "windows")]
                 {
-                    // gdigrab 的 desktop 输入的 offset_x/offset_y 是相对于主显示器的，不是虚拟桌面左上角！
-                    // 主显示器的坐标通常是 (0, 0)，但可能不是最小的 x/y。
-                    // 前端传入的 rect.x/rect.y 是 Windows 全局坐标（可为负）。
-                    // 需要找到主显示器，然后计算相对于主显示器的偏移。
+                    // 计算相对于主显示器的偏移
                     let (offset_x, offset_y) = {
                         use crate::platform::screen::create_screen_detector;
                         if let Ok(screens) = create_screen_detector().get_screens() {
                             if !screens.is_empty() {
-                                // 找到主显示器（is_primary = true）
                                 let primary_screen = screens.iter()
                                     .find(|s| s.is_primary)
                                     .or_else(|| screens.first());
                                 
                                 if let Some(primary) = primary_screen {
-                                    // 计算相对于主显示器的偏移
                                     let offset_x = rect.x.saturating_sub(primary.x);
                                     let offset_y = rect.y.saturating_sub(primary.y);
-                                    
                                     log::info!("gdigrab 坐标转换 - 全局坐标: ({}, {}), 主显示器位置: ({}, {}), offset: ({}, {})", 
                                         rect.x, rect.y, primary.x, primary.y, offset_x, offset_y);
                                     (offset_x, offset_y)
                                 } else {
-                                    // 如果没有找到主显示器，使用虚拟桌面左上角（向后兼容）
                                     let mut min_x = i32::MAX;
                                     let mut min_y = i32::MAX;
                                     for s in &screens {
@@ -295,6 +290,7 @@ impl RecordingService {
                     };
 
                     let framerate_str = framerate.unwrap_or("30");
+                    // 使用 gdigrab（支持 Desktop Duplication）
                     cmd.args(&[
                         "-f", "gdigrab",
                         "-framerate", framerate_str,
@@ -337,63 +333,127 @@ impl RecordingService {
             }
         }
         
-        // 确定编码器
+        // 确定编码器和格式
         let encoder_name = encoder.unwrap_or("libx264");
         let framerate_str = framerate.unwrap_or("30");
+        let is_lossless = encoder_name == "ffv1" || encoder_name == "lossless";
+        
+        // 根据是否无损录制选择输出格式
+        let output_format = if is_lossless { "matroska" } else { "mp4" };
+        let output_ext = if is_lossless { "mkv" } else { "mp4" };
+        
+        // 检查输出路径扩展名，如果与格式不匹配则修改
+        let final_output_path = if output_path_str.ends_with(&format!(".{}", output_ext)) {
+            output_path_str.clone()
+        } else {
+            // 替换扩展名
+            let path_without_ext = output_path_str.rsplitn(2, '.').nth(1).unwrap_or(&output_path_str);
+            format!("{}.{}", path_without_ext, output_ext)
+        };
         
         // 添加编码参数
-        cmd.args(&[
-            "-c:v", encoder_name,        // 视频编码器（可配置）
-            "-preset", "ultrafast",      // 编码速度预设
-        ]);
-        
-        // 根据编码器选择质量参数
-        match encoder_name {
-            "libx264" | "libx265" => {
-                // H.264/H.265 使用 CRF
-                cmd.args(&["-crf", crf_value]);
+        if is_lossless {
+            // 无损录制：FFV1 + RGB24
+            cmd.args(&[
+                "-c:v", "ffv1",              // FFV1 无损编码器
+                "-level", "3",                // FFV1 level 3（最高质量）
+                "-pix_fmt", "rgb24",          // RGB24 像素格式（无损）
+            ]);
+        } else {
+            // 普通录制
+            cmd.args(&[
+                "-c:v", encoder_name,        // 视频编码器（可配置）
+                "-preset", "ultrafast",      // 编码速度预设
+            ]);
+            
+            // 根据编码器选择质量参数
+            match encoder_name {
+                "libx264" | "libx265" => {
+                    // H.264/H.265 使用 CRF
+                    cmd.args(&["-crf", crf_value]);
+                }
+                "vp9" => {
+                    // VP9 使用 CRF（范围 0-63，值越低质量越高）
+                    let vp9_crf = match quality {
+                        Some("highest") => "15",
+                        Some("high") => "25",
+                        Some("medium") => "30",
+                        Some("low") => "35",
+                        Some("lowest") => "40",
+                        _ => "30",
+                    };
+                    cmd.args(&["-crf", vp9_crf]);
+                }
+                _ => {
+                    // 默认使用 CRF
+                    cmd.args(&["-crf", crf_value]);
+                }
             }
-            "vp9" => {
-                // VP9 使用 CRF（范围 0-63，值越低质量越高）
-                let vp9_crf = match quality {
-                    Some("highest") => "15",
-                    Some("high") => "25",
-                    Some("medium") => "30",
-                    Some("low") => "35",
-                    Some("lowest") => "40",
-                    _ => "30",
+            
+            // 如果指定了比特率，使用比特率而不是 CRF（比特率优先级更高）
+            if let Some(bitrate_str) = bitrate {
+                let _bitrate_value = match bitrate_str {
+                    "high" => "8M",
+                    "medium" => "5M",
+                    "low" => "2M",
+                    _ => "5M",
                 };
-                cmd.args(&["-crf", vp9_crf]);
+                log::info!("比特率设置: {} (当前使用 CRF 模式，比特率参数暂未应用)", _bitrate_value);
             }
-            _ => {
-                // 默认使用 CRF
-                cmd.args(&["-crf", crf_value]);
-            }
+            
+            cmd.args(&[
+                "-pix_fmt", "yuv420p",       // 像素格式（兼容性最好）
+            ]);
         }
         
-        // 如果指定了比特率，使用比特率而不是 CRF（比特率优先级更高）
-        // 注意：FFmpeg 中 CRF 和比特率是互斥的，如果指定了比特率，应该移除 CRF
-        // 但为了简化实现，目前优先使用 CRF（质量模式），比特率参数暂时记录日志
-        if let Some(bitrate_str) = bitrate {
-            let _bitrate_value = match bitrate_str {
-                "high" => "8M",
-                "medium" => "5M",
-                "low" => "2M",
-                _ => "5M",
-            };
-            log::info!("比特率设置: {} (当前使用 CRF 模式，比特率参数暂未应用)", _bitrate_value);
-            // TODO: 实现比特率模式，需要重构参数构建逻辑
+        // 音频处理
+        if is_lossless {
+            // 无损录制：FLAC 音频
+            if let Some(audio_mode) = audio {
+                match audio_mode {
+                    "none" => {
+                        // 不添加音频参数
+                    }
+                    "system" | "microphone" | "both" => {
+                        // 使用 FLAC 编码器
+                        // 注意：Windows 上需要单独捕获音频，这里先占位
+                        log::info!("音频模式: {} (无损录制使用 FLAC，暂未完全实现)", audio_mode);
+                        // TODO: 实现音频捕获和 FLAC 编码
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            // 普通录制的音频处理（原有逻辑）
+            if let Some(audio_mode) = audio {
+                match audio_mode {
+                    "none" => {
+                        // 不添加音频参数
+                    }
+                    _ => {
+                        // TODO: 实现音频捕获
+                        log::info!("音频模式: {} (暂未实现)", audio_mode);
+                    }
+                }
+            }
         }
         
         cmd.args(&[
-            "-pix_fmt", "yuv420p",       // 像素格式（兼容性最好）
             "-r", framerate_str,         // 输出帧率（可配置）
-            "-movflags", "+faststart",    // 优化 MP4 文件，便于流式播放
-            "-f", "mp4",                 // 明确指定输出格式（TODO: 支持其他格式）
-            &output_path_str,
         ]);
         
-        // TODO: 音频处理
+        if !is_lossless {
+            cmd.args(&[
+                "-movflags", "+faststart",    // 优化 MP4 文件，便于流式播放
+            ]);
+        }
+        
+        cmd.args(&[
+            "-f", output_format,         // 输出格式
+            &final_output_path,          // 输出路径
+        ]);
+        
+        // 音频处理
         // audio 参数：system, microphone, both, none
         // 目前 gdigrab 不支持音频捕获，需要单独处理
         if let Some(audio_mode) = audio {
@@ -427,18 +487,55 @@ impl RecordingService {
         }
         
         *process_guard = Some(process);
-        log::info!("录制已成功启动，输出文件: {}", output_path_str);
         
-        // 保存当前输出路径
+        // 确定最终输出路径（考虑格式修改）
+        let final_output_path_for_save = if is_lossless && !output_path_str.ends_with(".mkv") {
+            let path_without_ext = output_path_str.rsplitn(2, '.').nth(1).unwrap_or(&output_path_str);
+            format!("{}.mkv", path_without_ext)
+        } else {
+            output_path_str.clone()
+        };
+        
+        log::info!("录制已成功启动，输出文件: {}", final_output_path_for_save);
+        
+        // 保存当前输出路径和录制区域
         {
             let mut path_guard = self.current_output_path.lock()
                 .map_err(|e| format!("Failed to lock output path: {}", e))?;
-            *path_guard = Some(output_path_str.clone());
+            *path_guard = Some(final_output_path_for_save.clone());
+            
+            // 保存录制区域（用于坐标转换）
+            let mut rect_guard = self.current_recording_rect.lock()
+                .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
+            match &mode {
+                RecordingMode::Region(rect) => {
+                    *rect_guard = Some(rect.clone());
+                }
+                RecordingMode::FullScreen => {
+                    // 全屏录制时，获取整个虚拟桌面区域
+                    use crate::platform::screen::create_screen_detector;
+                    if let Ok(screens) = create_screen_detector().get_screens() {
+                        if !screens.is_empty() {
+                            let min_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
+                            let min_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
+                            let max_x = screens.iter().map(|s| s.x + s.width as i32).max().unwrap_or(1920);
+                            let max_y = screens.iter().map(|s| s.y + s.height as i32).max().unwrap_or(1080);
+                            *rect_guard = Some(RecordingRect {
+                                x: min_x,
+                                y: min_y,
+                                width: (max_x - min_x) as u32,
+                                height: (max_y - min_y) as u32,
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         
         // 如果启用鼠标记录，启动鼠标钩子
         if record_mouse {
-            self.start_mouse_recording(&output_path_str)?;
+            self.start_mouse_recording(&final_output_path_for_save)?;
         }
         
         Ok(())
@@ -446,6 +543,13 @@ impl RecordingService {
 
     fn start_mouse_recording(&self, output_path: &str) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("启动鼠标事件记录...");
+        
+        // 获取录制区域（用于坐标转换）
+        let recording_rect = {
+            let rect_guard = self.current_recording_rect.lock()
+                .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
+            rect_guard.clone()
+        };
         
         // 清空之前的事件
         {
@@ -516,14 +620,29 @@ impl RecordingService {
                 }
             }
             
-            // 保存事件到文件
+            // 保存事件到文件（转换坐标为相对于录制区域的坐标）
             if let Ok(events_guard) = events.lock() {
                 let mouse_events_path = format!("{}.mouse.json", output_path);
+                
+                // 转换坐标：将绝对坐标转换为相对于录制区域的坐标
+                let converted_events: Vec<MouseEvent> = if let Some(ref rect) = recording_rect {
+                    events_guard.iter().map(|event| {
+                        let mut converted = event.clone();
+                        // 转换为相对于录制区域的坐标
+                        converted.x = event.x - rect.x;
+                        converted.y = event.y - rect.y;
+                        converted
+                    }).collect()
+                } else {
+                    // 如果没有录制区域信息，保持原坐标
+                    events_guard.clone()
+                };
+                
                 if let Ok(mut file) = File::create(&mouse_events_path) {
-                    let json = serde_json::to_string_pretty(&*events_guard)
+                    let json = serde_json::to_string_pretty(&converted_events)
                         .unwrap_or_else(|_| "[]".to_string());
                     let _ = file.write_all(json.as_bytes());
-                    log::info!("鼠标事件已保存到: {}", mouse_events_path);
+                    log::info!("鼠标事件已保存到: {} (坐标已转换为相对于录制区域)", mouse_events_path);
                 }
             }
         });
@@ -636,11 +755,15 @@ impl RecordingService {
             
             log::info!("录制已停止");
             
-            // 清除保存的输出路径
+            // 清除保存的输出路径和录制区域
             {
                 let mut path_guard = self.current_output_path.lock()
                     .map_err(|e| format!("Failed to lock output path: {}", e))?;
                 *path_guard = None;
+                
+                let mut rect_guard = self.current_recording_rect.lock()
+                    .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
+                *rect_guard = None;
             }
             
             // 返回输出路径

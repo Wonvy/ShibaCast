@@ -73,6 +73,8 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 
+export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
+
 export const setRecordingUiState = (recording: boolean, paused: boolean): Promise<void> =>
   invoke('set_recording_ui_state', { recording, paused })
 

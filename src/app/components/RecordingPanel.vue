@@ -109,10 +109,11 @@
           
           <div class="option-field">
             <label><CpuChipIcon class="field-icon" /> 编码器</label>
-            <select v-model="recordingOptions.encoder" class="custom-select">
+            <select v-model="recordingOptions.encoder" class="custom-select" :disabled="recordingOptions.quality === 'highest'">
               <option value="libx264">H.264 (常用)</option>
               <option value="libx265">H.265 (高效)</option>
               <option value="vp9">VP9 (Google)</option>
+              <option value="ffv1">FFV1 (无损)</option>
             </select>
           </div>
           
@@ -133,7 +134,7 @@
           
           <div class="option-field">
             <label><DocumentDuplicateIcon class="field-icon" /> 格式</label>
-            <select v-model="recordingOptions.format" class="custom-select">
+            <select v-model="recordingOptions.format" class="custom-select" :disabled="recordingOptions.quality === 'highest'">
               <option value="mp4">MP4</option>
               <option value="mkv">MKV</option>
               <option value="webm">WebM</option>
@@ -151,6 +152,12 @@
               <div class="output-folder-path" :title="outputFolder">{{ outputFolder }}</div>
               <button @click="selectOutputFolder" class="refresh-btn" title="选择保存文件夹">
                 <FolderIcon class="refresh-icon" />
+              </button>
+              <button @click="openOutputFolder" class="refresh-btn" title="打开文件夹">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M3 7V5C3 3.89543 3.89543 3 5 3H9.58579C9.851 3 10.1054 3.10536 10.2929 3.29289L12.7071 5.70711C12.8946 5.89464 13.149 6 13.4142 6H19C20.1046 6 21 6.89543 21 8V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                  <path d="M3 7H21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
               </button>
             </div>
           </div>
@@ -283,6 +290,27 @@ const recordingOptions = ref({
   recordMouse: false // 是否记录鼠标事件
 })
 
+// 保存之前的编码器和格式（用于从无损模式恢复）
+const previousEncoder = ref('libx264')
+const previousFormat = ref('mp4')
+
+// 监听清晰度变化，自动切换编码器和格式
+watch(() => recordingOptions.value.quality, (newQuality, oldQuality) => {
+  if (newQuality === 'highest') {
+    // 切换到无损模式：保存当前值并切换到 FFV1 + MKV
+    if (oldQuality !== 'highest') {
+      previousEncoder.value = recordingOptions.value.encoder
+      previousFormat.value = recordingOptions.value.format
+    }
+    recordingOptions.value.encoder = 'ffv1'
+    recordingOptions.value.format = 'mkv'
+  } else if (oldQuality === 'highest') {
+    // 从无损模式切换回来：恢复之前的值
+    recordingOptions.value.encoder = previousEncoder.value
+    recordingOptions.value.format = previousFormat.value
+  }
+})
+
 // 监听录制选项变化，保存到 localStorage，以便区域选择器可以读取
 watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_quality', newOptions.quality)
@@ -322,6 +350,15 @@ const selectOutputFolder = async () => {
     }
   } catch (error) {
     console.error('Failed to select folder:', error)
+  }
+}
+
+const openOutputFolder = async () => {
+  try {
+    const folder = outputFolder.value || 'recordings'
+    await ipc.openFolder(folder)
+  } catch (error) {
+    console.error('Failed to open folder:', error)
   }
 }
 
@@ -598,13 +635,21 @@ onMounted(async () => {
   const savedQuality = localStorage.getItem('recording_quality')
   if (savedQuality) {
     recordingOptions.value.quality = savedQuality as any
+    // 如果加载的是无损模式，自动设置编码器和格式
+    if (savedQuality === 'highest') {
+      recordingOptions.value.encoder = 'ffv1'
+      recordingOptions.value.format = 'mkv'
+    }
   } else {
     localStorage.setItem('recording_quality', recordingOptions.value.quality)
   }
   
   const savedFormat = localStorage.getItem('recording_format')
   if (savedFormat) {
-    recordingOptions.value.format = savedFormat
+    // 只有在不是无损模式时才加载保存的格式
+    if (recordingOptions.value.quality !== 'highest') {
+      recordingOptions.value.format = savedFormat
+    }
   } else {
     localStorage.setItem('recording_format', recordingOptions.value.format)
   }
@@ -632,10 +677,20 @@ onMounted(async () => {
   
   const savedEncoder = localStorage.getItem('recording_encoder')
   if (savedEncoder) {
-    recordingOptions.value.encoder = savedEncoder
+    // 只有在不是无损模式时才加载保存的编码器
+    if (recordingOptions.value.quality !== 'highest') {
+      recordingOptions.value.encoder = savedEncoder
+      previousEncoder.value = savedEncoder
+    } else {
+      previousEncoder.value = savedEncoder
+    }
   } else {
     localStorage.setItem('recording_encoder', recordingOptions.value.encoder)
+    previousEncoder.value = recordingOptions.value.encoder
   }
+  
+  // 保存之前的格式
+  previousFormat.value = recordingOptions.value.format
   
   const savedBitrate = localStorage.getItem('recording_bitrate')
   if (savedBitrate) {

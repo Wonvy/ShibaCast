@@ -42,8 +42,8 @@
       >
         <!-- 坐标信息 -->
         <div class="toolbar-coords" title="按住可移动选区，双击重置">
-          {{ Math.round(selectionRect.x * windowScaleFactor) }},{{ Math.round(selectionRect.y * windowScaleFactor) }}
-          <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }}x{{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
+          <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} x {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
+          <span class="coords-position">{{ Math.round(selectionRect.x * windowScaleFactor) }}, {{ Math.round(selectionRect.y * windowScaleFactor) }}</span>
         </div>
 
         <button 
@@ -69,6 +69,17 @@
           @click.stop.prevent="handleStopRecording"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" /></svg>
+        </button>
+        <button 
+          class="toolbar-btn folder-btn" 
+          type="button" 
+          title="打开录制文件夹"
+          @click.stop.prevent="handleOpenFolder"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M3 7V5C3 3.89543 3.89543 3 5 3H9.58579C9.851 3 10.1054 3.10536 10.2929 3.29289L12.7071 5.70711C12.8946 5.89464 13.149 6 13.4142 6H19C20.1046 6 21 6.89543 21 8V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            <path d="M3 7H21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
         </button>
         
         <!-- 自定义应用选择器 -->
@@ -497,7 +508,26 @@ const handleRecordOrPause = async () => {
   }
 }
 
-const handleStopRecording = () => ipc.stopRecording().catch(() => {})
+const handleStopRecording = async () => {
+  try {
+    await ipc.stopRecording()
+    // 停止后打开文件夹
+    const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
+    await ipc.openFolder(savedFolder)
+  } catch (err) {
+    console.error('Stop recording failed:', err)
+  }
+}
+
+const handleOpenFolder = async () => {
+  try {
+    const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
+    await ipc.openFolder(savedFolder)
+  } catch (err) {
+    console.error('Open folder failed:', err)
+  }
+}
+
 const handleCloseSelector = () => ipc.closeRegionSelector().catch(() => {})
 const handleResetSelection = () => {
   const screens = allScreens.value
@@ -603,14 +633,17 @@ onUnmounted(() => {
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
 .selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; cursor: move; }
-.toolbar-coords { color: #4caf50; font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
-.coords-size { color: #888; font-size: 10px; }
+.toolbar-coords { font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
+.coords-size { color: #4caf50; font-size: 11px; }
+.coords-position { color: #888; font-size: 10px; }
 .toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
 .toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
 .toolbar-btn:active { transform: scale(0.9); }
 .toolbar-btn.active { background: #4caf50; }
 .record-btn:hover svg circle { fill: #ff5c5c; }
 .stop-btn:hover svg rect { fill: #f0f0f0; }
+.folder-btn:hover { background: rgba(59, 130, 246, 0.8) !important; color: white; }
+.folder-btn:hover svg path { stroke: #ffffff; }
 .close-btn:hover { background: rgba(255, 59, 48, 0.8) !important; color: white; }
 .custom-app-selector { position: relative; min-width: 120px; max-width: 200px; height: 28px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; cursor: pointer; user-select: none; font-size: 12px; color: white; display: flex; align-items: center; padding: 0 8px; border: 1px solid rgba(255,255,255,0.2); transition: all 0.2s; }
 .custom-app-selector:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.4); }

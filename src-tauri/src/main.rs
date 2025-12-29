@@ -159,6 +159,7 @@ fn main() {
             commands::recording::get_global_mouse_position,
             commands::recording::get_apps,
             commands::recording::focus_window,
+            commands::recording::open_folder,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {
