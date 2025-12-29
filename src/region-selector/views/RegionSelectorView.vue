@@ -329,74 +329,121 @@ const endSelection = () => {
 const updateMagnifierContent = async () => {
   if (!magnifierCanvas.value || isCapturing || !showMagnifier.value) return
   const ctx = magnifierCanvas.value.getContext('2d'); if (!ctx) return
-  if (!baseCanvasInitialized) { 
-    magnifierCanvas.value.width = magnifierCanvas.value.height = magnifierSize
-    if (magnifierOverlayCanvas.value) magnifierOverlayCanvas.value.width = magnifierOverlayCanvas.value.height = magnifierSize
-    baseCanvasInitialized = true 
+  
+  // 后端现在会保证返回的帧始终为“请求的正方形尺寸”，越界部分自动填黑，
+  // 所以前端只需要用最稳定的“正方形铺满”绘制即可，避免各种缩放推导造成的形变。
+  const dpr = window.devicePixelRatio || 1
+  const canvasPx = Math.max(1, Math.round(magnifierSize * dpr))
+  if (!baseCanvasInitialized || magnifierCanvas.value.width !== canvasPx) {
+    magnifierCanvas.value.width = magnifierCanvas.value.height = canvasPx
+    if (magnifierOverlayCanvas.value) magnifierOverlayCanvas.value.width = magnifierOverlayCanvas.value.height = canvasPx
+    baseCanvasInitialized = true
   }
+  // 统一使用“设备像素坐标系”绘制（与 overlay 保持一致），避免拖拽过程中出现边界线偏移/重影
+  // canvas 本身已用 canvasPx 提升分辨率，CSS 再缩放到 magnifierSize 即可，无需额外 setTransform(dpr)
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
   
   let gPos: { x: number; y: number } | null = null
   try { gPos = await ipc.getGlobalMousePosition() } catch { return }
 
-  const sf = windowScaleFactor.value, zoom = magnifierZoom.value, cs = Math.max(1, Math.round((magnifierSize / zoom) * sf))
+  const sf = windowScaleFactor.value || 1, zoom = magnifierZoom.value
   let tx = gPos.x, ty = gPos.y
   
   if (selectionRect.value && (isResizing.value || isMoving.value)) {
     const origin = getOriginPhysical()
-    const r = selectionRect.value, h = resizeHandle.value || ''
-    if (h.includes('w')) tx = origin.x + r.x * sf; else if (h.includes('e')) tx = origin.x + (r.x + r.width) * sf
-    if (h.includes('n')) ty = origin.y + r.y * sf; else if (h.includes('s')) ty = origin.y + (r.y + r.height) * sf
+    const r = selectionRect.value, h = resizeHandle.value
+    
+    // 如果是调整大小，Magnifier 锁定在对应的边缘/顶点
+    if (isResizing.value && h) {
+      if (h.includes('w')) tx = Math.round(origin.x + r.x * sf); 
+      else if (h.includes('e')) tx = Math.round(origin.x + (r.x + r.width) * sf)
+      if (h.includes('n')) ty = Math.round(origin.y + r.y * sf); 
+      else if (h.includes('s')) ty = Math.round(origin.y + (r.y + r.height) * sf)
+    }
+    // isMoving 时 tx/ty 保持为鼠标位置 gPos，实现跟随
   }
 
-  const cx = tx - Math.floor(cs / 2), cy = ty - Math.floor(cs / 2)
+  // 请求一个正方形物理区域（后端会保证返回同尺寸）
+  const sw = Math.max(1, Math.round((magnifierSize / zoom) * sf))
+  const cx = Math.floor(tx - sw / 2)
+  const cy = Math.floor(ty - sw / 2)
 
   try {
     isCapturing = true
-    const frame = await ipc.captureScreenRegionRaw(Math.round(cx), Math.round(cy), Math.round(cs), Math.round(cs))
+    const frame = await ipc.captureScreenRegionRaw(cx, cy, sw, sw)
     if (frame) {
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, magnifierSize, magnifierSize)
-      const img = new ImageData(new Uint8ClampedArray(atob(frame.rgba_base64).split('').map(c => c.charCodeAt(0))), frame.width, frame.height)
-      const temp = document.createElement('canvas'); temp.width = frame.width; temp.height = frame.height; temp.getContext('2d')!.putImageData(img, 0, 0)
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(temp, 0, 0, frame.width, frame.height, 0, 0, magnifierSize, magnifierSize)
-      drawMagnifierUI(tx, ty)
+      // 使用物理像素尺寸清屏
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvasPx, canvasPx)
+      
+      const bin = atob(frame.rgba_base64)
+      const bytes = new Uint8ClampedArray(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const img = new ImageData(bytes, frame.width, frame.height)
+      const temp = document.createElement('canvas'); temp.width = frame.width; temp.height = frame.height
+      temp.getContext('2d')!.putImageData(img, 0, 0)
+      
+      // stepPx: 每个物理像素在全分辨率画布上占多少像素
+      const stepPx = canvasPx / frame.width
+      
+      // 恢复 0,0 绘制。捕获区域 sw 是以 tx, ty 为中心采样的，
+      // 所以 tx, ty (像素边界) 会自动落在画布中心。
+      ctx.drawImage(temp, 0, 0, frame.width, frame.height, 0, 0, canvasPx, canvasPx)
+      drawMagnifierUI(tx, ty, stepPx, dpr, canvasPx)
     }
   } catch {} finally { isCapturing = false }
 }
 
-const drawMagnifierUI = (tx: number, ty: number) => {
+const drawMagnifierUI = (tx: number, ty: number, stepPx: number, dpr: number, canvasPx: number) => {
   const ctx = magnifierOverlayCanvas.value?.getContext('2d'); if (!ctx) return
-  if (magnifierOverlayCanvas.value!.width !== magnifierSize) magnifierOverlayCanvas.value!.width = magnifierOverlayCanvas.value!.height = magnifierSize
-  ctx.clearRect(0, 0, magnifierSize, magnifierSize)
+  // 彻底清除并重置变换，确保坐标系唯一
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, canvasPx, canvasPx)
   
-  const sf = windowScaleFactor.value, zoom = magnifierZoom.value, r = selectionRect.value
+  const sf = windowScaleFactor.value || 1, r = selectionRect.value
   if (!r) return
 
   const origin = getOriginPhysical()
-  const left = origin.x + r.x * sf, top = origin.y + r.y * sf, right = left + r.width * sf, bottom = top + r.height * sf
-  const centerX = magnifierSize / 2, centerY = magnifierSize / 2
-  const toCanvasX = (px: number) => centerX + (px - tx) * (zoom / sf)
-  const toCanvasY = (py: number) => centerY + (py - ty) * (zoom / sf)
+  const left = Math.round(origin.x + r.x * sf)
+  const top = Math.round(origin.y + r.y * sf)
+  const right = Math.round(origin.x + (r.x + r.width) * sf)
+  const bottom = Math.round(origin.y + (r.y + r.height) * sf)
+  
+  const centerX = canvasPx / 2, centerY = canvasPx / 2
+  
+  // 坐标换算：物理像素差 -> 画布像素
+  const toCanvasX = (px: number) => centerX + (px - tx) * stepPx
+  const toCanvasY = (py: number) => centerY + (py - ty) * stepPx
+  
+  // 锐化逻辑：1px 的线必须画在 0.5 坐标上才能对齐物理像素
+  const crispPx = (v: number) => Math.floor(v) + 0.5
 
   ctx.save()
-  ctx.strokeStyle = '#4caf50'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5
-  const lx = toCanvasX(left), rx = toCanvasX(right), ty_c = toCanvasY(top), by = toCanvasY(bottom)
-  if (lx >= 0 && lx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, magnifierSize); ctx.stroke() }
-  if (rx >= 0 && rx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(rx, 0); ctx.lineTo(rx, magnifierSize); ctx.stroke() }
-  if (ty_c >= 0 && ty_c <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, ty_c); ctx.lineTo(magnifierSize, ty_c); ctx.stroke() }
-  if (by >= 0 && by <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(magnifierSize, by); ctx.stroke() }
-  ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1
-  ctx.beginPath(); ctx.moveTo(0, centerY); ctx.lineTo(magnifierSize, centerY); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(centerX, 0); ctx.lineTo(centerX, magnifierSize); ctx.stroke()
+  // 只显示一个“中心准星”（蓝色），不在放大镜里绘制选区绿色边界辅助线，
+  // 避免当边界穿过中心时视觉上出现第二个“十字线”。
+  // 2. 绘制中心准星（蓝色实线）
+  // 准星严格在正中心，且设为实线以消除“重影”感
+  const crossX = crispPx(centerX)
+  const crossY = crispPx(centerY)
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.9)';
+  ctx.setLineDash([]); // 实线
+  ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(0, crossY); ctx.lineTo(canvasPx, crossY); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(crossX, 0); ctx.lineTo(crossX, canvasPx); ctx.stroke()
   ctx.restore()
-  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, 110, 20)
-  ctx.fillStyle = '#4caf50'; ctx.font = '11px monospace'; ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5, 14)
+  
+  // 3. 坐标文字
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, 110 * dpr, 20 * dpr)
+  ctx.fillStyle = '#4caf50'; ctx.font = `${11 * dpr}px monospace`; ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5 * dpr, 14 * dpr)
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
   if (e.key === 'Escape') invoke('cancel_region_selection')
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && selectionRect.value) {
     const sf = windowScaleFactor.value, step = (e.shiftKey ? 10 : 1) / sf, r = selectionRect.value
+    // 在按键微调时，如果没有正在拖拽，强制进入一种“虚拟调整状态”以便放大镜能锁定边缘
+    const wasDragging = isResizing.value || isMoving.value
+    
     if (isResizing.value || isMoving.value) {
       const h = resizeHandle.value || 'se'
       if (e.key === 'ArrowLeft') { if (h.includes('w')) { r.x -= step; r.width += step } else r.width -= step }
@@ -404,9 +451,13 @@ const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowUp') { if (h.includes('n')) { r.y -= step; r.height += step } else r.height -= step }
       if (e.key === 'ArrowDown') { if (h.includes('n')) { r.y += step; r.height -= step } else r.height += step }
     } else {
-      if (e.key === 'ArrowLeft') r.x -= step; if (e.key === 'ArrowRight') r.x += step; if (e.key === 'ArrowUp') r.y -= step; if (e.key === 'ArrowDown') r.y += step
+      // 默认调整右下角
+      if (e.key === 'ArrowLeft') r.width -= step; if (e.key === 'ArrowRight') r.width += step; if (e.key === 'ArrowUp') r.height -= step; if (e.key === 'ArrowDown') r.height += step
     }
-    syncRegion(); updateMagnifierContent()
+    syncRegion(); 
+    
+    // 立即刷新放大镜
+    setTimeout(updateMagnifierContent, 0)
   }
 }
 

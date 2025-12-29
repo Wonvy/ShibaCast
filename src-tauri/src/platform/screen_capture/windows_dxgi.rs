@@ -37,39 +37,21 @@ impl OutputRect {
         }
     }
 
-    fn contains_point(&self, x: i32, y: i32) -> bool {
-        x >= self.left && x < self.right && y >= self.top && y < self.bottom
-    }
-
-    fn clamp_region(&self, x: i32, y: i32, w: u32, h: u32) -> (i32, i32, u32, u32) {
-        let mut x0 = x;
-        let mut y0 = y;
-        let mut w0 = w as i32;
-        let mut h0 = h as i32;
-
-        // clamp start
-        if x0 < self.left {
-            w0 -= self.left - x0;
-            x0 = self.left;
+    fn intersect(&self, x: i32, y: i32, w: u32, h: u32) -> Option<(i32, i32, u32, u32)> {
+        if w == 0 || h == 0 {
+            return None;
         }
-        if y0 < self.top {
-            h0 -= self.top - y0;
-            y0 = self.top;
+        let x1 = x.saturating_add(w as i32);
+        let y1 = y.saturating_add(h as i32);
+        let ix0 = x.max(self.left);
+        let iy0 = y.max(self.top);
+        let ix1 = x1.min(self.right);
+        let iy1 = y1.min(self.bottom);
+        if ix1 <= ix0 || iy1 <= iy0 {
+            None
+        } else {
+            Some((ix0, iy0, (ix1 - ix0) as u32, (iy1 - iy0) as u32))
         }
-
-        // clamp end
-        let max_w = self.right - x0;
-        let max_h = self.bottom - y0;
-        if w0 > max_w {
-            w0 = max_w;
-        }
-        if h0 > max_h {
-            h0 = max_h;
-        }
-
-        let w_out = if w0 <= 0 { 0 } else { w0 as u32 };
-        let h_out = if h0 <= 0 { 0 } else { h0 as u32 };
-        (x0, y0, w_out, h_out)
     }
 }
 
@@ -148,30 +130,17 @@ impl DxgiDuplicator {
         })
     }
 
-    fn pick_output_index(&self, x: i32, y: i32) -> usize {
-        self.outputs
-            .iter()
-            .position(|o| o.rect.contains_point(x, y))
-            .unwrap_or(0)
-    }
-
-    pub fn capture_rgba_base64(
-        &mut self,
+    fn capture_output_region_rgba(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        out: &mut DxgiOutputDuplicator,
         x: i32,
         y: i32,
         width: u32,
         height: u32,
-    ) -> Result<Option<RawRgbaFrame>, String> {
+    ) -> Result<Option<Vec<u8>>, String> {
         if width == 0 || height == 0 {
-            return Err("Invalid capture size".to_string());
-        }
-
-        let idx = self.pick_output_index(x, y);
-        let out = &mut self.outputs[idx];
-
-        let (x, y, width, height) = out.rect.clamp_region(x, y, width, height);
-        if width == 0 || height == 0 {
-            return Err("Capture region out of bounds".to_string());
+            return Ok(Some(Vec::new()));
         }
 
         // Convert global desktop coords to output-local coords
@@ -225,7 +194,7 @@ impl DxgiDuplicator {
 
         let mut staging: Option<ID3D11Texture2D> = None;
         unsafe {
-            self.device
+            device
                 .CreateTexture2D(&desc, None, Some(&mut staging))
                 .map_err(|e| format!("CreateTexture2D failed: {}", e))?;
         }
@@ -241,7 +210,7 @@ impl DxgiDuplicator {
         };
 
         unsafe {
-            self.context.CopySubresourceRegion(
+            context.CopySubresourceRegion(
                 &staging,
                 0,
                 0,
@@ -255,7 +224,7 @@ impl DxgiDuplicator {
 
         let mut mapped = windows::Win32::Graphics::Direct3D11::D3D11_MAPPED_SUBRESOURCE::default();
         unsafe {
-            self.context
+            context
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                 .map_err(|e| format!("Map failed: {}", e))?;
         }
@@ -282,13 +251,85 @@ impl DxgiDuplicator {
         }
 
         unsafe {
-            self.context.Unmap(&staging, 0);
+            context.Unmap(&staging, 0);
+        }
+
+        Ok(Some(rgba))
+    }
+
+    pub fn capture_rgba_base64(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<RawRgbaFrame>, String> {
+        if width == 0 || height == 0 {
+            return Err("Invalid capture size".to_string());
+        }
+
+        // 输出固定为“请求尺寸”，越界/跨显示器的部分用黑色填充（避免前端缩放推导导致右侧缺失/闪动）
+        let req_x = x;
+        let req_y = y;
+        let req_w = width;
+        let req_h = height;
+
+        // 初始化为黑底（alpha=255），保证即使某些像素 alpha=0 也不会“透明漏底”
+        let mut out_rgba = vec![0u8; (req_w * req_h * 4) as usize];
+        for i in (0..out_rgba.len()).step_by(4) {
+            out_rgba[i + 3] = 255;
+        }
+
+        let mut any_intersection = false;
+        let mut any_captured = false;
+        let mut had_timeout = false;
+
+        for out in &mut self.outputs {
+            if let Some((ix, iy, iw, ih)) = out.rect.intersect(req_x, req_y, req_w, req_h) {
+                any_intersection = true;
+
+                match Self::capture_output_region_rgba(&self.device, &self.context, out, ix, iy, iw, ih)? {
+                    None => {
+                        // 该输出没有新帧：不要让整体返回 None（否则前端会“保持上一帧”，看起来像裁剪/闪动）
+                        // 这里保留黑底并继续拼接其他输出；若所有输出都超时，则仍返回 None 以保持上一帧。
+                        had_timeout = true;
+                        continue;
+                    }
+                    Some(seg) => {
+                        if seg.is_empty() {
+                            continue;
+                        }
+                        any_captured = true;
+
+                        let off_x = (ix - req_x).max(0) as u32;
+                        let off_y = (iy - req_y).max(0) as u32;
+                        let seg_row_bytes = (iw * 4) as usize;
+                        let out_row_bytes = (req_w * 4) as usize;
+
+                        for row in 0..ih as usize {
+                            let src_start = row * seg_row_bytes;
+                            let dst_start = ((off_y as usize + row) * out_row_bytes) + (off_x as usize * 4);
+                            out_rgba[dst_start..dst_start + seg_row_bytes]
+                                .copy_from_slice(&seg[src_start..src_start + seg_row_bytes]);
+                        }
+                    }
+                }
+            }
+        }
+
+        if !any_intersection {
+            return Err("Capture region out of bounds".to_string());
+        }
+
+        // 若本次所有相交输出都超时（没有任何新数据），返回 None 让前端保留上一帧，避免黑屏闪动
+        if had_timeout && !any_captured {
+            return Ok(None);
         }
 
         Ok(Some(RawRgbaFrame {
-            width,
-            height,
-            rgba_base64: general_purpose::STANDARD.encode(&rgba),
+            width: req_w,
+            height: req_h,
+            rgba_base64: general_purpose::STANDARD.encode(&out_rgba),
         }))
     }
 }

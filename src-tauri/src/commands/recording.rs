@@ -662,6 +662,12 @@ pub async fn capture_screen_region_raw(
     }
     // #endregion
 
+    // 放大镜/小区域采样：在 Windows 上优先走 GDI（更稳定，支持跨屏/边界填充，不会出现“只显示一半/拉伸”）
+    #[cfg(target_os = "windows")]
+    if width > 0 && height > 0 && width <= 512 && height <= 512 {
+        return Ok(Some(capture_screen_region_raw_gdi_padded(x, y, width, height)?));
+    }
+
     let st = state.inner().clone();
     let inner = tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height))
         .await
@@ -716,10 +722,6 @@ pub async fn capture_screen_region_raw(
             // 这里做一个兜底：DXGI 失败时，用 GDI 抓取小区域，返回同样的 RawRgbaFrame。
             #[cfg(target_os = "windows")]
             {
-                use base64::{engine::general_purpose, Engine as _};
-                use windows::Win32::Graphics::Gdi::*;
-                use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
-
                 // #region agent log
                 let _ = OpenOptions::new()
                     .create(true)
@@ -741,103 +743,7 @@ pub async fn capture_screen_region_raw(
                         )
                     });
                 // #endregion
-
-                // GDI fallback（小区域抓取）
-                unsafe {
-                    if width == 0 || height == 0 {
-                        return Err(e);
-                    }
-
-                    let hwnd = GetDesktopWindow();
-                    let hdc = GetDC(hwnd);
-                    let hdc_mem = CreateCompatibleDC(hdc);
-                    let hbmp = CreateCompatibleBitmap(hdc, width as i32, height as i32);
-                    let old = SelectObject(hdc_mem, hbmp);
-
-                    // BitBlt 的源坐标是虚拟桌面坐标（支持负数）
-                    if let Err(be) = BitBlt(
-                        hdc_mem,
-                        0,
-                        0,
-                        width as i32,
-                        height as i32,
-                        hdc,
-                        x,
-                        y,
-                        SRCCOPY,
-                    ) {
-                        SelectObject(hdc_mem, old);
-                        DeleteObject(hbmp);
-                        DeleteDC(hdc_mem);
-                        ReleaseDC(hwnd, hdc);
-                        return Err(format!("GDI BitBlt failed: {}", be));
-                    }
-
-                    let mut info = BITMAPINFO {
-                        bmiHeader: BITMAPINFOHEADER {
-                            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                            biWidth: width as i32,
-                            biHeight: -(height as i32),
-                            biPlanes: 1,
-                            biBitCount: 32,
-                            biCompression: BI_RGB.0,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    };
-
-                    let mut buf = vec![0u8; (width * height * 4) as usize];
-                    GetDIBits(
-                        hdc_mem,
-                        hbmp,
-                        0,
-                        height,
-                        Some(buf.as_mut_ptr() as *mut _),
-                        &mut info,
-                        DIB_RGB_COLORS,
-                    );
-
-                    SelectObject(hdc_mem, old);
-                    DeleteObject(hbmp);
-                    DeleteDC(hdc_mem);
-                    ReleaseDC(hwnd, hdc);
-
-                    // BGRA -> RGBA
-                    let mut rgba = Vec::with_capacity(buf.len());
-                    for i in (0..buf.len()).step_by(4) {
-                        rgba.push(buf[i + 2]);
-                        rgba.push(buf[i + 1]);
-                        rgba.push(buf[i]);
-                        rgba.push(buf[i + 3]);
-                    }
-
-                    let frame = crate::platform::screen_capture::RawRgbaFrame {
-                        width,
-                        height,
-                        rgba_base64: general_purpose::STANDARD.encode(&rgba),
-                    };
-
-                    // #region agent log
-                    let _ = OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
-                        .and_then(|mut f| {
-                            writeln!(
-                                f,
-                                r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2F","location":"recording.rs:capture_screen_region_raw","message":"GDI fallback ok","data":{{"n":{},"rgbaLen":{}}},"timestamp":{}}}"#,
-                                n,
-                                frame.rgba_base64.len(),
-                                std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap()
-                                    .as_millis()
-                            )
-                        });
-                    // #endregion
-
-                    return Ok(Some(frame));
-                }
+                return Ok(Some(capture_screen_region_raw_gdi_padded(x, y, width, height)?));
             }
 
             #[cfg(not(target_os = "windows"))]
@@ -845,6 +751,139 @@ pub async fn capture_screen_region_raw(
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn capture_screen_region_raw_gdi_padded(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<crate::platform::screen_capture::RawRgbaFrame, String> {
+    use base64::{engine::general_purpose, Engine as _};
+    use windows::Win32::Foundation::{RECT, COLORREF};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetDesktopWindow, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN,
+    };
+
+    if width == 0 || height == 0 {
+        return Err("Invalid capture size".into());
+    }
+
+    // 虚拟桌面边界（支持负坐标）
+    let vx = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let vy = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let vw = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    let vh = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+    let vb = RECT {
+        left: vx,
+        top: vy,
+        right: vx + vw,
+        bottom: vy + vh,
+    };
+
+    // 请求区域
+    let req = RECT {
+        left: x,
+        top: y,
+        right: x + width as i32,
+        bottom: y + height as i32,
+    };
+
+    // 交集（超出部分填黑）
+    let inter_left = req.left.max(vb.left);
+    let inter_top = req.top.max(vb.top);
+    let inter_right = req.right.min(vb.right);
+    let inter_bottom = req.bottom.min(vb.bottom);
+    let inter_w = (inter_right - inter_left).max(0);
+    let inter_h = (inter_bottom - inter_top).max(0);
+
+    unsafe {
+        let hwnd = GetDesktopWindow();
+        let hdc = GetDC(hwnd);
+        let hdc_mem = CreateCompatibleDC(hdc);
+        let hbmp = CreateCompatibleBitmap(hdc, width as i32, height as i32);
+        let old = SelectObject(hdc_mem, hbmp);
+
+        // 先清空为黑色
+        let black = CreateSolidBrush(COLORREF(0));
+        let full = RECT {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        };
+        FillRect(hdc_mem, &full, black);
+        DeleteObject(black);
+
+        if inter_w > 0 && inter_h > 0 {
+            let dst_x = inter_left - req.left;
+            let dst_y = inter_top - req.top;
+            if let Err(be) = BitBlt(
+                hdc_mem,
+                dst_x,
+                dst_y,
+                inter_w,
+                inter_h,
+                hdc,
+                inter_left,
+                inter_top,
+                SRCCOPY,
+            ) {
+                SelectObject(hdc_mem, old);
+                DeleteObject(hbmp);
+                DeleteDC(hdc_mem);
+                ReleaseDC(hwnd, hdc);
+                return Err(format!("GDI BitBlt failed: {}", be));
+            }
+        }
+
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width as i32,
+                biHeight: -(height as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut buf = vec![0u8; (width * height * 4) as usize];
+        GetDIBits(
+            hdc_mem,
+            hbmp,
+            0,
+            height,
+            Some(buf.as_mut_ptr() as *mut _),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+
+        SelectObject(hdc_mem, old);
+        DeleteObject(hbmp);
+        DeleteDC(hdc_mem);
+        ReleaseDC(hwnd, hdc);
+
+        // BGRA -> RGBA（固定宽高，保证前端不会因为裁剪而变形）
+        let mut rgba = vec![0u8; buf.len()];
+        for i in (0..buf.len()).step_by(4) {
+            rgba[i] = buf[i + 2];
+            rgba[i + 1] = buf[i + 1];
+            rgba[i + 2] = buf[i];
+            rgba[i + 3] = buf[i + 3];
+        }
+
+        Ok(crate::platform::screen_capture::RawRgbaFrame {
+            width,
+            height,
+            rgba_base64: general_purpose::STANDARD.encode(&rgba),
+        })
     }
 }
 #[tauri::command] pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> { use std::fs; use std::io::{BufRead, BufReader}; let path = crate::core::logging::get_log_file_path(&app).map_err(|e| e.to_string())?; if !path.exists() { return Ok(vec!["No log".into()]); } let file = fs::File::open(&path).map_err(|e| e.to_string())?; let all: Vec<String> = BufReader::new(file).lines().collect::<Result<_, _>>().map_err(|e| e.to_string())?; let n = lines.unwrap_or(100); let start = all.len().saturating_sub(n); Ok(all[start..].to_vec()) }
