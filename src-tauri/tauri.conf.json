@@ -12,7 +12,7 @@
     "windows": [
       {
         "title": "ShibaCast",
-        "width": 500,
+        "width": 600,
         "height": 800,
         "resizable": true,
         "fullscreen": false,
@@ -49,11 +49,25 @@
         "visible": false,
         "label": "region-selector",
         "url": "region-selector.html"
+      },
+      {
+        "title": "视频播放器",
+        "width": 1280,
+        "height": 720,
+        "resizable": true,
+        "fullscreen": false,
+        "visible": false,
+        "label": "video-player",
+        "url": "video-player.html"
       }
     ],
     "security": {
-      "csp": null,
-      "capabilities": ["default"]
+      "csp": "default-src 'self'; img-src 'self' asset: media: http://asset.localhost https://asset.localhost; video-src 'self' asset: media: http://asset.localhost https://asset.localhost; connect-src 'self' asset: media: http://asset.localhost https://asset.localhost",
+      "capabilities": ["default"],
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**"]
+      }
     }
   },
   "plugins": {

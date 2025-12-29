@@ -612,6 +612,170 @@ pub fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command] 
+pub fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    
+    // 确定要扫描的文件夹路径
+    let base_dir = if let Some(ref custom_folder) = folder_path {
+        // 使用用户指定的文件夹
+        let custom_path = PathBuf::from(custom_folder);
+        if custom_path.is_absolute() {
+            custom_path
+        } else {
+            // 相对路径：相对于当前工作目录
+            let current_dir = std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let base = if current_dir.ends_with("src-tauri") {
+                current_dir.parent().unwrap_or(&current_dir).to_path_buf()
+            } else {
+                current_dir
+            };
+            base.join(custom_folder)
+        }
+    } else {
+        // 默认使用 recordings 文件夹
+        let recordings_dir = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("recordings");
+        
+        // 如果当前目录是 src-tauri，使用上级目录
+        if recordings_dir.to_string_lossy().contains("src-tauri") {
+            recordings_dir.parent().unwrap_or(&recordings_dir).parent()
+                .unwrap_or(&recordings_dir)
+                .join("recordings")
+        } else {
+            recordings_dir
+        }
+    };
+    
+    log::info!("扫描视频文件夹: {}", base_dir.display());
+    
+    let mut videos = Vec::new();
+    
+    // 如果文件夹不存在，返回空列表
+    if !base_dir.exists() {
+        log::warn!("录制文件夹不存在: {}", base_dir.display());
+        return Ok(videos);
+    }
+    
+    if let Ok(entries) = fs::read_dir(&base_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Some(ext) = path.extension() {
+                let ext_str = ext.to_string_lossy().to_lowercase();
+                if ext_str == "mp4" || ext_str == "mkv" || ext_str == "webm" {
+                    if let Ok(metadata) = entry.metadata() {
+                        let name = path.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("unknown")
+                            .to_string();
+                        
+                        let mouse_data_path = format!("{}.mouse.json", path.to_string_lossy());
+                        let has_mouse_data = Path::new(&mouse_data_path).exists();
+                        
+                        videos.push(VideoInfo {
+                            path: path.to_string_lossy().to_string(),
+                            name,
+                            size: metadata.len(),
+                            modified: metadata.modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| d.as_millis() as u64)
+                                .unwrap_or(0),
+                            has_mouse_data,
+                            mouse_data_path: if has_mouse_data { Some(mouse_data_path) } else { None },
+                        });
+                    }
+                }
+            }
+        }
+    }
+    
+    // 按修改时间倒序排序
+    videos.sort_by(|a, b| b.modified.cmp(&a.modified));
+    
+    Ok(videos)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct VideoInfo {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub modified: u64,
+    pub has_mouse_data: bool,
+    pub mouse_data_path: Option<String>,
+}
+
+#[tauri::command]
+pub fn open_video_player(app: AppHandle, video_path: String, mouse_data_path: Option<String>) -> Result<(), String> {
+    let window_label = "video-player";
+    
+    log::info!("打开视频播放器: {}", video_path);
+    
+    // 获取或动态创建窗口
+    let window = if let Some(win) = app.get_webview_window(window_label) {
+        win
+    } else {
+        log::info!("视频播放器窗口未预先创建，正在动态创建...");
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            window_label,
+            tauri::WebviewUrl::App("video-player.html".into())
+        )
+        .title("视频播放器")
+        .inner_size(1280.0, 720.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("无法创建视频播放器窗口: {}", e))?
+    };
+    
+    // 显示并聚焦窗口
+    window.show().map_err(|e| format!("Failed to show window: {}", e))?;
+    window.set_focus().map_err(|e| format!("Failed to focus window: {}", e))?;
+    
+    // 立即发送事件（如果窗口已存在，监听器应该已经设置好了）
+    // 同时也延迟发送一次，确保新窗口也能收到
+    let video_path_clone = video_path.clone();
+    let mouse_path_clone = mouse_data_path.clone();
+    
+    // 立即发送
+    if let Err(e) = window.emit("video-path", &video_path) {
+        log::warn!("立即发送视频路径失败: {}", e);
+    }
+    if let Some(ref mouse_path) = mouse_data_path {
+        if let Err(e) = window.emit("mouse-data-path", mouse_path) {
+            log::warn!("立即发送鼠标数据路径失败: {}", e);
+        }
+    }
+    
+    // 延迟发送，确保窗口已加载（对于新窗口）
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Some(win) = app_clone.get_webview_window(window_label) {
+            if let Err(e) = win.emit("video-path", &video_path_clone) {
+                log::warn!("延迟发送视频路径失败: {}", e);
+            }
+            if let Some(ref mouse_path) = mouse_path_clone {
+                if let Err(e) = win.emit("mouse-data-path", mouse_path) {
+                    log::warn!("延迟发送鼠标数据路径失败: {}", e);
+                }
+            }
+        }
+    });
+    
+    Ok(())
+}
+
+#[tauri::command]
+pub fn read_file(path: String) -> Result<String, String> {
+    use std::fs;
+    fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))
+}
+
 #[tauri::command] pub fn get_log_file_path(app: AppHandle) -> Result<String, String> { crate::core::logging::get_log_file_path(&app).map(|p| p.to_string_lossy().to_string()).map_err(|e| e.to_string()) }
 #[tauri::command] pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String> { crate::platform::screen::create_screen_detector().get_screens().map_err(|e| e.to_string()) }
 #[tauri::command] pub fn focus_window(id: String) -> Result<(), String> {

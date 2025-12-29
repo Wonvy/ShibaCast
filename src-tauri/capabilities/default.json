@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Main windows default capability (enables Tauri core events listen/emit and required plugins).",
-  "windows": ["main", "overlay", "region-selector"],
+  "windows": ["main", "overlay", "region-selector", "video-player"],
   "permissions": [
     "core:default",
     "shell:default",

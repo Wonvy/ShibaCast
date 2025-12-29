@@ -33,6 +33,88 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol("media", |_app, request| {
+            use std::fs::File;
+            use std::io::{Read, Seek, SeekFrom};
+            use tauri::http::{Response, StatusCode, header};
+            use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+            let err_resp = |status: StatusCode| {
+                Response::builder().status(status).body(Vec::new()).unwrap()
+            };
+
+            // 获取 Base64 编码的路径
+            let b64_path = request.uri().path().trim_start_matches('/');
+            
+            // 解码 Base64
+            let path_bytes = match URL_SAFE_NO_PAD.decode(b64_path) {
+                Ok(b) => b,
+                Err(_) => return err_resp(StatusCode::BAD_REQUEST),
+            };
+            
+            let path = match String::from_utf8(path_bytes) {
+                Ok(s) => s,
+                Err(_) => return err_resp(StatusCode::BAD_REQUEST),
+            };
+            
+            let mut file = match File::open(&path) {
+                Ok(f) => f,
+                Err(_) => return err_resp(StatusCode::NOT_FOUND),
+            };
+
+            let metadata = match file.metadata() {
+                Ok(m) => m,
+                Err(_) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR),
+            };
+            let len = metadata.len();
+            
+            let mut start = 0;
+            let mut end = if len > 0 { len - 1 } else { 0 };
+            let mut status = StatusCode::OK;
+
+            if let Some(range) = request.headers().get("range") {
+                if let Ok(range_str) = range.to_str() {
+                    if range_str.starts_with("bytes=") {
+                        let parts: Vec<&str> = range_str[6..].split('-').collect();
+                        if let Ok(s) = parts[0].parse::<u64>() {
+                            start = s;
+                        }
+                        if parts.len() > 1 && !parts[1].is_empty() {
+                            if let Ok(e) = parts[1].parse::<u64>() {
+                                end = e;
+                            }
+                        }
+                        status = StatusCode::PARTIAL_CONTENT;
+                    }
+                }
+            }
+
+            if end >= len && len > 0 { end = len - 1; }
+            if start > end { return err_resp(StatusCode::RANGE_NOT_SATISFIABLE); }
+
+            let content_length = end - start + 1;
+            if file.seek(SeekFrom::Start(start)).is_err() {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+            
+            let mut buffer = vec![0u8; content_length as usize];
+            if file.read_exact(&mut buffer).is_err() {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+
+            let mut builder = Response::builder()
+                .status(status)
+                .header(header::CONTENT_TYPE, "video/mp4")
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_LENGTH, content_length)
+                .header("Access-Control-Allow-Origin", "*");
+
+            if status == StatusCode::PARTIAL_CONTENT {
+                builder = builder.header(header::CONTENT_RANGE, format!("bytes {}-{}/{}", start, end, len));
+            }
+
+            builder.body(buffer).unwrap()
+        })
         .setup(|app| {
             // 初始化日志系统（必须在最前面）
             if let Err(e) = core::logging::init_logger(app.handle()) {
@@ -114,6 +196,13 @@ fn main() {
                 }
             }
             
+            // 确保视频播放器窗口已创建（虽然配置文件中已定义，但确保它存在）
+            if app.get_webview_window("video-player").is_some() {
+                log::debug!("视频播放器窗口已存在");
+            } else {
+                log::warn!("视频播放器窗口未找到，但配置文件中已定义，窗口将在首次使用时创建");
+            }
+            
             log::info!("应用初始化完成");
             
             Ok(())
@@ -160,6 +249,9 @@ fn main() {
             commands::recording::get_apps,
             commands::recording::focus_window,
             commands::recording::open_folder,
+            commands::recording::get_video_list,
+            commands::recording::open_video_player,
+            commands::recording::read_file,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {

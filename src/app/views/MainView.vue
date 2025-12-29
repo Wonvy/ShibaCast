@@ -27,6 +27,7 @@
         <Transition name="fade" mode="out-in">
           <div :key="activeTab" class="tab-panel">
             <RecordingPanel v-if="activeTab === 'recording'" />
+            <VideoList v-else-if="activeTab === 'playback'" />
             <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
             <PresetManager v-else-if="activeTab === 'presets'" />
           </div>
@@ -45,20 +46,23 @@ import { emit } from '@tauri-apps/api/event'
 import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
+import VideoList from '../components/VideoList.vue'
 import { 
   VideoCameraIcon, 
   CommandLineIcon, 
   Cog6ToothIcon,
-  CubeTransparentIcon
+  CubeTransparentIcon,
+  PlayIcon
 } from '@heroicons/vue/24/outline'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
 
-const activeTab = ref<'recording' | 'shortcuts' | 'presets'>('recording')
+const activeTab = ref<'recording' | 'shortcuts' | 'presets' | 'playback'>('recording')
 
 const tabs = [
   { id: 'recording' as const, label: '录屏', icon: VideoCameraIcon },
+  { id: 'playback' as const, label: '播放', icon: PlayIcon },
   { id: 'shortcuts' as const, label: '快捷键', icon: CommandLineIcon },
   { id: 'presets' as const, label: '预设', icon: Cog6ToothIcon },
 ]

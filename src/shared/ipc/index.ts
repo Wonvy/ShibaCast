@@ -188,3 +188,18 @@ export const onSessionStateChanged = (callback: (state: { active: boolean; pause
   })
 }
 
+// Video player commands
+export interface VideoInfo {
+  path: string
+  name: string
+  size: number
+  modified: number
+  hasMouseData: boolean
+  mouseDataPath?: string
+}
+
+export const getVideoList = (folderPath?: string): Promise<VideoInfo[]> => 
+  invoke('get_video_list', { folderPath: folderPath || null })
+export const openVideoPlayer = (videoPath: string, mouseDataPath: string | null): Promise<void> => 
+  invoke('open_video_player', { videoPath, mouseDataPath })
+
