@@ -34,9 +34,14 @@
       </div>
 
       <!-- 工具栏 -->
-      <div class="selection-toolbar" :style="toolbarStyle" @mousedown.stop>
+      <div 
+        class="selection-toolbar" 
+        :style="toolbarStyle" 
+        @mousedown="handleToolbarMouseDown"
+        @dblclick.stop="handleResetSelection"
+      >
         <!-- 坐标信息 -->
-        <div class="toolbar-coords">
+        <div class="toolbar-coords" title="按住可移动选区，双击重置">
           {{ Math.round(selectionRect.x * windowScaleFactor) }},{{ Math.round(selectionRect.y * windowScaleFactor) }}
           <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }}x{{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
         </div>
@@ -301,6 +306,16 @@ const startMove = (e: MouseEvent) => {
   window.addEventListener('mousemove', handleGlobalMouseMove); window.addEventListener('mouseup', endSelection)
 }
 
+const handleToolbarMouseDown = (e: MouseEvent) => {
+  // 阻止冒泡，避免触发底层的交互
+  e.stopPropagation();
+  // 只有点击非按钮区域才触发整体移动
+  const target = e.target as HTMLElement;
+  if (!target.closest('.toolbar-btn') && !target.closest('.custom-app-selector')) {
+    startMove(e);
+  }
+}
+
 const handleBorderMouseMove = (e: MouseEvent) => {
   if (isResizing.value || isMoving.value) return
   const h = getBorderResizeHandle(e); (e.currentTarget as HTMLElement).style.cursor = h ? `${h}-resize` : 'crosshair'
@@ -536,8 +551,8 @@ onUnmounted(() => {
 .magnifier { position: fixed; border-radius: 50%; border: 2px solid #4caf50; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 10000; background: #000; }
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
-.selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; }
-.toolbar-coords { color: #4caf50; font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; }
+.selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; cursor: move; }
+.toolbar-coords { color: #4caf50; font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
 .coords-size { color: #888; font-size: 10px; }
 .toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
 .toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
