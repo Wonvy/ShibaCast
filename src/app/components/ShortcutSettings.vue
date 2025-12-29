@@ -228,7 +228,10 @@
       </div>
       <div class="visual-params-grid">
         <div class="param-item">
-          <label class="param-label">显示时长</label>
+          <label class="param-label">
+            <span>显示时长</span>
+            <span class="param-value-inline">{{ displayDuration }}ms</span>
+          </label>
           <div class="param-control">
             <input 
               type="range" 
@@ -238,11 +241,17 @@
               step="100"
               class="param-slider"
             />
-            <span class="param-value">{{ displayDuration }}ms</span>
+            <div class="param-range-labels">
+              <span class="range-min">500ms</span>
+              <span class="range-max">5000ms</span>
+            </div>
           </div>
         </div>
         <div class="param-item">
-          <label class="param-label">最大显示数量</label>
+          <label class="param-label">
+            <span>最大显示数量</span>
+            <span class="param-value-inline">{{ maxDisplayCount }} 个</span>
+          </label>
           <div class="param-control">
             <input 
               type="range" 
@@ -252,11 +261,17 @@
               step="1"
               class="param-slider"
             />
-            <span class="param-value">{{ maxDisplayCount }} 个</span>
+            <div class="param-range-labels">
+              <span class="range-min">1</span>
+              <span class="range-max">8</span>
+            </div>
           </div>
         </div>
         <div class="param-item">
-          <label class="param-label">淡出时长</label>
+          <label class="param-label">
+            <span>淡出时长</span>
+            <span class="param-value-inline">{{ fadeOutDuration }}ms</span>
+          </label>
           <div class="param-control">
             <input 
               type="range" 
@@ -266,7 +281,10 @@
               step="50"
               class="param-slider"
             />
-            <span class="param-value">{{ fadeOutDuration }}ms</span>
+            <div class="param-range-labels">
+              <span class="range-min">0ms</span>
+              <span class="range-max">1000ms</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1299,35 +1317,63 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 /* Visual Parameters */
 .visual-params-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.75rem;
-  padding: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+  padding: 1rem;
+}
+
+@media (max-width: 768px) {
+  .visual-params-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
 }
 
 .param-item {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: all 0.2s;
+}
+
+.param-item:hover {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
 }
 
 .param-label {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  font-weight: 500;
-  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .param-control {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.param-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-align: right;
+  min-width: 60px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .param-slider {
-  flex: 1;
-  height: 6px;
-  background: var(--bg-tertiary);
-  border-radius: 3px;
+  width: 100%;
+  height: 8px;
+  background: var(--bg-primary);
+  border-radius: 4px;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
@@ -1335,39 +1381,72 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   z-index: 10;
   position: relative;
   pointer-events: auto;
+  transition: all 0.2s;
+}
+
+.param-slider:hover {
+  height: 10px;
+}
+
+.param-range-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-tertiary);
+  margin-top: 0.25rem;
+}
+
+.param-value-inline {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .param-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   background: var(--accent);
   border-radius: 50%;
   cursor: grab;
   transition: all 0.2s;
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.2);
+  box-shadow: 0 2px 6px rgba(94, 106, 210, 0.3), 0 0 0 3px rgba(94, 106, 210, 0.1);
+  border: 2px solid var(--bg-primary);
+}
+
+.param-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 3px 8px rgba(94, 106, 210, 0.4), 0 0 0 4px rgba(94, 106, 210, 0.15);
 }
 
 .param-slider::-webkit-slider-thumb:active {
   cursor: grabbing;
-  transform: scale(1.2);
+  transform: scale(0.95);
   background: var(--accent-hover);
 }
 
 .param-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   background: var(--accent);
   border-radius: 50%;
-  cursor: pointer;
-  border: none;
+  cursor: grab;
+  border: 2px solid var(--bg-primary);
   transition: all 0.2s;
+  box-shadow: 0 2px 6px rgba(94, 106, 210, 0.3), 0 0 0 3px rgba(94, 106, 210, 0.1);
 }
 
 .param-slider::-moz-range-thumb:hover {
-  background: var(--accent-hover);
   transform: scale(1.1);
+  box-shadow: 0 3px 8px rgba(94, 106, 210, 0.4), 0 0 0 4px rgba(94, 106, 210, 0.15);
+}
+
+.param-slider::-moz-range-thumb:active {
+  cursor: grabbing;
+  transform: scale(0.95);
+  background: var(--accent-hover);
 }
 
 .param-value {

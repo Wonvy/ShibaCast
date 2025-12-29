@@ -1,8 +1,8 @@
 export interface Preset {
   preset_id: string
   name: string
-  app_id?: string
   app_name?: string // 绑定程序的显示名称
+  app_icon?: string // 应用图标，支持base64或svg代码（data:image/svg+xml;base64,xxx 或 data:image/svg+xml,<svg>...</svg>）
   exe_path?: string // 绑定的可执行文件路径
   platform?: string
   mappings: PresetMapping[]

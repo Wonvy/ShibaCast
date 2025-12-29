@@ -7,8 +7,9 @@ use tauri::Manager;
 pub struct Preset {
     pub preset_id: String,
     pub name: String,
-    pub app_id: Option<String>,
     pub app_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_icon: Option<String>, // 应用图标，支持base64或svg代码
     pub exe_path: Option<String>,
     pub platform: Option<String>,
     pub mappings: Vec<PresetMapping>,

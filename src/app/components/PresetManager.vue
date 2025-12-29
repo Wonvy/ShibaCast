@@ -26,13 +26,33 @@
         @click="handleSelectPreset(preset.preset_id)"
       >
         <div class="card-status-indicator"></div>
+        <div class="preset-icon-container">
+          <img 
+            v-if="preset.app_icon && preset.app_icon.startsWith('data:image')" 
+            :src="preset.app_icon" 
+            :alt="preset.app_name || preset.name"
+            class="preset-icon"
+          />
+          <div 
+            v-else-if="preset.app_icon" 
+            class="preset-icon preset-icon-svg" 
+            v-html="preset.app_icon"
+          ></div>
+          <div v-else class="preset-icon preset-icon-placeholder">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21 15 16 10 5 21"/>
+            </svg>
+          </div>
+        </div>
         <div class="preset-info">
           <div class="preset-main">
             <span class="preset-name">{{ preset.name }}</span>
             <span v-if="presetStore.activePreset?.preset_id === preset.preset_id" class="active-badge">当前使用</span>
           </div>
           <div class="preset-details">
-            <span class="app-id" v-if="preset.app_id">{{ preset.app_id }}</span>
+            <span class="app-name" v-if="preset.app_name">{{ preset.app_name }}</span>
             <span class="mapping-count">{{ preset.mappings.length }} 个快捷键</span>
           </div>
         </div>
@@ -191,7 +211,10 @@ const handleEditorSaved = async () => {
   gap: 0.5rem;
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 0.4rem;
+  min-height: 0;
+  max-height: 100%;
 }
 
 .preset-card {
@@ -205,6 +228,9 @@ const handleEditorSaved = async () => {
   cursor: pointer;
   transition: all 0.2s ease;
   overflow: hidden;
+  min-height: 64px;
+  max-height: 64px;
+  flex-shrink: 0;
 }
 
 .preset-card:hover {
@@ -235,6 +261,49 @@ const handleEditorSaved = async () => {
 
 .preset-card.is-active .card-status-indicator {
   background: var(--accent);
+}
+
+.preset-icon-container {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin-right: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preset-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.preset-icon-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preset-icon-svg :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+
+.preset-icon-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  opacity: 0.4;
+}
+
+.preset-icon-placeholder svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-tertiary);
 }
 
 .preset-info {
@@ -275,9 +344,9 @@ const handleEditorSaved = async () => {
   color: var(--text-secondary);
 }
 
-.app-id {
+.app-name {
   opacity: 0.7;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 500;
 }
 
 .mapping-count {

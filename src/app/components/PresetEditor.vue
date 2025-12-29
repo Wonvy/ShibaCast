@@ -48,8 +48,34 @@
                   <input v-model="localPreset.name" type="text" placeholder="例如：Photoshop 常用快捷键" />
                 </div>
                 <div class="form-group">
-                  <label>应用标识 (ID)</label>
-                  <input v-model="localPreset.app_id" type="text" placeholder="例如：com.adobe.Photoshop" />
+                  <label>应用名称</label>
+                  <input v-model="localPreset.app_name" type="text" placeholder="例如：Adobe Photoshop" />
+                </div>
+                <div class="form-group full-width">
+                  <label>应用图标</label>
+                  <div class="icon-input-container">
+                    <div class="icon-preview" v-if="localPreset.app_icon">
+                      <img 
+                        v-if="localPreset.app_icon.startsWith('data:image')" 
+                        :src="localPreset.app_icon" 
+                        alt="图标预览"
+                        class="icon-preview-img"
+                      />
+                      <div 
+                        v-else 
+                        class="icon-preview-svg" 
+                        v-html="localPreset.app_icon"
+                      ></div>
+                    </div>
+                    <textarea 
+                      v-model="localPreset.app_icon" 
+                      type="text" 
+                      placeholder="支持 base64 或 SVG 代码&#10;例如：data:image/svg+xml;base64,xxx 或 data:image/svg+xml,&lt;svg&gt;...&lt;/svg&gt;"
+                      class="icon-input"
+                      rows="3"
+                    ></textarea>
+                  </div>
+                  <p class="input-hint">支持 base64 编码的图片或 SVG 代码。格式：data:image/svg+xml;base64,xxx 或 data:image/svg+xml,&lt;svg&gt;...&lt;/svg&gt;</p>
                 </div>
                 <div class="form-group full-width">
                   <label>绑定程序 (匹配exe文件名)</label>
@@ -75,23 +101,31 @@
               
               <div class="mappings-list">
                 <div v-for="(mapping, index) in localPreset.mappings" :key="index" class="mapping-item">
+                  <div class="mapping-keys-section">
+                    <label class="keys-label">按键组合</label>
+                    <input 
+                      v-model="mapping.keys" 
+                      type="text" 
+                      placeholder="Ctrl+S" 
+                      @keydown.prevent="handleKeyCapture($event, index)" 
+                      class="keys-input"
+                    />
+                  </div>
                   <div class="mapping-fields">
-                    <div class="field-keys">
-                      <label>按键组合</label>
-                      <input v-model="mapping.keys" type="text" placeholder="Ctrl+S" @keydown.prevent="handleKeyCapture($event, index)" />
-                    </div>
-                    <div class="field-label">
+                    <div class="form-group">
                       <label>显示标签</label>
                       <input v-model="mapping.label" type="text" placeholder="保存文件" />
                     </div>
-                    <div class="field-desc">
+                    <div class="form-group">
                       <label>详细描述</label>
                       <input v-model="mapping.description" type="text" placeholder="保存当前编辑的文档" />
                     </div>
                   </div>
-                  <button @click="handleRemoveMapping(index)" class="btn-remove" title="删除">
-                    <TrashIcon class="icon-sm" />
-                  </button>
+                  <div class="mapping-actions">
+                    <button @click="handleRemoveMapping(index)" class="btn-remove" title="删除">
+                      <TrashIcon class="icon-sm" />
+                    </button>
+                  </div>
                 </div>
                 
                 <div v-if="localPreset.mappings.length === 0" class="mapping-empty">
@@ -268,10 +302,11 @@ const handleBrowseExe = async () => {
     localPreset.exe_path = fileName.toLowerCase() // 统一转为小写便于匹配
     // 尝试从文件名中提取应用名称和 ID
     if (fileName && !localPreset.name) {
-      localPreset.name = fileName.replace(/\.exe$/i, '')
+      localPreset.name = fileName.replace(/\.exe$/i, '') + ' 快捷键'
     }
-    if (fileName && !localPreset.app_id) {
-      localPreset.app_id = fileName.toLowerCase().replace(/\.exe$/, '')
+    if (fileName) {
+      // app_name 应该设置为实际的 exe 文件名
+      localPreset.app_name = fileName.toLowerCase()
     }
   }
 }
@@ -372,10 +407,13 @@ onUnmounted(() => {
   bottom: 0;
   background: rgba(0, 0, 0, 0.75);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
   z-index: 2000;
   backdrop-filter: blur(8px);
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .fade-enter-active, .fade-leave-active {
@@ -388,16 +426,16 @@ onUnmounted(() => {
 }
 
 .preset-editor-modal {
-  width: 95%;
-  max-width: 1100px;
-  height: 90%;
+  width: 100%;
+  height: 100%;
   background: var(--bg-primary);
-  border: 1px solid var(--border-hover);
-  border-radius: 12px;
+  border: none;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  box-shadow: none;
   overflow: hidden;
+  margin: 0;
 }
 
 .preset-editor-header {
@@ -408,13 +446,17 @@ onUnmounted(() => {
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   gap: 1.5rem;
+  flex-shrink: 0;
+  min-height: 60px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-width: 180px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 
 .preset-icon {
@@ -430,30 +472,55 @@ onUnmounted(() => {
 
 .preset-icon svg { width: 16px; height: 16px; }
 
-.header-text h2 { margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--text-primary); }
-.preset-filename { margin: 0; font-size: 0.7rem; color: var(--text-tertiary); }
+.header-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.header-text h2 { 
+  margin: 0; 
+  font-size: 0.95rem; 
+  font-weight: 700; 
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-filename { 
+  margin: 0; 
+  font-size: 0.7rem; 
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .header-tabs {
   display: flex;
   background: var(--bg-tertiary);
-  padding: 0.2rem;
-  border-radius: 6px;
-  gap: 0.2rem;
+  padding: 0.25rem;
+  border-radius: 8px;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  margin: 0 1rem;
 }
 
 .tab-btn {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.75rem;
+  gap: 0.5rem;
+  padding: 0.45rem 1.25rem;
   border: none;
   background: transparent;
   color: var(--text-tertiary);
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 6px;
   transition: all 0.2s;
+  white-space: nowrap;
 }
 
 .tab-btn.active {
@@ -477,12 +544,19 @@ onUnmounted(() => {
   flex-direction: column;
   background: #1e1e1e;
   overflow: hidden;
+  min-height: 0;
+  position: relative;
 }
 
 .visual-editor {
-  flex: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   padding: 1.25rem;
   overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg-primary);
   display: flex;
   flex-direction: column;
@@ -513,61 +587,88 @@ onUnmounted(() => {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1rem;
-  padding: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 1.25rem;
+  padding: 1.5rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.4rem;
 }
 
 .form-group.full-width { grid-column: span 2; position: relative; }
 
 .form-group label {
-  font-size: 0.65rem;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .form-group input {
-  padding: 0.4rem 0.6rem;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 0.8rem;
-}
-
-.binding-input {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.binding-actions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.btn-browse {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
   padding: 0.5rem 0.75rem;
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-primary);
+  font-size: 0.85rem;
+  transition: all 0.2s;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
+.binding-input {
+  display: flex;
+  flex-direction: row;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.binding-input input {
+  flex: 1;
+}
+
+.binding-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.btn-browse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
   white-space: nowrap;
@@ -585,6 +686,68 @@ onUnmounted(() => {
   font-style: italic;
 }
 
+.icon-input-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.icon-preview {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.icon-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.icon-preview-svg {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-preview-svg :deep(svg) {
+  width: 100%;
+  height: 100%;
+}
+
+.icon-input {
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  resize: vertical;
+  transition: all 0.2s;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.icon-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
 .mappings-list {
   display: flex;
   flex-direction: column;
@@ -593,52 +756,143 @@ onUnmounted(() => {
 
 .mapping-item {
   display: flex;
-  align-items: flex-end;
+  align-items: stretch;
   gap: 1rem;
   padding: 1rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   transition: all 0.2s;
-  min-width: 0; /* 防止溢出 */
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.mapping-item:hover {
-  border-color: var(--border-hover);
+.mapping-keys-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 180px;
+  flex-shrink: 0;
+  padding-right: 1rem;
+  border-right: 2px solid var(--border);
+}
+
+.keys-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.keys-input {
+  padding: 0.75rem 1rem;
   background: var(--bg-tertiary);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-align: center;
+  transition: all 0.2s;
+  letter-spacing: 0.05em;
+}
+
+.keys-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 4px rgba(94, 106, 210, 0.15);
+  transform: scale(1.02);
+}
+
+.keys-input::placeholder {
+  color: var(--text-tertiary);
+  opacity: 0.5;
 }
 
 .mapping-fields {
   flex: 1;
   display: grid;
-  grid-template-columns: 140px 180px 1fr;
+  grid-template-columns: minmax(150px, 200px) 1fr;
   gap: 1rem;
-  min-width: 0; /* 允许网格项缩小 */
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .mapping-item {
+    flex-direction: column;
+  }
+  
+  .mapping-keys-section {
+    min-width: 100%;
+    padding-right: 0;
+    padding-bottom: 1rem;
+    border-right: none;
+    border-bottom: 2px solid var(--border);
+  }
+  
+  .mapping-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 .mapping-fields .form-group { 
-  gap: 0.25rem;
-  min-width: 0; /* 允许 input 缩小 */
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .mapping-fields label {
-  font-size: 0.65rem;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .mapping-fields input {
-  padding: 0.4rem 0.5rem;
+  padding: 0.5rem 0.75rem;
   background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-primary);
-  font-size: 0.75rem;
-  width: 100%; /* 填充容器 */
-  min-width: 0; /* 允许缩小 */
+  font-size: 0.85rem;
+  width: 100%;
+  min-width: 0;
+  transition: all 0.2s;
+}
+
+.mapping-fields input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+}
+
+.mapping-actions {
+  display: flex;
+  align-items: center;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--border);
+}
+
+.btn-remove {
+  padding: 0.6rem;
+  background: transparent;
+  border: none;
+  color: var(--text-tertiary);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-remove:hover {
+  background: rgba(255, 82, 82, 0.1);
+  color: #ff5252;
 }
 
 .btn-add {
@@ -680,7 +934,11 @@ onUnmounted(() => {
 }
 
 .json-editor {
-  flex: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
 }
@@ -708,9 +966,29 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.25rem;
+  padding: 1.25rem 1.5rem;
   background: var(--bg-secondary);
   border-top: 1px solid var(--border);
+  flex-shrink: 0;
+  min-height: 60px;
+  gap: 1rem;
+}
+
+@media (max-width: 768px) {
+  .preset-editor-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .footer-actions {
+    width: 100%;
+    display: flex;
+    gap: 0.6rem;
+  }
+  
+  .footer-actions .btn {
+    flex: 1;
+  }
 }
 
 .footer-left { font-size: 0.8rem; color: var(--text-secondary); font-style: italic; }

@@ -144,8 +144,7 @@ const setupDomKeyFallback = () => {
 
       // 只匹配：当前激活应用的预设 OR 系统默认预设
       const appPreset = presetStore.enabledPresets.find(p => 
-        (p.app_id && p.app_id === currentApp.value?.app_id) || 
-        (p.exe_path && p.exe_path.toLowerCase() === currentApp.value?.app_id.toLowerCase())
+        p.exe_path && p.exe_path.toLowerCase() === currentApp.value?.app_id.toLowerCase()
       )
       const systemPreset = presetStore.enabledPresets.find(p => p.preset_id === 'system-default')
       

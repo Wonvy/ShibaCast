@@ -65,8 +65,7 @@ impl PresetMatcher {
                     }
                 }
             }
-            // 也支持通过app_id匹配（向后兼容）
-            p.app_id.as_ref().map(|id| id.to_lowercase() == app_id.to_lowercase()).unwrap_or(false)
+            false
         });
         
         // 如果找到了，设置为当前预设；如果没找到，清空当前预设（这样会回退到系统默认）
