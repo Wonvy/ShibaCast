@@ -132,10 +132,25 @@ const windowOriginPhysical = ref({ x: 0, y: 0 })
 // --- 核心方法 ---
 const updateWindowOrigin = async () => {
   try {
+    // 优先使用屏幕探测器获取的虚拟桌面左上角作为“逻辑原点”
+    // 因为窗口本身为了消除隐形边框可能存在 -8px 的物理偏移
+    if (allScreens.value.length > 0) {
+      windowOriginPhysical.value = {
+        x: Math.min(...allScreens.value.map(s => s.x)),
+        y: Math.min(...allScreens.value.map(s => s.y))
+      }
+      hasWindowOrigin.value = true
+      return
+    }
+
     const win = getCurrentWindow()
     const pos = await win.outerPosition()
     if (pos) {
-      windowOriginPhysical.value = { x: pos.x, y: pos.y }
+      // 如果没有屏幕信息，退而求其次使用窗口位置并尝试补偿
+      let x = pos.x, y = pos.y
+      // 检查是否可能处于 Windows 的 8px 偏移状态
+      // 这里简单处理：如果不是 0 且接近 8 的倍数偏移，尝试对齐（或者直接信任后端同步）
+      windowOriginPhysical.value = { x, y }
       hasWindowOrigin.value = true
     }
   } catch (e) {
@@ -400,9 +415,17 @@ const handleCloseSelector = () => ipc.closeRegionSelector().catch(() => {})
 const handleResetSelection = () => {
   const screens = allScreens.value
   if (screens.length === 0) return
-  const primary = screens.find(s => s.is_primary) || screens[0], sf = windowScaleFactor.value || 1, w = Math.round((primary.width / sf) * 0.6), h = Math.round((primary.height / sf) * 0.6), origin = getOriginPhysical()
-  // 重置时，x: 0 代表对齐到屏幕左边缘
-  selectionRect.value = { x: 0, y: 0, width: Math.round(primary.width / sf), height: Math.round(primary.height / sf) }
+  const primary = screens.find(s => s.is_primary) || screens[0], 
+        sf = windowScaleFactor.value || 1, 
+        origin = getOriginPhysical()
+  
+  // 重置为占满当前显示器
+  selectionRect.value = { 
+    x: (primary.x - origin.x) / sf, 
+    y: (primary.y - origin.y) / sf, 
+    width: Math.round(primary.width / sf), 
+    height: Math.round(primary.height / sf) 
+  }
   syncRegion()
 }
 
@@ -441,15 +464,23 @@ onMounted(async () => {
   })
   recordingStoppedUnlisten = await ipc.onRecordingStopped(() => {})
   originSyncUnlisten = await listen<[number, number]>('region-selector-origin-sync', (e) => {
-    // 后端在 show() 后会多次同步“最终真实原点”，这里必须无条件覆盖，
-    // 否则如果初始 outerPosition() 拿到的是被系统纠偏后的旧值，会导致整体向右偏移。
+    // 后端在 show() 后会多次同步“最终真实逻辑原点”，这里必须无条件覆盖，
+    // 并且我们不再信任窗口自身的物理位置，因为物理位置包含 -8px 偏移。
     windowOriginPhysical.value = { x: e.payload[0], y: e.payload[1] }
     hasWindowOrigin.value = true
     syncRegion()
   })
   setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', async (e) => {
-    const sf = windowScaleFactor.value || 1; await updateWindowOrigin(); const origin = getOriginPhysical()
-    selectionRect.value = { x: (e.payload.x - origin.x) / sf, y: (e.payload.y - origin.y) / sf, width: e.payload.width / sf, height: e.payload.height / sf }
+    const sf = windowScaleFactor.value || 1; 
+    // 重要：不要在这里调用 updateWindowOrigin，因为它会去读取带有 -8px 偏移的真实窗口位置。
+    // 我们应该直接使用 getOriginPhysical()，它现在会优先使用屏幕列表计算出的逻辑原点。
+    const origin = getOriginPhysical()
+    selectionRect.value = { 
+      x: (e.payload.x - origin.x) / sf, 
+      y: (e.payload.y - origin.y) / sf, 
+      width: e.payload.width / sf, 
+      height: e.payload.height / sf 
+    }
     syncRegion()
   })
 
