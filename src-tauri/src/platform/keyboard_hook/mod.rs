@@ -46,12 +46,33 @@ impl ChordDetector {
         current_time: f64,
     ) -> Vec<TimelineEvent> {
         let mut events = Vec::new();
+
+        // 仅在按住修饰键时才生成组合键，避免快速打字被识别成 n+i 之类的“组合键”
+        fn is_modifier_key(key: &str) -> bool {
+            matches!(
+                key,
+                "ControlLeft"
+                    | "ControlRight"
+                    | "AltLeft"
+                    | "AltRight"
+                    | "ShiftLeft"
+                    | "ShiftRight"
+                    | "MetaLeft"
+                    | "MetaRight"
+            )
+        }
+        let has_modifier = |set: &std::collections::HashSet<String>| set.iter().any(|k| is_modifier_key(k));
         
         if event.is_down {
-            self.pressed_keys.insert(event.key.clone());
-            
-            // 检查是否形成组合键
-            if self.pressed_keys.len() > 1 {
+            // Windows 长按会产生重复的 WM_KEYDOWN；如果键已经处于按下状态，忽略重复按下事件
+            let inserted = self.pressed_keys.insert(event.key.clone());
+            if !inserted {
+                self.last_event_time = Some(event.timestamp);
+                return events;
+            }
+
+            // 检查是否形成组合键（必须包含修饰键）
+            if self.pressed_keys.len() > 1 && has_modifier(&self.pressed_keys) {
                 let keys: Vec<String> = self.pressed_keys.iter().cloned().collect();
                 events.push(TimelineEvent::Chord {
                     t: current_time,
@@ -60,6 +81,7 @@ impl ChordDetector {
                     label: None,
                 });
             } else {
+                // 非组合键：单键按下事件（避免字母快速输入被合并）
                 events.push(TimelineEvent::KeyDown {
                     t: current_time,
                     keys: vec![event.key.clone()],
@@ -68,22 +90,12 @@ impl ChordDetector {
                 });
             }
         } else {
-            if self.pressed_keys.len() > 1 {
-                // 释放组合键中的一个键
-                let keys: Vec<String> = self.pressed_keys.iter().cloned().collect();
-                events.push(TimelineEvent::Chord {
-                    t: current_time,
-                    keys,
-                    app_id: None,
-                    label: None,
-                });
-            } else {
-                events.push(TimelineEvent::KeyUp {
-                    t: current_time,
-                    keys: vec![event.key.clone()],
-                    app_id: None,
-                });
-            }
+            // 释放时统一发 KeyUp；组合键显示/提交主要由按下时产生的 Chord 事件驱动
+            events.push(TimelineEvent::KeyUp {
+                t: current_time,
+                keys: vec![event.key.clone()],
+                app_id: None,
+            });
             self.pressed_keys.remove(&event.key);
         }
         

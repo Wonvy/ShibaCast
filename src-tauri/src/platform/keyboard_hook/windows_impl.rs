@@ -200,6 +200,17 @@ unsafe extern "system" fn hook_proc(
                 let ch = (b'0' + (x - 0x30) as u8) as char;
                 ch.to_string()
             }
+            // 小键盘数字键 0-9 (VK_NUMPAD0-9: 0x60-0x69)
+            x if x >= 0x60 && x <= 0x69 => {
+                let ch = (b'0' + (x - 0x60) as u8) as char;
+                ch.to_string()
+            }
+            // 小键盘运算/符号键
+            0x6A => "*".to_string(), // VK_MULTIPLY
+            0x6B => "+".to_string(), // VK_ADD
+            0x6D => "-".to_string(), // VK_SUBTRACT
+            0x6E => ".".to_string(), // VK_DECIMAL
+            0x6F => "/".to_string(), // VK_DIVIDE
             // 功能键 F1-F12
             x if x >= 0x70 && x <= 0x7B => format!("F{}", x - 0x70 + 1),
             // 修饰键
@@ -219,6 +230,7 @@ unsafe extern "system" fn hook_proc(
             0x2E => "Delete".to_string(),
             0x09 => "Tab".to_string(),
             0x14 => "CapsLock".to_string(),
+            0x90 => "NumLock".to_string(),
             0x26 => "ArrowUp".to_string(),
             0x28 => "ArrowDown".to_string(),
             0x25 => "ArrowLeft".to_string(),

@@ -2,45 +2,57 @@
   <div class="key-display" :class="`style-${displayStyle}`">
     <!-- 传统列表模式 -->
     <template v-if="!displayStyle.startsWith('keyboard') && displayStyle !== 'custom'">
-      <TransitionGroup name="key" tag="div" class="key-container">
-        <div 
-          v-for="(key, index) in activeKeys" 
-          :key="`${key.keys.join('-')}-${key.timestamp}`"
-          class="key-capsule"
-          :class="{ 
-            'has-label': key.label, 
-            'pulse': key.isNew,
-            [`style-${displayStyle}`]: true
-          }"
-          @animationend="key.isNew = false"
+      <div class="key-stack">
+        <TransitionGroup 
+          name="key" 
+          tag="div" 
+          class="key-container" 
+          move-class="key-move"
         >
-          <div class="key-keys">
-            <template v-for="(k, i) in key.keys" :key="i">
-              <span 
-                class="key-item"
-                :class="`style-${displayStyle}`"
-              >
-                {{ k }}
-              </span>
-              <span v-if="i < key.keys.length - 1" class="key-separator">+</span>
-            </template>
+          <div 
+            v-for="(key, index) in activeKeys" 
+            :key="`${key.keys.join('-')}-${key.timestamp}`"
+            class="key-capsule"
+            :class="{ 
+              'has-label': key.label, 
+              'pulse': key.isNew,
+              'is-expired': key.isExpired,
+              [`style-${displayStyle}`]: true
+            }"
+            :style="{ opacity: getStackItemOpacity(index, activeKeys.length) }"
+            @animationend="key.isNew = false"
+          >
+            <div class="key-keys">
+              <template v-for="(k, i) in key.keys" :key="i">
+                <span 
+                  class="key-item"
+                  :class="`style-${displayStyle}`"
+                >
+                  {{ k }}
+                </span>
+                <span v-if="i < key.keys.length - 1" class="key-separator">+</span>
+              </template>
+            </div>
+            <div v-if="key.label" class="key-label">{{ key.label }}</div>
+            <div class="key-glow" v-if="displayStyle === 'default'"></div>
           </div>
-          <div v-if="key.label" class="key-label">{{ key.label }}</div>
-          <div class="key-glow" v-if="displayStyle === 'default'"></div>
-        </div>
-      </TransitionGroup>
+        </TransitionGroup>
+      </div>
     </template>
 
     <!-- 自定义 HTML/CSS 模式 -->
     <template v-else-if="isCustomStyle(displayStyle)">
-      <TransitionGroup name="key" tag="div" class="key-container">
-        <div 
-          v-for="key in activeKeys" 
-          :key="`${key.keys.join('-')}-${key.timestamp}`"
-          class="custom-key-wrapper"
-          v-html="renderCustomTemplate(key)"
-        ></div>
-      </TransitionGroup>
+      <div class="key-stack">
+        <TransitionGroup name="key" tag="div" class="key-container" move-class="key-move">
+          <div 
+            v-for="(key, index) in activeKeys" 
+            :key="`${key.keys.join('-')}-${key.timestamp}`"
+            class="custom-key-wrapper"
+            :style="{ opacity: getStackItemOpacity(index, activeKeys.length) }"
+            v-html="renderCustomTemplate(key)"
+          ></div>
+        </TransitionGroup>
+      </div>
     </template>
 
     <!-- 虚拟键盘模式 -->
@@ -86,6 +98,28 @@ const customCss = computed(() => settingsStore.customCss)
 const fadeOutDurationMs = computed(() => `${fadeOutDuration.value}ms`)
 const fontSizePx = computed(() => `${fontSize.value}px`)
 
+// 为“最新按键固定位置”预留固定堆叠高度（避免条目数量变化导致整体上下漂移）
+// 这里用一个与字体大小相关的经验估算，足够稳定且无需实际测量 DOM。
+const stackGapPx = 8
+const estimatedItemHeightPx = computed(() => Math.round(fontSize.value * 2.4 + 34)) // 约=键行+label+padding
+const reservedStackHeightPx = computed(() => {
+  const n = Math.max(1, maxDisplayCount.value || 1)
+  return `${estimatedItemHeightPx.value * n + stackGapPx * (n - 1)}px`
+})
+
+// 堆叠透明度：最底下（最新）永远最不透明，上面的按数量递减
+// 叠加全局 opacity（用户设置），保证整体透明度滑杆仍生效
+const MIN_STACK_OPACITY_FACTOR = 0.35
+const STACK_OPACITY_GAMMA = 1.6
+const getStackItemOpacity = (index: number, total: number): number => {
+  const base = Math.max(0, Math.min(1, opacity.value ?? 1))
+  if (total <= 1) return base
+  const t = index / (total - 1) // 顶部=0，底部(最新)=1
+  const factor = MIN_STACK_OPACITY_FACTOR + (1 - MIN_STACK_OPACITY_FACTOR) * Math.pow(t, STACK_OPACITY_GAMMA)
+  const out = base * factor
+  return Math.max(0, Math.min(1, Number(out.toFixed(3))))
+}
+
 // 判断是否为自定义风格（包括 custom 和 custom-xxx）
 const isCustomStyle = (style: string) => {
   return style === 'custom' || style.startsWith('custom-')
@@ -126,6 +160,7 @@ interface ActiveKey {
   label?: string
   timestamp: number
   isNew: boolean
+  isExpired?: boolean
 }
 
 const activeKeys = ref<ActiveKey[]>([])
@@ -256,6 +291,8 @@ const sortKeys = (keys: string[]): string[] => {
 }
 
 let chordTimer: number | null = null
+let lastCommitTime = 0
+let lastCommitKeyId = ''
 
 const handleKeyEvent = (event: TimelineEvent) => {
   if (event.type === 'keyDown') {
@@ -298,6 +335,12 @@ const handleKeyEvent = (event: TimelineEvent) => {
     }
 
   } else if (event.type === 'chord') {
+    // 取消 keyDown 设置的定时器，避免重复提交
+    if (forceCommitTimer) {
+      window.clearTimeout(forceCommitTimer)
+      forceCommitTimer = null
+    }
+    
     currentlyPressedCodes.value = new Set(event.keys || [])
     if (chordTimer) window.clearTimeout(chordTimer)
     chordTimer = window.setTimeout(() => {
@@ -320,24 +363,36 @@ const commitStroke = (keys: string[], label?: string) => {
   if (formattedKeys.length === 0) return
   const keyId = formattedKeys.join('+')
   const now = Date.now()
-  const existingIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId)
-  if (existingIndex !== -1) {
-    activeKeys.value.splice(existingIndex, 1)
+  
+  // 防抖：如果相同的按键组合在 100ms 内重复提交，则忽略
+  if (keyId === lastCommitKeyId && now - lastCommitTime < 100) {
+    return
   }
-  if (activeKeys.value.length >= maxDisplayCount.value) {
-    activeKeys.value.shift()
-  }
+  
+  lastCommitTime = now
+  lastCommitKeyId = keyId
+
   const entry: ActiveKey = {
     keys: formattedKeys,
     label: label || undefined,
     timestamp: now,
     isNew: true,
   }
+
+  // 每次触发都创建新条目（例如：j k j k 应该显示为 J, K, J, K）
+  // 如果达到最大显示数量，移除最旧的
+  if (activeKeys.value.length >= maxDisplayCount.value) {
+    activeKeys.value.shift()
+  }
   activeKeys.value.push(entry)
+
   const duration = Math.max(displayDuration.value || 2500, 500)
   setTimeout(() => {
     const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
-    if (index !== -1) activeKeys.value.splice(index, 1)
+    if (index !== -1) {
+      // 只淡出，不立刻移除占位，避免顶部条目消失时下方条目整体下坠
+      activeKeys.value[index].isExpired = true
+    }
   }, duration)
 }
 
@@ -433,6 +488,8 @@ watch(maxDisplayCount, (newCount) => {
     addTestKeys()
   }
 })
+
+
 </script>
 
 <style scoped>
@@ -446,9 +503,18 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 /* ==================== 列表模式样式 ==================== */
+.key-stack {
+  position: relative;
+  height: v-bind('reservedStackHeightPx');
+  width: 100%;
+}
+
 .key-container {
+  position: absolute; /* 填满 key-stack，并在内部做“底部对齐” */
+  inset: 0;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end; /* 关键：内容贴底，条目减少时不会整体下坠 */
   gap: 0.5rem;
   align-items: flex-start;
 }
@@ -461,8 +527,11 @@ watch(maxDisplayCount, (newCount) => {
   padding: 0.75rem 1rem;
   min-width: 140px;
   overflow: hidden;
-  opacity: v-bind('opacity');
-  transition: all v-bind('fadeOutDurationMs') cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 超时条目：淡出但保留占位，避免列表下坠 */
+.is-expired {
+  opacity: 0 !important;
 }
 
 .key-keys {
@@ -666,20 +735,93 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 .key-enter-active {
-  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.3s ease-out;
 }
 
 .key-leave-active {
   transition: all v-bind('fadeOutDurationMs') ease-in;
+  position: absolute; /* 关键：leave 时不占位，避免“先挤开再回弹”的跳动 */
 }
 
 .key-enter-from {
   opacity: 0;
-  transform: translateY(-30px) scale(0.8);
+  transform: scale(0.98);
+}
+
+.key-enter-to {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .key-leave-to {
   opacity: 0;
-  transform: translateY(20px) scale(0.9);
+  transform: translateY(-20px) scale(0.9);
+}
+
+/* 启用 TransitionGroup 的位置移动动画，让旧元素平滑向上移动 */
+.key-move {
+  transition: transform 0.3s ease-out;
+}
+
+/* 苹果风格特定的动画效果 */
+.style-apple .key-enter-active {
+  transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+.style-apple .key-enter-from {
+  opacity: 0;
+  transform: scale(0.98);
+  filter: blur(4px);
+}
+
+.style-apple .key-enter-to {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+.style-apple .key-leave-active {
+  transition: all 0.25s cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  position: absolute; /* 同上：苹果风格也避免 leave 占位导致二次移动 */
+}
+
+.style-apple .key-leave-to {
+  opacity: 0;
+  transform: translateY(-15px) scale(0.95);
+  filter: blur(2px);
+}
+
+.style-apple .key-move {
+  transition: transform 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* Pulse 动画效果 */
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+.pulse {
+  animation: pulse 0.3s ease-out;
+}
+
+/* 苹果风格的 pulse 动画 */
+.style-apple .pulse {
+  animation: pulse-apple 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+@keyframes pulse-apple {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+  }
+  50% {
+    transform: scale(1.01);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  }
 }
 </style>
