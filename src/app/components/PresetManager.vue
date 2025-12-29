@@ -135,15 +135,15 @@ const handleEditorSaved = async () => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  gap: 0.75rem;
-  padding: 0.1rem;
+  gap: 1rem;
+  padding: 1rem;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 0.4rem;
+  padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--border-light);
 }
 

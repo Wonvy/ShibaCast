@@ -92,18 +92,19 @@ const displayStyle = computed(() => settingsStore.keyDisplayStyle)
 const displayDuration = computed(() => settingsStore.displayDuration)
 const maxDisplayCount = computed(() => settingsStore.maxDisplayCount)
 const fadeOutDuration = computed(() => settingsStore.fadeOutDuration)
-const fontSize = computed(() => settingsStore.fontSize)
-const opacity = computed(() => settingsStore.opacity)
 const customHtml = computed(() => settingsStore.customHtml)
 const customCss = computed(() => settingsStore.customCss)
 
+const fontSize = 16 // 固定字体大小，由 CSS 或用户自定义 CSS 控制
+const opacity = 1.0 // 默认不透明，具体透明度由各个风格的 CSS 控制
+
 const fadeOutDurationMs = computed(() => `${fadeOutDuration.value}ms`)
-const fontSizePx = computed(() => `${fontSize.value}px`)
+const fontSizePx = '16px'
 
 // 为“最新按键固定位置”预留固定堆叠高度（避免条目数量变化导致整体上下漂移）
 // 这里用一个与字体大小相关的经验估算，足够稳定且无需实际测量 DOM。
 const stackGapPx = 8
-const estimatedItemHeightPx = computed(() => Math.round(fontSize.value * 2.2 + 40)) // 增加一点余量
+const estimatedItemHeightPx = computed(() => Math.round(fontSize * 2.2 + 40)) // 增加一点余量
 const reservedStackHeightPx = computed(() => {
   const n = Math.max(1, maxDisplayCount.value || 1)
   // 单键模式下高度固定为一个条目的高度，多键模式下累加
@@ -114,14 +115,13 @@ const reservedStackHeightPx = computed(() => {
 const itemMinHeightPx = computed(() => `${estimatedItemHeightPx.value}px`)
 
 // 堆叠透明度：最底下（最新）永远最不透明，上面的按数量递减
-// 叠加全局 opacity（用户设置），保证整体透明度滑杆仍生效
 const MIN_STACK_OPACITY_FACTOR = 0.35
 const STACK_OPACITY_GAMMA = 1.6
 const getStackItemOpacity = (index: number, total: number): number => {
   const item = activeKeys.value[index]
   if (!item || item.isExpired) return 0
 
-  const base = Math.max(0, Math.min(1, opacity.value ?? 1))
+  const base = opacity
   // 计算在“非过期”条目中的相对位置
   const visibleKeys = activeKeys.value.filter(k => !k.isExpired)
   const visibleIndex = visibleKeys.indexOf(item)
@@ -483,16 +483,12 @@ onMounted(async () => {
     displayDuration?: number
     maxDisplayCount?: number
     fadeOutDuration?: number
-    fontSize?: number
-    opacity?: number
     customHtml?: string
     customCss?: string
   }>('visual-params-changed', (event) => {
     if (event.payload.displayDuration !== undefined) settingsStore.setDisplayDuration(event.payload.displayDuration)
     if (event.payload.maxDisplayCount !== undefined) settingsStore.setMaxDisplayCount(event.payload.maxDisplayCount)
     if (event.payload.fadeOutDuration !== undefined) settingsStore.setFadeOutDuration(event.payload.fadeOutDuration)
-    if (event.payload.fontSize !== undefined) settingsStore.setFontSize(event.payload.fontSize)
-    if (event.payload.opacity !== undefined) settingsStore.setOpacity(event.payload.opacity)
     if (event.payload.customHtml !== undefined) settingsStore.setCustomHtml(event.payload.customHtml)
     if (event.payload.customCss !== undefined) settingsStore.setCustomCss(event.payload.customCss)
   })
@@ -577,7 +573,6 @@ watch(maxDisplayCount, (newCount) => {
   min-height: v-bind('itemMinHeightPx'); /* 关键：固定最小高度，防止上下跳动 */
   box-sizing: border-box;
   overflow: hidden;
-  opacity: v-bind('opacity');
 }
 
 /* 超时条目：淡出但保留占位，避免列表下坠 */

@@ -193,7 +193,7 @@
 
       <div class="control-actions">
         <div class="adjustment-toggle-compact" :class="{ 'adjustment-active': layoutAdjustmentMode }">
-          <span class="toggle-label-xs">调整模式</span>
+          <span class="toggle-label-xs">调整位置</span>
           <label class="toggle-sm">
             <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
             <span class="slider"></span>
@@ -269,54 +269,9 @@
             <span class="param-value">{{ fadeOutDuration }}ms</span>
           </div>
         </div>
-        <div class="param-item">
-          <label class="param-label">字体大小</label>
-          <div class="param-control">
-            <input 
-              type="range" 
-              v-model.number="fontSize" 
-              min="12" 
-              max="24" 
-              step="1"
-              class="param-slider"
-            />
-            <span class="param-value">{{ fontSize }}px</span>
-          </div>
-        </div>
-        <div class="param-item">
-          <label class="param-label">透明度</label>
-          <div class="param-control">
-            <input 
-              type="range" 
-              v-model.number="opacity" 
-              min="0.5" 
-              max="1" 
-              step="0.05"
-              class="param-slider"
-            />
-            <span class="param-value">{{ Math.round(opacity * 100) }}%</span>
-          </div>
-        </div>
       </div>
     </div>
 
-    <!-- 底部：快捷键列表 -->
-    <div class="shortcut-inventory-section">
-      <div class="inventory-header">
-        <QueueListIcon class="icon-xs" />
-        <span>可用映射 ({{ currentShortcuts.length }})</span>
-      </div>
-      <div class="inventory-scroll custom-scrollbar">
-        <div v-for="(mapping, index) in currentShortcuts" :key="index" class="inventory-row">
-          <div class="row-keys">{{ mapping.keys }}</div>
-          <div class="row-label">{{ mapping.label }}</div>
-          <div class="row-preset">{{ mapping.presetName }}</div>
-        </div>
-        <div v-if="currentShortcuts.length === 0" class="row-empty">
-          {{ sessionStore.isActive ? '当前应用未匹配到快捷键' : '开启监听以查看' }}
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -334,7 +289,6 @@ import {
   StopIcon, 
   CommandLineIcon,
   SparklesIcon,
-  QueueListIcon,
   CodeBracketIcon,
   ArrowPathIcon,
   BookmarkIcon,
@@ -354,8 +308,6 @@ const {
   displayDuration, 
   maxDisplayCount, 
   fadeOutDuration, 
-  fontSize, 
-  opacity,
   keyDisplayStyle: selectedStyle,
   customHtml,
   customCss,
@@ -363,7 +315,6 @@ const {
 } = storeToRefs(settingsStore)
 
 const fadeOutDurationMs = computed(() => `${fadeOutDuration.value}ms`)
-const fontSizePx = computed(() => `${fontSize.value}px`)
 
 const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
@@ -376,14 +327,12 @@ const newStyleName = ref('')
 const currentCustomStyleId = currentCustomStyleIdRef
 
 // 监听参数变化并通知外部
-const visualParams = [displayDuration, maxDisplayCount, fadeOutDuration, fontSize, opacity]
+const visualParams = [displayDuration, maxDisplayCount, fadeOutDuration]
 watch(visualParams, () => {
   emitEvent('visual-params-changed', {
     displayDuration: displayDuration.value,
     maxDisplayCount: maxDisplayCount.value,
-    fadeOutDuration: fadeOutDuration.value,
-    fontSize: fontSize.value,
-    opacity: opacity.value
+    fadeOutDuration: fadeOutDuration.value
   })
 })
 
@@ -509,23 +458,6 @@ const formatDate = (timestamp: number) => {
   })
 }
 
-const currentShortcuts = computed(() => {
-  if (!currentApp.value) return []
-  const enabledPresets = presetStore.enabledPresets.filter(p => p.app_id === currentApp.value?.app_id)
-  const shortcutMap = new Map()
-  enabledPresets.forEach(preset => {
-    preset.mappings?.forEach(mapping => {
-      if (mapping.keys && !shortcutMap.has(mapping.keys)) {
-        shortcutMap.set(mapping.keys, {
-          keys: mapping.keys,
-          label: mapping.label || '',
-          presetName: preset.name
-        })
-      }
-    })
-  })
-  return Array.from(shortcutMap.values())
-})
 
 const selectStyle = async (style: KeyDisplayStyle) => {
   selectedStyle.value = style
@@ -1354,71 +1286,6 @@ onUnmounted(() => {
 
 .preview-keyboard-mac .preview-label {
   color: #666;
-}
-
-/* Inventory Section */
-.shortcut-inventory-section {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.inventory-header {
-  padding: 0.5rem 0.8rem;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  background: rgba(255, 255, 255, 0.01);
-  flex-shrink: 0;
-}
-
-.inventory-scroll { 
-  flex: 1; 
-  overflow-y: auto; 
-  padding: 0.4rem; 
-  min-height: 0;
-}
-
-.inventory-row {
-  display: grid;
-  grid-template-columns: 110px 1fr 90px;
-  align-items: center;
-  padding: 0.45rem 0.65rem;
-  border-radius: 6px;
-  gap: 0.75rem;
-  transition: background 0.2s;
-}
-
-.inventory-row:hover { background: var(--bg-tertiary); }
-
-.row-keys {
-  font-family: ui-monospace, monospace;
-  color: var(--accent);
-  font-weight: 700;
-  font-size: 0.75rem;
-  background: rgba(94, 106, 210, 0.1);
-  padding: 0.2rem 0.5rem;
-  border-radius: 6px;
-  text-align: center;
-}
-
-.row-label { font-size: 0.8rem; color: var(--text-primary); font-weight: 500; }
-.row-preset { font-size: 0.7rem; color: var(--text-tertiary); text-align: right; font-style: italic; }
-
-.row-empty { 
-  padding: 2rem 1rem; 
-  text-align: center; 
-  color: var(--text-tertiary); 
-  font-size: 0.75rem; 
 }
 
 /* Toggle Slider */

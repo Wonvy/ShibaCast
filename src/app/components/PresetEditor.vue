@@ -404,7 +404,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   gap: 1.5rem;
@@ -481,25 +481,25 @@ onUnmounted(() => {
 
 .visual-editor {
   flex: 1;
-  padding: 0.75rem;
+  padding: 1.25rem;
   overflow-y: auto;
   background: var(--bg-primary);
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.5rem;
 }
 
 .editor-section {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.75rem;
 }
 
 .editor-section h3 {
   margin: 0;
   font-size: 0.75rem;
   font-weight: 700;
-  color: var(--text-primary);
+  color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   opacity: 0.8;
@@ -514,8 +514,8 @@ onUnmounted(() => {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 0.6rem;
-  padding: 0.75rem;
+  gap: 1rem;
+  padding: 1.25rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -588,14 +588,14 @@ onUnmounted(() => {
 .mappings-list {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.75rem;
 }
 
 .mapping-item {
   display: flex;
   align-items: flex-end;
-  gap: 0.6rem;
-  padding: 0.6rem 0.75rem;
+  gap: 1rem;
+  padding: 1rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -611,8 +611,8 @@ onUnmounted(() => {
 .mapping-fields {
   flex: 1;
   display: grid;
-  grid-template-columns: 100px 120px 1fr;
-  gap: 0.6rem;
+  grid-template-columns: 140px 180px 1fr;
+  gap: 1rem;
   min-width: 0; /* 允许网格项缩小 */
 }
 
@@ -708,7 +708,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
   background: var(--bg-secondary);
   border-top: 1px solid var(--border);
 }
