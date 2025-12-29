@@ -18,6 +18,28 @@ impl OverlayService {
 
     pub fn show(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(window) = self.app_handle.get_webview_window("overlay") {
+            // Windows：启用原生 Blur Behind（系统级模糊），用于“毛玻璃”效果
+            // 说明：CSS backdrop-filter 无法模糊桌面/其他窗口，只能模糊 WebView 内部内容；
+            // 这里用 DWM blur 让半透明区域能真正看到系统级模糊。
+            #[cfg(target_os = "windows")]
+            {
+                use windows::Win32::Foundation::{HWND, BOOL};
+                use windows::Win32::Graphics::Dwm::{DwmEnableBlurBehindWindow, DWM_BLURBEHIND, DWM_BB_ENABLE};
+                use windows::Win32::Graphics::Gdi::HRGN;
+
+                if let Ok(hwnd) = window.hwnd() {
+                    unsafe {
+                        let blur = DWM_BLURBEHIND {
+                            dwFlags: DWM_BB_ENABLE,
+                            fEnable: BOOL(1),
+                            hRgnBlur: HRGN(0),
+                            fTransitionOnMaximized: BOOL(0),
+                        };
+                        let _ = DwmEnableBlurBehindWindow(HWND(hwnd.0 as _), &blur);
+                    }
+                }
+            }
+
             // ---------------- 新增：默认位置逻辑 ----------------
             // 如果窗口位置还在默认的 (100, 100)，说明是第一次运行，我们将其移动到主屏幕底部
             let pos = window.outer_position()?;

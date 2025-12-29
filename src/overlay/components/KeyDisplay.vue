@@ -1,5 +1,5 @@
 <template>
-  <div class="key-display" :class="`style-${displayStyle}`">
+  <div class="key-display" :class="[`style-${displayStyle}`, { 'is-single-mode': maxDisplayCount === 1 }]">
     <!-- 传统列表模式 -->
     <template v-if="!displayStyle.startsWith('keyboard') && displayStyle !== 'custom'">
       <div class="key-stack">
@@ -12,6 +12,7 @@
           <div 
             v-for="(key, index) in activeKeys" 
             :key="`${key.keys.join('-')}-${key.timestamp}`"
+            v-show="!key.isExpired"
             class="key-capsule"
             :class="{ 
               'has-label': key.label, 
@@ -101,20 +102,33 @@ const fontSizePx = computed(() => `${fontSize.value}px`)
 // 为“最新按键固定位置”预留固定堆叠高度（避免条目数量变化导致整体上下漂移）
 // 这里用一个与字体大小相关的经验估算，足够稳定且无需实际测量 DOM。
 const stackGapPx = 8
-const estimatedItemHeightPx = computed(() => Math.round(fontSize.value * 2.4 + 34)) // 约=键行+label+padding
+const estimatedItemHeightPx = computed(() => Math.round(fontSize.value * 2.2 + 40)) // 增加一点余量
 const reservedStackHeightPx = computed(() => {
   const n = Math.max(1, maxDisplayCount.value || 1)
+  // 单键模式下高度固定为一个条目的高度，多键模式下累加
   return `${estimatedItemHeightPx.value * n + stackGapPx * (n - 1)}px`
 })
+
+// 每个条目的固定/最小高度，防止因为 label 有无导致的位置跳动
+const itemMinHeightPx = computed(() => `${estimatedItemHeightPx.value}px`)
 
 // 堆叠透明度：最底下（最新）永远最不透明，上面的按数量递减
 // 叠加全局 opacity（用户设置），保证整体透明度滑杆仍生效
 const MIN_STACK_OPACITY_FACTOR = 0.35
 const STACK_OPACITY_GAMMA = 1.6
 const getStackItemOpacity = (index: number, total: number): number => {
+  const item = activeKeys.value[index]
+  if (!item || item.isExpired) return 0
+
   const base = Math.max(0, Math.min(1, opacity.value ?? 1))
-  if (total <= 1) return base
-  const t = index / (total - 1) // 顶部=0，底部(最新)=1
+  // 计算在“非过期”条目中的相对位置
+  const visibleKeys = activeKeys.value.filter(k => !k.isExpired)
+  const visibleIndex = visibleKeys.indexOf(item)
+  
+  if (visibleKeys.length <= 1) return base
+  if (visibleIndex === -1) return 0
+
+  const t = visibleIndex / (visibleKeys.length - 1) // 顶部=0，底部(最新)=1
   const factor = MIN_STACK_OPACITY_FACTOR + (1 - MIN_STACK_OPACITY_FACTOR) * Math.pow(t, STACK_OPACITY_GAMMA)
   const out = base * factor
   return Math.max(0, Math.min(1, Number(out.toFixed(3))))
@@ -309,6 +323,17 @@ const handleKeyEvent = (event: TimelineEvent) => {
     event.keys?.forEach(k => nextSet.add(k))
     currentlyPressedCodes.value = nextSet
 
+    // 关键修复：如果是普通按键（非修饰键）且当前没有按住修饰键，立即提交，不进入缓冲区
+    // 这样快速打字 "ni" 会立即显示为 "N", "I"，而不是等待合并成 "N+I"
+    const hasActiveModifier = Array.from(nextSet).some(k => isModifier(k))
+    if (!isCurrentModifier && !hasActiveModifier) {
+      if (forceCommitTimer) window.clearTimeout(forceCommitTimer)
+      commitStroke(event.keys || [])
+      strokeBuffer.value.clear()
+      strokeLabel.value = ''
+      return
+    }
+
     event.keys?.forEach(k => strokeBuffer.value.add(k))
     if (event.label) strokeLabel.value = event.label
     
@@ -379,19 +404,37 @@ const commitStroke = (keys: string[], label?: string) => {
     isNew: true,
   }
 
-  // 每次触发都创建新条目（例如：j k j k 应该显示为 J, K, J, K）
-  // 如果达到最大显示数量，移除最旧的
-  if (activeKeys.value.length >= maxDisplayCount.value) {
+  // 关键修复：如果最大数量为 1，直接原子替换数组，防止 TransitionGroup 出现两个元素的瞬时堆叠
+  if (maxDisplayCount.value === 1) {
+    activeKeys.value = [entry]
+  } else {
+    // 正常模式：添加并处理过期
+    activeKeys.value.push(entry)
+    
+    const visibleKeys = activeKeys.value.filter(k => !k.isExpired)
+    if (visibleKeys.length > maxDisplayCount.value) {
+      const oldestVisible = activeKeys.value.find(k => !k.isExpired)
+      if (oldestVisible) {
+        oldestVisible.isExpired = true
+      }
+    }
+  }
+
+  // 数组清理：当总数显著超过（例如超过 2 倍限制）时，强制 shift，防止内存堆积
+  if (activeKeys.value.length > maxDisplayCount.value * 2) {
     activeKeys.value.shift()
   }
-  activeKeys.value.push(entry)
 
   const duration = Math.max(displayDuration.value || 2500, 500)
   setTimeout(() => {
     const index = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
     if (index !== -1) {
-      // 只淡出，不立刻移除占位，避免顶部条目消失时下方条目整体下坠
       activeKeys.value[index].isExpired = true
+      // 1秒后真正移除 DOM
+      setTimeout(() => {
+        const finalIndex = activeKeys.value.findIndex(k => k.keys.join('+') === keyId && k.timestamp === now)
+        if (finalIndex !== -1) activeKeys.value.splice(finalIndex, 1)
+      }, 1000)
     }
   }, duration)
 }
@@ -505,16 +548,19 @@ watch(maxDisplayCount, (newCount) => {
 /* ==================== 列表模式样式 ==================== */
 .key-stack {
   position: relative;
+  /* 固定堆叠高度：保证“最新按键”永远出现在同一位置（尤其 max=1 时避免上下飘） */
   height: v-bind('reservedStackHeightPx');
   width: 100%;
 }
 
 .key-container {
-  position: absolute; /* 填满 key-stack，并在内部做“底部对齐” */
-  inset: 0;
+  /* 关键：使用绝对定位挂载在底部，容器会向上撑开 */
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end; /* 关键：内容贴底，条目减少时不会整体下坠 */
   gap: 0.5rem;
   align-items: flex-start;
 }
@@ -523,10 +569,14 @@ watch(maxDisplayCount, (newCount) => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.75rem 1rem;
+  justify-content: center; /* 垂直居中内容 */
+  gap: 0.2rem;
+  padding: 0.6rem 1rem;
   min-width: 140px;
+  min-height: v-bind('itemMinHeightPx'); /* 关键：固定最小高度，防止上下跳动 */
+  box-sizing: border-box;
   overflow: hidden;
+  opacity: v-bind('opacity');
 }
 
 /* 超时条目：淡出但保留占位，避免列表下坠 */
@@ -655,6 +705,43 @@ watch(maxDisplayCount, (newCount) => {
   font-size: 0.8rem;
 }
 
+/* --- 毛玻璃风格 (Glass) --- */
+.style-glass .key-capsule {
+  background: rgba(255, 255, 255, 0.12); 
+  backdrop-filter: blur(25px) saturate(200%);
+  -webkit-backdrop-filter: blur(25px) saturate(200%);
+  
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  box-shadow: 
+    0 8px 32px rgba(0, 0, 0, 0.15),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.style-glass .key-keys {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.style-glass .key-item {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff;
+  padding: 0 0.2rem;
+  font-weight: 600;
+}
+
+.style-glass .key-separator {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.style-glass .key-label {
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
+}
+
 /* ==================== 虚拟键盘样式 ==================== */
 .virtual-keyboard {
   display: flex;
@@ -745,22 +832,29 @@ watch(maxDisplayCount, (newCount) => {
 
 .key-enter-from {
   opacity: 0;
-  transform: scale(0.98);
 }
 
 .key-enter-to {
   opacity: 1;
-  transform: scale(1);
 }
 
 .key-leave-to {
   opacity: 0;
-  transform: translateY(-20px) scale(0.9);
 }
 
 /* 启用 TransitionGroup 的位置移动动画，让旧元素平滑向上移动 */
 .key-move {
   transition: transform 0.3s ease-out;
+}
+
+/* 单键模式下禁用移动动画 */
+.is-single-mode .key-move {
+  transition: none !important;
+  transform: none !important;
+}
+
+.is-single-mode .key-container > * {
+  transition: opacity 0.2s ease-out !important;
 }
 
 /* 苹果风格特定的动画效果 */
@@ -770,14 +864,11 @@ watch(maxDisplayCount, (newCount) => {
 
 .style-apple .key-enter-from {
   opacity: 0;
-  transform: scale(0.98);
-  filter: blur(4px);
 }
 
 .style-apple .key-enter-to {
   opacity: 1;
   transform: scale(1);
-  filter: blur(0);
 }
 
 .style-apple .key-leave-active {
@@ -787,8 +878,7 @@ watch(maxDisplayCount, (newCount) => {
 
 .style-apple .key-leave-to {
   opacity: 0;
-  transform: translateY(-15px) scale(0.95);
-  filter: blur(2px);
+  transform: translateY(-15px);
 }
 
 .style-apple .key-move {
@@ -796,13 +886,10 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 /* Pulse 动画效果 */
+/* Pulse 动画效果 - 移除 scale，避免大小跳动 */
 @keyframes pulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.02);
-  }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.8; }
 }
 
 .pulse {
@@ -816,11 +903,11 @@ watch(maxDisplayCount, (newCount) => {
 
 @keyframes pulse-apple {
   0%, 100% {
-    transform: scale(1);
+    opacity: 1;
     box-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
   }
   50% {
-    transform: scale(1.01);
+    opacity: 0.9;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   }
 }

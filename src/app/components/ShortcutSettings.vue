@@ -415,6 +415,7 @@ const keyDisplayStyles = computed(() => {
     { value: 'default' as KeyDisplayStyle, label: '默认' },
     { value: '3d' as KeyDisplayStyle, label: '3D' },
     { value: 'apple' as KeyDisplayStyle, label: '苹果' },
+    { value: 'glass' as KeyDisplayStyle, label: '毛玻璃' },
     { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
     { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
     { value: 'custom' as KeyDisplayStyle, label: '自定义 (HTML/CSS)' },
