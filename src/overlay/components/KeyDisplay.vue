@@ -4,6 +4,7 @@
     <template v-if="!displayStyle.startsWith('keyboard') && displayStyle !== 'custom'">
       <div class="key-stack">
         <TransitionGroup 
+          :css="maxDisplayCount !== 1"
           name="key" 
           tag="div" 
           class="key-container" 
@@ -821,40 +822,22 @@ watch(maxDisplayCount, (newCount) => {
   color: #fff;
 }
 
+/* --- 基础动画效果 (当 maxDisplayCount > 1 时生效) --- */
 .key-enter-active {
   transition: all 0.3s ease-out;
 }
 
 .key-leave-active {
   transition: all v-bind('fadeOutDurationMs') ease-in;
-  position: absolute; /* 关键：leave 时不占位，避免“先挤开再回弹”的跳动 */
+  position: absolute;
 }
 
-.key-enter-from {
+.key-enter-from, .key-leave-to {
   opacity: 0;
 }
 
-.key-enter-to {
-  opacity: 1;
-}
-
-.key-leave-to {
-  opacity: 0;
-}
-
-/* 启用 TransitionGroup 的位置移动动画，让旧元素平滑向上移动 */
 .key-move {
   transition: transform 0.3s ease-out;
-}
-
-/* 单键模式下禁用移动动画 */
-.is-single-mode .key-move {
-  transition: none !important;
-  transform: none !important;
-}
-
-.is-single-mode .key-container > * {
-  transition: opacity 0.2s ease-out !important;
 }
 
 /* 苹果风格特定的动画效果 */
@@ -862,22 +845,16 @@ watch(maxDisplayCount, (newCount) => {
   transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-.style-apple .key-enter-from {
+.style-apple .key-enter-from, .style-apple .key-leave-to {
   opacity: 0;
-}
-
-.style-apple .key-enter-to {
-  opacity: 1;
-  transform: scale(1);
 }
 
 .style-apple .key-leave-active {
   transition: all 0.25s cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  position: absolute; /* 同上：苹果风格也避免 leave 占位导致二次移动 */
+  position: absolute;
 }
 
 .style-apple .key-leave-to {
-  opacity: 0;
   transform: translateY(-15px);
 }
 
