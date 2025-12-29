@@ -8,6 +8,12 @@
     
     <!-- 选区矩形 -->
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
+      <!-- 调试信息 -->
+      <div class="debug-info">
+        L: {{ Math.round(selectionRect.x * windowScaleFactor) }}, 
+        T: {{ Math.round(selectionRect.y * windowScaleFactor) }}
+        ({{ Math.round(selectionRect.width * windowScaleFactor) }}x{{ Math.round(selectionRect.height * windowScaleFactor) }})
+      </div>
       <!-- 全边框感应热区 -->
       <div 
         class="selection-resize-border"
@@ -38,7 +44,7 @@
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
-          :title="isRecording ? (isPaused ? '继续录制' : '暂停录制') : '开始录制'"
+          :title="isRecording ? (isPaused ? '暂停录制' : '暂停录制') : '开始录制'"
           @click.stop.prevent="handleRecordOrPause"
         >
           <template v-if="!isRecording">
@@ -108,6 +114,7 @@ import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import * as ipc from '../../shared/ipc'
 
+// --- 响应式状态 ---
 const selectionRect = ref<ipc.RecordingRect | null>({ x: 100, y: 100, width: 800, height: 600 })
 const isMoving = ref(false), isResizing = ref(false), resizeHandle = ref<string | null>(null), isMouseDown = ref(false)
 const startPos = ref({ x: 0, y: 0 }), startRect = ref<ipc.RecordingRect | null>(null)
@@ -119,6 +126,39 @@ const showAppDropdown = ref(false)
 let isCapturing = false, baseCanvasInitialized = false, isFetchingApps = false
 const lastMousePosition = ref({ x: 0, y: 0 })
 
+const hasWindowOrigin = ref(false)
+const windowOriginPhysical = ref({ x: 0, y: 0 })
+
+// --- 核心方法 ---
+const updateWindowOrigin = async () => {
+  try {
+    const win = getCurrentWindow()
+    const pos = await win.outerPosition()
+    if (pos) {
+      windowOriginPhysical.value = { x: pos.x, y: pos.y }
+      hasWindowOrigin.value = true
+    }
+  } catch (e) {
+    hasWindowOrigin.value = false
+  }
+}
+
+const getOriginPhysical = () => {
+  if (hasWindowOrigin.value) return windowOriginPhysical.value
+  const screens = allScreens.value
+  if (!screens.length) return { x: 0, y: 0 }
+  return {
+    x: Math.min(...screens.map(s => s.x)),
+    y: Math.min(...screens.map(s => s.y))
+  }
+}
+
+const syncRegion = () => {
+  if (selectionRect.value) {
+    ipc.regionSelected(selectionRect.value).catch(() => {})
+  }
+}
+
 const refreshApps = async () => {
   if (isFetchingApps) return
   isFetchingApps = true
@@ -129,16 +169,8 @@ const refreshApps = async () => {
   }
 }
 
-const toggleAppDropdown = async () => {
-  if (!showAppDropdown.value) {
-    // 只有在准备打开时才刷新，避免关闭时也刷新导致的卡顿
-    await refreshApps()
-  }
-  showAppDropdown.value = !showAppDropdown.value
-}
-
+// --- 计算属性 ---
 const rectStyle = computed(() => selectionRect.value ? { left: `${selectionRect.value.x}px`, top: `${selectionRect.value.y}px`, width: `${selectionRect.value.width}px`, height: `${selectionRect.value.height}px` } : {})
-const isFullscreenRect = computed(() => selectionRect.value ? selectionRect.value.width > window.innerWidth - 50 : false)
 
 const toolbarStyle = computed(() => {
   if (!selectionRect.value) return {}
@@ -146,37 +178,28 @@ const toolbarStyle = computed(() => {
   const toolbarHeight = 45
   const toolbarWidth = 460
   const margin = 8
-  
-  // 使用全屏幕（整个虚拟桌面）的尺寸，而不是单个窗口的 innerWidth
-  // 这样在多屏环境下，位置计算会更准确
   const screens = allScreens.value
   const minX = Math.min(...screens.map(s => s.x))
   const minY = Math.min(...screens.map(s => s.y))
   const maxX = Math.max(...screens.map(s => s.x + s.width))
   const maxY = Math.max(...screens.map(s => s.y + s.height))
-  
   const sf = windowScaleFactor.value || 1
   const virtualWidth = (maxX - minX) / sf
   const virtualHeight = (maxY - minY) / sf
-  
   const style: any = { left: '0px' }
-  
-  // 1. 垂直定位：如果下方空间不足，则移到选区内部底部
-  if (r.y + r.height + toolbarHeight + margin > virtualHeight) {
-    style.bottom = `${margin}px`
+  const aboveTop = r.y - (toolbarHeight + margin)
+  if (aboveTop >= margin) {
+    style.top = `-${toolbarHeight + margin}px`
+  } else if (r.y + r.height + toolbarHeight + margin <= virtualHeight - margin) {
+    style.top = `${r.height + margin}px`
   } else {
-    style.bottom = `-${toolbarHeight + margin}px`
+    style.top = `${margin}px`
   }
-  
-  // 2. 水平定位：修正靠近右边缘时的溢出
-  // 注意：toolbarWidth 是逻辑像素
   if (r.x + toolbarWidth > virtualWidth - margin) {
-    const offset = (virtualWidth - margin) - (r.x + toolbarWidth)
-    style.left = `${Math.min(0, offset)}px`
+    style.left = `${Math.min(0, (virtualWidth - margin) - (r.x + toolbarWidth))}px`
   } else if (r.x < margin) {
     style.left = `${margin - r.x}px`
   }
-  
   return style
 })
 
@@ -188,16 +211,40 @@ const magnifierStyle = computed(() => {
   return { left: `${l}px`, top: `${t}px`, width: `${s}px`, height: `${s}px` }
 })
 
+const getSelectedAppIcon = computed(() => {
+  const app = apps.value.find(a => a.name === selectedApp.value)
+  return app?.icon || null
+})
+
+// --- 交互处理 ---
 const handleMouseMoveOnly = (e: MouseEvent) => {
   lastMousePosition.value = { x: e.clientX, y: e.clientY }
   hasMoved.value = true
+}
+
+const handleGlobalMouseMove = (e: MouseEvent) => {
+  lastMousePosition.value = { x: e.clientX, y: e.clientY }; hasMoved.value = true
+  const clientX = e.clientX;
+  const clientY = e.clientY;
+
+  if (isMoving.value) {
+    const dx = clientX - startPos.value.x, dy = clientY - startPos.value.y
+    selectionRect.value!.x = startRect.value!.x + dx; selectionRect.value!.y = startRect.value!.y + dy
+  } else if (isResizing.value) {
+    const dx = clientX - startPos.value.x, dy = clientY - startPos.value.y, h = resizeHandle.value!, r = { ...startRect.value! }
+    if (h.includes('w')) { r.x += dx; r.width -= dx }; if (h.includes('e')) r.width += dx; if (h.includes('n')) { r.y += dy; r.height -= dy }; if (h.includes('s')) r.height += dy
+    if (r.width > 5 && r.height > 5) selectionRect.value = r
+  }
+  syncRegion(); updateMagnifierContent()
 }
 
 const handleBorderMouseDown = (e: MouseEvent) => {
   const h = getBorderResizeHandle(e)
   if (h) {
     isMouseDown.value = true
-    isResizing.value = true; resizeHandle.value = h; startPos.value = { x: e.clientX, y: e.clientY }; startRect.value = { ...selectionRect.value! }
+    isResizing.value = true; resizeHandle.value = h; 
+    startPos.value = { x: e.clientX, y: e.clientY }; 
+    startRect.value = { ...selectionRect.value! }
     window.addEventListener('mousemove', handleGlobalMouseMove)
     window.addEventListener('mouseup', endSelection)
   }
@@ -212,21 +259,10 @@ const getBorderResizeHandle = (e: MouseEvent) => {
 
 const startMove = (e: MouseEvent) => {
   isMouseDown.value = true
-  isMoving.value = true; startPos.value = { x: e.clientX, y: e.clientY }; startRect.value = { ...selectionRect.value! }
+  isMoving.value = true; 
+  startPos.value = { x: e.clientX, y: e.clientY }; 
+  startRect.value = { ...selectionRect.value! }
   window.addEventListener('mousemove', handleGlobalMouseMove); window.addEventListener('mouseup', endSelection)
-}
-
-const handleGlobalMouseMove = (e: MouseEvent) => {
-  lastMousePosition.value = { x: e.clientX, y: e.clientY }; hasMoved.value = true
-  if (isMoving.value) {
-    const dx = e.clientX - startPos.value.x, dy = e.clientY - startPos.value.y
-    selectionRect.value!.x = startRect.value!.x + dx; selectionRect.value!.y = startRect.value!.y + dy
-  } else if (isResizing.value) {
-    const dx = e.clientX - startPos.value.x, dy = e.clientY - startPos.value.y, h = resizeHandle.value!, r = { ...startRect.value! }
-    if (h.includes('w')) { r.x += dx; r.width -= dx }; if (h.includes('e')) r.width += dx; if (h.includes('n')) { r.y += dy; r.height -= dy }; if (h.includes('s')) r.height += dy
-    if (r.width > 5 && r.height > 5) selectionRect.value = r
-  }
-  syncRegion(); updateMagnifierContent()
 }
 
 const handleBorderMouseMove = (e: MouseEvent) => {
@@ -239,138 +275,42 @@ const endSelection = () => {
   window.removeEventListener('mousemove', handleGlobalMouseMove); window.removeEventListener('mouseup', endSelection)
 }
 
-// #region agent log
-const dbg = (hypothesisId: string, location: string, message: string, data: any) => {
-  fetch('http://127.0.0.1:7242/ingest/efd19cd4-4607-4cce-afe2-88969c7e4906', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: 'debug-session', runId: 'run1', hypothesisId, location, message, data, timestamp: Date.now() })
-  }).catch(() => {})
-}
-// #endregion
-
-const syncRegion = () => {
-  if (selectionRect.value) {
-    // #region agent log
-    dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected invoke', { rect: selectionRect.value })
-    // #endregion
-    ipc.regionSelected(selectionRect.value)
-      .then(() => {
-        // #region agent log
-        dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected ok', {})
-        // #endregion
-      })
-      .catch((err) => {
-        // #region agent log
-        dbg('A', 'RegionSelectorView.vue:syncRegion', 'regionSelected failed', { err: String(err) })
-        // #endregion
-      })
-  }
-}
-
-// #region agent log
-let lastMagnifierLogTs = 0
-const magLog = (message: string, data: any) => {
-  const now = Date.now()
-  if (now - lastMagnifierLogTs < 600) return
-  lastMagnifierLogTs = now
-  dbg('M1,M2,M3,M4,M5', 'RegionSelectorView.vue:updateMagnifierContent', message, data)
-}
-// #endregion
-
 const updateMagnifierContent = async () => {
-  // 仅在用户正在交互（拖拽/调整）时才打点，避免日志爆炸
-  if ((isMouseDown.value || isMoving.value || isResizing.value) && showMagnifier.value) {
-    // #region agent log
-    magLog('tick', {
-      isMouseDown: isMouseDown.value,
-      isMoving: isMoving.value,
-      isResizing: isResizing.value,
-      hasMoved: hasMoved.value,
-      hasCanvas: !!magnifierCanvas.value,
-      isCapturing,
-      sf: windowScaleFactor.value,
-      zoom: magnifierZoom.value,
-      selectionRect: selectionRect.value
-    })
-    // #endregion
-  }
-
-  if (!magnifierCanvas.value || isCapturing) return
+  if (!magnifierCanvas.value || isCapturing || !showMagnifier.value) return
   const ctx = magnifierCanvas.value.getContext('2d'); if (!ctx) return
   if (!baseCanvasInitialized) { 
     magnifierCanvas.value.width = magnifierCanvas.value.height = magnifierSize
-    if (magnifierOverlayCanvas.value) {
-      magnifierOverlayCanvas.value.width = magnifierOverlayCanvas.value.height = magnifierSize
-    }
+    if (magnifierOverlayCanvas.value) magnifierOverlayCanvas.value.width = magnifierOverlayCanvas.value.height = magnifierSize
     baseCanvasInitialized = true 
   }
   
   let gPos: { x: number; y: number } | null = null
-  try {
-    gPos = await ipc.getGlobalMousePosition()
-  } catch (err) {
-    // #region agent log
-    magLog('getGlobalMousePosition failed', { err: String(err) })
-    // #endregion
-    return
-  }
-
-  // #region agent log
-  if (isMouseDown.value || isMoving.value || isResizing.value) {
-    magLog('global mouse pos', { gPos })
-  }
-  // #endregion
+  try { gPos = await ipc.getGlobalMousePosition() } catch { return }
 
   const sf = windowScaleFactor.value, zoom = magnifierZoom.value, cs = Math.max(1, Math.round((magnifierSize / zoom) * sf))
   let tx = gPos.x, ty = gPos.y
   
   if (selectionRect.value && (isResizing.value || isMoving.value)) {
-    const screens = allScreens.value, minX = Math.min(...screens.map(s => s.x)), minY = Math.min(...screens.map(s => s.y))
+    const origin = getOriginPhysical()
     const r = selectionRect.value, h = resizeHandle.value || ''
-    if (h.includes('w')) tx = minX + r.x * sf; else if (h.includes('e')) tx = minX + (r.x + r.width) * sf
-    if (h.includes('n')) ty = minY + r.y * sf; else if (h.includes('s')) ty = minY + (r.y + r.height) * sf
+    if (h.includes('w')) tx = origin.x + r.x * sf; else if (h.includes('e')) tx = origin.x + (r.x + r.width) * sf
+    if (h.includes('n')) ty = origin.y + r.y * sf; else if (h.includes('s')) ty = origin.y + (r.y + r.height) * sf
   }
 
   const cx = tx - Math.floor(cs / 2), cy = ty - Math.floor(cs / 2)
 
   try {
     isCapturing = true
-    // 捕获一个很小的物理像素区域
     const frame = await ipc.captureScreenRegionRaw(Math.round(cx), Math.round(cy), Math.round(cs), Math.round(cs))
-    // #region agent log
-    if (isMouseDown.value || isMoving.value || isResizing.value) {
-      magLog('capture result', {
-        cx: Math.round(cx),
-        cy: Math.round(cy),
-        cs: Math.round(cs),
-        hasFrame: !!frame,
-        frameW: frame?.width,
-        frameH: frame?.height,
-        rgbaLen: frame?.rgba_base64?.length
-      })
-    }
-    // #endregion
     if (frame) {
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, magnifierSize, magnifierSize)
       const img = new ImageData(new Uint8ClampedArray(atob(frame.rgba_base64).split('').map(c => c.charCodeAt(0))), frame.width, frame.height)
       const temp = document.createElement('canvas'); temp.width = frame.width; temp.height = frame.height; temp.getContext('2d')!.putImageData(img, 0, 0)
-      
-      // 关键修复：强制拉伸绘制，确保放大效果明显
       ctx.imageSmoothingEnabled = false
       ctx.drawImage(temp, 0, 0, frame.width, frame.height, 0, 0, magnifierSize, magnifierSize)
-      
       drawMagnifierUI(tx, ty)
-    } else {
-      // #region agent log
-      magLog('frame is null (no image drawn)', {})
-      // #endregion
     }
-  } catch (err) {
-    // #region agent log
-    magLog('updateMagnifierContent exception', { err: String(err) })
-    // #endregion
-  } finally { isCapturing = false }
+  } catch {} finally { isCapturing = false }
 }
 
 const drawMagnifierUI = (tx: number, ty: number) => {
@@ -378,58 +318,28 @@ const drawMagnifierUI = (tx: number, ty: number) => {
   if (magnifierOverlayCanvas.value!.width !== magnifierSize) magnifierOverlayCanvas.value!.width = magnifierOverlayCanvas.value!.height = magnifierSize
   ctx.clearRect(0, 0, magnifierSize, magnifierSize)
   
-  const sf = windowScaleFactor.value
-  const zoom = magnifierZoom.value
-  const r = selectionRect.value
+  const sf = windowScaleFactor.value, zoom = magnifierZoom.value, r = selectionRect.value
   if (!r) return
 
-  const minX = Math.min(...allScreens.value.map(s => s.x))
-  const minY = Math.min(...allScreens.value.map(s => s.y))
-
-  // 计算选区在物理像素下的四边位置
-  const left = minX + r.x * sf
-  const top = minY + r.y * sf
-  const right = left + r.width * sf
-  const bottom = top + r.height * sf
-
-  const centerX = magnifierSize / 2
-  const centerY = magnifierSize / 2
-
-  // 物理像素转放大镜画布坐标
+  const origin = getOriginPhysical()
+  const left = origin.x + r.x * sf, top = origin.y + r.y * sf, right = left + r.width * sf, bottom = top + r.height * sf
+  const centerX = magnifierSize / 2, centerY = magnifierSize / 2
   const toCanvasX = (px: number) => centerX + (px - tx) * (zoom / sf)
   const toCanvasY = (py: number) => centerY + (py - ty) * (zoom / sf)
 
   ctx.save()
-  
-  // 1. 绘制选区边缘十字线 (绿色)
-  ctx.strokeStyle = '#4caf50'
-  ctx.setLineDash([3, 3])
-  ctx.lineWidth = 1.5
-
-  const lx = toCanvasX(left), rx = toCanvasX(right)
-  const ty_c = toCanvasY(top), by = toCanvasY(bottom)
-
-  // 只有在放大镜视野内的边才画线
+  ctx.strokeStyle = '#4caf50'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5
+  const lx = toCanvasX(left), rx = toCanvasX(right), ty_c = toCanvasY(top), by = toCanvasY(bottom)
   if (lx >= 0 && lx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, magnifierSize); ctx.stroke() }
   if (rx >= 0 && rx <= magnifierSize) { ctx.beginPath(); ctx.moveTo(rx, 0); ctx.lineTo(rx, magnifierSize); ctx.stroke() }
   if (ty_c >= 0 && ty_c <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, ty_c); ctx.lineTo(magnifierSize, ty_c); ctx.stroke() }
   if (by >= 0 && by <= magnifierSize) { ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(magnifierSize, by); ctx.stroke() }
-
-  // 2. 绘制中心准星 (蓝色)
-  ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'
-  ctx.setLineDash([5, 5])
-  ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(0, 174, 255, 0.7)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1
   ctx.beginPath(); ctx.moveTo(0, centerY); ctx.lineTo(magnifierSize, centerY); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(centerX, 0); ctx.lineTo(centerX, magnifierSize); ctx.stroke()
-
   ctx.restore()
-
-  // 3. 坐标文字显示
-  ctx.fillStyle = 'rgba(0,0,0,0.7)'
-  ctx.fillRect(0, 0, 110, 20)
-  ctx.fillStyle = '#4caf50'
-  ctx.font = '11px monospace'
-  ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5, 14)
+  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, 110, 20)
+  ctx.fillStyle = '#4caf50'; ctx.font = '11px monospace'; ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5, 14)
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -449,244 +359,109 @@ const handleKeyDown = (e: KeyboardEvent) => {
   }
 }
 
-const handleMouseLeaveInteractive = () => {}
-const toggleWindowPick = () => {}
 const handleRecordOrPause = async () => {
   if (!selectionRect.value) return
-  
   if (isRecording.value) {
-    // 切换暂停状态
-    const newPaused = !isPaused.value
-    await ipc.setRecordingUiState(true, newPaused)
+    await ipc.setRecordingUiState(true, !isPaused.value)
   } else {
     try {
-      // 重要：在录制前重新获取屏幕信息，确保坐标计算的准确性
-      // 因为屏幕配置可能在应用运行期间发生变化
       allScreens.value = await ipc.getScreens()
       const sf = windowScaleFactor.value
-      const minX = Math.min(...allScreens.value.map(s => s.x))
-      const minY = Math.min(...allScreens.value.map(s => s.y))
-      
-      // 从 localStorage 读取输出文件夹设置，与主窗口保持一致
+      await updateWindowOrigin()
+      const origin = getOriginPhysical()
       const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
       const savedFormat = localStorage.getItem('recording_format') || 'mp4'
       const timestamp = Date.now()
       const outputPath = `${savedFolder}/recording_${timestamp}.${savedFormat}`
-      
-      // 从 localStorage 读取主窗口的录制设置，确保参数一致
       const savedQuality = localStorage.getItem('recording_quality') || 'high'
-      const savedShowCursor = localStorage.getItem('recording_show_cursor')
-      const savedRecordMouse = localStorage.getItem('recording_record_mouse')
-      const savedFramerate = localStorage.getItem('recording_framerate') || '30'
-      const savedEncoder = localStorage.getItem('recording_encoder') || 'libx264'
-      const savedBitrate = localStorage.getItem('recording_bitrate') || 'medium'
-      const savedAudio = localStorage.getItem('recording_audio') || 'none'
-      
-      // 解析布尔值：如果 localStorage 中有值，使用该值；否则使用默认值
-      // showCursor 默认为 true，recordMouse 默认为 false
-      const showCursor = savedShowCursor !== null ? savedShowCursor === 'true' : true
-      const recordMouse = savedRecordMouse !== null ? savedRecordMouse === 'true' : false
-      
-      // 区域选择器窗口的位置是 (minX, minY)，覆盖整个虚拟桌面
-      // selectionRect.value 是相对于窗口的逻辑坐标
-      // 需要转换为全局物理坐标（Windows 虚拟桌面坐标，可以是负数）
-      // 
-      // 重要：区域选择器窗口的 clientX/clientY 坐标系是从窗口左上角 (0,0) 开始的
-      // 窗口本身位于虚拟桌面的 (minX, minY) 位置
-      // 所以全局物理坐标 = 窗口位置 + 逻辑坐标 * 缩放因子
-      const globalX = Math.round(selectionRect.value.x * sf + minX)
-      const globalY = Math.round(selectionRect.value.y * sf + minY)
-      const globalWidth = Math.round(selectionRect.value.width * sf)
-      const globalHeight = Math.round(selectionRect.value.height * sf)
-      
-      console.log('录制坐标转换:', {
-        selectionRect: selectionRect.value,
-        sf,
-        minX,
-        minY,
-        allScreens: allScreens.value,
-        globalRect: { x: globalX, y: globalY, width: globalWidth, height: globalHeight },
-        recordingOptions: { showCursor, quality: savedQuality, recordMouse }
-      })
-      
+      const showCursor = localStorage.getItem('recording_show_cursor') !== 'false'
+      const recordMouse = localStorage.getItem('recording_record_mouse') === 'true'
+      const globalX = Math.round(selectionRect.value.x * sf + origin.x)
+      const globalY = Math.round(selectionRect.value.y * sf + origin.y)
       await ipc.startRecording({
         mode: 'region',
-        rect: {
-          x: globalX,
-          y: globalY,
-          width: globalWidth,
-          height: globalHeight
-        },
+        rect: { x: globalX, y: globalY, width: Math.round(selectionRect.value.width * sf), height: Math.round(selectionRect.value.height * sf) },
         window_id: null,
         output_path: outputPath,
         show_cursor: showCursor,
         quality: savedQuality as any,
         record_mouse: recordMouse,
-        framerate: savedFramerate,
-        encoder: savedEncoder,
-        bitrate: savedBitrate,
-        audio: savedAudio
+        framerate: localStorage.getItem('recording_framerate') || '30',
+        encoder: localStorage.getItem('recording_encoder') || 'libx264',
+        bitrate: localStorage.getItem('recording_bitrate') || 'medium',
+        audio: localStorage.getItem('recording_audio') || 'none'
       })
-      
-      console.log('录屏已开始（区域模式），输出路径:', outputPath)
-    } catch (err) {
-      console.error('开始录制失败:', err)
-    }
+    } catch (err) { console.error('Start record failed:', err) }
   }
 }
 
-const handleStopRecording = () => {
-  ipc.stopRecording().catch(err => console.error('停止录制失败:', err))
-}
-
-const handleCloseSelector = () => {
-  ipc.closeRegionSelector().catch(err => console.error('关闭录屏工具失败:', err))
-}
-
-const handleAppSelect = () => syncRegion()
-
+const handleStopRecording = () => ipc.stopRecording().catch(() => {})
+const handleCloseSelector = () => ipc.closeRegionSelector().catch(() => {})
 const handleResetSelection = () => {
   const screens = allScreens.value
   if (screens.length === 0) return
-  
-  const primary = screens.find(s => s.is_primary) || screens[0]
-  const sf = windowScaleFactor.value || 1
-  const w = Math.round((primary.width / sf) * 0.6)
-  const h = Math.round((primary.height / sf) * 0.6)
-  const minX = Math.min(...screens.map(s => s.x))
-  const minY = Math.min(...screens.map(s => s.y))
-  const x = Math.round((primary.x - minX) / sf + (primary.width / sf - w) / 2)
-  const y = Math.round((primary.y - minY) / sf + (primary.height / sf - h) / 2)
-  
-  selectionRect.value = { x, y, width: w, height: h }
+  const primary = screens.find(s => s.is_primary) || screens[0], sf = windowScaleFactor.value || 1, w = Math.round((primary.width / sf) * 0.6), h = Math.round((primary.height / sf) * 0.6), origin = getOriginPhysical()
+  // 重置时，x: 0 代表对齐到屏幕左边缘
+  selectionRect.value = { x: 0, y: 0, width: Math.round(primary.width / sf), height: Math.round(primary.height / sf) }
   syncRegion()
 }
 
 const selectApp = async (app: ipc.AppInfo) => {
-  selectedApp.value = app.name
-  showAppDropdown.value = false
-  
+  selectedApp.value = app.name; showAppDropdown.value = false
   if (app.windows && app.windows.length > 0) {
-    const win = app.windows[0]
-    const sf = windowScaleFactor.value
-    
-    // 关键：重新同步屏幕信息，确保坐标换算基准无误
-    allScreens.value = await ipc.getScreens()
-    const minX = Math.min(...allScreens.value.map(s => s.x))
-    const minY = Math.min(...allScreens.value.map(s => s.y))
-    
-    // 修正 Windows 10/11 的 DWM 阴影边框
-    // 这些边框在系统 API 中被计入窗口大小，但在视觉上是透明的
-    let offsetX = 0;
-    let offsetY = 0;
-    let widthCorrection = 0;
-    let heightCorrection = 0;
-
-    if (win.is_maximized) {
-      // 最大化窗口：Windows 会将窗口延伸到屏幕外约 8px 以隐藏边框
-      offsetX = 8;
-      offsetY = 8;
-      widthCorrection = -16;
-      heightCorrection = -16;
-    } else {
-      // 普通窗口：补偿 7px-8px 的隐形阴影区域
-      // 经过对截图分析，顶部也存在微小的透明判定区，通常为 0~2px
-      offsetX = 8;
-      offsetY = 0; 
-      widthCorrection = -16;
-      heightCorrection = -8;
-    }
-
-    selectionRect.value = {
-      x: (win.rect.x - minX + offsetX) / sf,
-      y: (win.rect.y - minY + offsetY) / sf,
-      width: (win.rect.width + widthCorrection) / sf,
-      height: (win.rect.height + heightCorrection) / sf
-    }
-    
+    const win = app.windows[0], sf = windowScaleFactor.value
+    allScreens.value = await ipc.getScreens(); await updateWindowOrigin()
+    const origin = getOriginPhysical()
+    selectionRect.value = { x: (win.rect.x - origin.x) / sf, y: (win.rect.y - origin.y) / sf, width: win.rect.width / sf, height: win.rect.height / sf }
     syncRegion()
-  } else {
-    handleAppSelect()
-  }
-}
-const getSelectedAppIcon = computed(() => {
-  const app = apps.value.find(a => a.name === selectedApp.value)
-  return app?.icon || null
-})
-
-const closeAppDropdown = (e: MouseEvent) => {
-  if (!(e.target as HTMLElement).closest('.custom-app-selector')) {
-    showAppDropdown.value = false
-  }
+  } else syncRegion()
 }
 
-let recordingStateUnlisten: (() => void) | null = null
-let recordingStoppedUnlisten: (() => void) | null = null
-let setRegionSelectorRectUnlisten: (() => void) | null = null
+const toggleAppDropdown = async () => { if (!showAppDropdown.value) await refreshApps(); showAppDropdown.value = !showAppDropdown.value }
+const closeAppDropdown = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.custom-app-selector')) showAppDropdown.value = false }
+
+// --- 生命周期钩子 ---
+let recordingStateUnlisten: any, recordingStoppedUnlisten: any, setRegionSelectorRectUnlisten: any, originSyncUnlisten: any, movedUnlisten: any, scaleChangeUnlisten: any
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('mousedown', closeAppDropdown)
-  
-  // 监听录制状态变化，同步 UI 按钮
-  recordingStateUnlisten = await ipc.onRecordingStateChanged((state) => {
-    isRecording.value = state.recording
-    isPaused.value = state.paused
-  })
-  
-  // 监听录制停止事件，记录文件保存位置
-  recordingStoppedUnlisten = await ipc.onRecordingStopped((event) => {
-    console.log('录制已停止，文件保存位置:', event.output_path)
-  })
-
-  // 监听主窗口发送的选区调整请求
-  try {
-    setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', (event) => {
-      const rect = event.payload
-      // 这里的 rect 是屏幕物理像素坐标。
-      // RegionSelectorView 窗口覆盖了所有屏幕，坐标原点在 (minX, minY)。
-      // 需要转换为相对于窗口左上角的逻辑像素坐标。
-      
-      const sf = windowScaleFactor.value || 1
-      const screens = allScreens.value
-      if (screens.length === 0) return
-
-      const minX = Math.min(...screens.map(s => s.x))
-      const minY = Math.min(...screens.map(s => s.y))
-      
-      const newSelection = {
-        x: (rect.x - minX) / sf,
-        y: (rect.y - minY) / sf,
-        width: rect.width / sf,
-        height: rect.height / sf
-      }
-      
-      console.log('[RegionSelector] Remote rect update:', rect, '->', newSelection)
-      selectionRect.value = newSelection
-      // 持久化到本地，确保下次打开也是这个位置
-      localStorage.setItem('region_selector_rect', JSON.stringify(newSelection))
-      // 同步给后端，以便立即更新点击穿透区域
-      syncRegion()
-    })
-  } catch (error) {
-    console.error('Failed to listen for set-region-selector-rect:', error)
-  }
-  
-  allScreens.value = await ipc.getScreens()
-  windowScaleFactor.value = await (getCurrentWindow() as any).scaleFactor()
-  
-  // 关键修复：初始化时立即同步一次坐标，解除后端的“初始穿透死锁”
-  syncRegion()
-  
   window.addEventListener('mousemove', handleMouseMoveOnly)
-  // 放大镜刷新频率稍作降低，减轻 IPC 负担
-  setInterval(updateMagnifierContent, 60)
   
-  // 初始加载一次应用
+  const win = getCurrentWindow()
+  movedUnlisten = await win.listen('tauri://moved', (e: any) => {
+    windowOriginPhysical.value = { x: e.payload.x, y: e.payload.y }
+    hasWindowOrigin.value = true
+  })
+  scaleChangeUnlisten = await win.listen('tauri://scale-change', (e: any) => {
+    windowScaleFactor.value = e.payload.scaleFactor
+  })
+  recordingStateUnlisten = await ipc.onRecordingStateChanged((s) => {
+    isRecording.value = s.recording; isPaused.value = s.paused
+  })
+  recordingStoppedUnlisten = await ipc.onRecordingStopped(() => {})
+  originSyncUnlisten = await listen<[number, number]>('region-selector-origin-sync', (e) => {
+    // 后端在 show() 后会多次同步“最终真实原点”，这里必须无条件覆盖，
+    // 否则如果初始 outerPosition() 拿到的是被系统纠偏后的旧值，会导致整体向右偏移。
+    windowOriginPhysical.value = { x: e.payload[0], y: e.payload[1] }
+    hasWindowOrigin.value = true
+    syncRegion()
+  })
+  setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', async (e) => {
+    const sf = windowScaleFactor.value || 1; await updateWindowOrigin(); const origin = getOriginPhysical()
+    selectionRect.value = { x: (e.payload.x - origin.x) / sf, y: (e.payload.y - origin.y) / sf, width: e.payload.width / sf, height: e.payload.height / sf }
+    syncRegion()
+  })
+
+  allScreens.value = await ipc.getScreens()
+  windowScaleFactor.value = await win.scaleFactor()
+  await updateWindowOrigin()
+  syncRegion()
+  setInterval(updateMagnifierContent, 60)
   refreshApps()
-  // 后台自动刷新频率降低到 10 秒一次，主要靠点击手动触发最新状态
   setInterval(refreshApps, 10000)
 })
+
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('mousemove', handleMouseMoveOnly)
@@ -694,64 +469,31 @@ onUnmounted(() => {
   if (recordingStateUnlisten) recordingStateUnlisten()
   if (recordingStoppedUnlisten) recordingStoppedUnlisten()
   if (setRegionSelectorRectUnlisten) setRegionSelectorRectUnlisten()
+  if (originSyncUnlisten) originSyncUnlisten()
+  if (movedUnlisten) movedUnlisten()
+  if (scaleChangeUnlisten) scaleChangeUnlisten()
 })
 </script>
 
 <style scoped>
 .region-selector-view { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; overflow: hidden; pointer-events: none; }
-.selection-rect { position: absolute; border: 2px dashed #4caf50; z-index: 10; pointer-events: none; }
+.selection-rect { position: absolute; border: 2px dashed #4caf50; z-index: 10; pointer-events: none; box-sizing: border-box; }
+.debug-info { position: absolute; top: -22px; left: 0; background: rgba(76, 175, 80, 0.9); color: white; font-size: 10px; padding: 2px 6px; border-radius: 3px 3px 0 0; white-space: nowrap; pointer-events: none; font-family: monospace; }
 .selection-resize-border { position: absolute; top: -15px; left: -15px; right: -15px; bottom: -15px; z-index: 11; pointer-events: auto; }
 .move-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); cursor: move; pointer-events: auto; z-index: 12; background: rgba(0,0,0,0.4); border-radius: 50%; padding: 6px; border: 1px solid rgba(76, 175, 80, 0.5); }
 .magnifier { position: fixed; border-radius: 50%; border: 2px solid #4caf50; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 10000; background: #000; }
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
-.selection-toolbar { position: absolute; left: 0; bottom: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; }
-.toolbar-btn { 
-  background: rgba(255, 255, 255, 0.1); 
-  border: none; 
-  color: white; 
-  cursor: pointer; 
-  padding: 6px; 
-  border-radius: 4px; 
-  display: flex; 
-  align-items: center; 
-  justify-content: center; 
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
-}
-.toolbar-btn:hover { 
-  background: rgba(255, 255, 255, 0.25); 
-  transform: scale(1.1); 
-}
-.toolbar-btn:active { 
-  transform: scale(0.9); 
-}
+.selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; }
+.toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
+.toolbar-btn:active { transform: scale(0.9); }
 .toolbar-btn.active { background: #4caf50; }
-
 .record-btn:hover svg circle { fill: #ff5c5c; }
 .stop-btn:hover svg rect { fill: #f0f0f0; }
 .close-btn:hover { background: rgba(255, 59, 48, 0.8) !important; color: white; }
-
-.custom-app-selector { 
-  position: relative; 
-  min-width: 120px; 
-  max-width: 200px; 
-  height: 28px; 
-  background: rgba(255, 255, 255, 0.1); 
-  border-radius: 4px; 
-  cursor: pointer; 
-  user-select: none; 
-  font-size: 12px; 
-  color: white; 
-  display: flex; 
-  align-items: center; 
-  padding: 0 8px; 
-  border: 1px solid rgba(255,255,255,0.2); 
-  transition: all 0.2s;
-}
-.custom-app-selector:hover {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.4);
-}
+.custom-app-selector { position: relative; min-width: 120px; max-width: 200px; height: 28px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; cursor: pointer; user-select: none; font-size: 12px; color: white; display: flex; align-items: center; padding: 0 8px; border: 1px solid rgba(255,255,255,0.2); transition: all 0.2s; }
+.custom-app-selector:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.4); }
 .selected-app-display { display: flex; align-items: center; gap: 6px; width: 100%; }
 .selected-app-display span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .app-icon { width: 16px; height: 16px; object-fit: contain; }

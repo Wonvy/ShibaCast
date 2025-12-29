@@ -7,6 +7,7 @@ pub struct WindowInfo {
     pub title: String,
     pub rect: RecordingRect,
     pub is_minimized: bool,
+    pub is_maximized: bool,
     pub is_visible: bool,
     pub process_name: Option<String>, // 进程名（如 "chrome.exe", "code.exe"）
     pub process_path: Option<String>, // 进程完整路径
@@ -64,7 +65,7 @@ mod windows_impl {
     use crate::services::recording_service::RecordingRect;
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, BOOL, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowRect, GetWindowTextW, GetWindowTextLengthW, IsWindowVisible, IsIconic, WindowFromPoint,
+        EnumWindows, GetWindowRect, GetWindowTextW, GetWindowTextLengthW, IsWindowVisible, IsIconic, IsZoomed, WindowFromPoint,
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GetWindowLongW,
         SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON,
         GetWindowThreadProcessId,
@@ -357,8 +358,9 @@ mod windows_impl {
                     width: (rect.right - rect.left) as u32,
                     height: (rect.bottom - rect.top) as u32,
                 },
-                is_minimized: false, // TODO: 检测最小化状态
-                is_visible: true,
+                is_minimized: unsafe { IsIconic(hwnd).as_bool() },
+                is_maximized: unsafe { IsZoomed(hwnd).as_bool() },
+                is_visible: unsafe { IsWindowVisible(hwnd).as_bool() },
                 process_name,
                 process_path,
                 icon: unsafe { get_window_icon_base64(hwnd) },
@@ -599,6 +601,7 @@ mod windows_impl {
                 height,
             },
             is_minimized: is_iconic,
+            is_maximized: unsafe { IsZoomed(hwnd).as_bool() },
             is_visible,
             process_name,
             process_path,

@@ -55,7 +55,7 @@ impl RegionSelectorControllerState {
 }
 
 fn is_point_in_interactive_area(
-    app: &AppHandle,
+    _app: &AppHandle,
     mouse_x: i32,
     mouse_y: i32,
     sf: f64,
@@ -73,28 +73,86 @@ fn is_point_in_interactive_area(
     let rw = r.width as i32;
     let rh = r.height as i32;
 
-    // 1. 获取显示器高度判定工具栏位置
-    let mut screen_h = 1080;
-    if let Some(win) = app.get_webview_window("region-selector") {
-        if let Ok(Some(m)) = win.current_monitor() {
-            screen_h = m.position().y + m.size().height as i32;
+    // 1) 获取虚拟桌面边界（多屏），用于工具栏边界夹紧/命中测试
+    let mut min_x = 0;
+    let mut min_y = 0;
+    let mut max_x = 1920;
+    let mut max_y = 1080;
+    if let Ok(screens) = crate::platform::screen::create_screen_detector().get_screens() {
+        if !screens.is_empty() {
+            min_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
+            min_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
+            max_x = screens
+                .iter()
+                .map(|s| s.x + s.width as i32)
+                .max()
+                .unwrap_or(1920);
+            max_y = screens
+                .iter()
+                .map(|s| s.y + s.height as i32)
+                .max()
+                .unwrap_or(1080);
         }
     }
 
-    // 2. 工具栏判定 (物理像素，同步前端逻辑)
-    let tb_h = (60.0 * sf) as i32; 
-    let tb_w = (460.0 * sf) as i32; 
-    let margin = (10.0 * sf) as i32;
-    
-    // 垂直定位
-    let tb_y = if ry + rh + tb_h + margin > screen_h {
-        ry + rh - tb_h - margin
+    // 2) 工具栏判定（物理像素，同步前端 RegionSelectorView.vue 的 toolbarStyle 逻辑）
+    // 前端：toolbarHeight=45, toolbarWidth=460, margin=8，并且“优先放到选区上方”
+    // 重要：工具栏内还有一个下拉弹层（max-height: 300px，向上展开），如果命中区域不覆盖它，就会出现“下拉列表无法点击”。
+    let tb_h = (45.0 * sf) as i32;
+    let tb_w = (460.0 * sf) as i32;
+    let margin = (8.0 * sf) as i32;
+    let dropdown_h = (320.0 * sf) as i32; // 300 + 额外缓冲（含 34px 偏移/边距）
+
+    // 2.1) 垂直定位：优先上方；上方不足则下方；两边都不足则放到选区内部顶部
+    let above_y = ry - tb_h - margin;
+    let below_y = ry + rh + margin;
+    let mut tb_y = if above_y >= min_y + margin {
+        above_y
+    } else if below_y + tb_h <= max_y - margin {
+        below_y
     } else {
-        ry + rh + margin
+        // 兜底：放到选区内部顶部
+        ry + margin
     };
 
-    // 如果在工具栏范围内，必须交互
-    if mouse_x >= rx - margin && mouse_x <= rx + tb_w + margin && mouse_y >= tb_y - margin && mouse_y <= tb_y + tb_h + margin {
+    // 2.2) 水平定位：与前端一致，避免右侧溢出/左侧溢出时“看得见点不到”
+    let mut tb_x = rx;
+    if rx + tb_w > max_x - margin {
+        tb_x = (max_x - margin) - tb_w;
+    } else if rx < min_x + margin {
+        tb_x = min_x + margin;
+    }
+    // 再做一次夹紧，防止异常值
+    if tb_x < min_x {
+        tb_x = min_x;
+    }
+    if tb_x + tb_w > max_x {
+        tb_x = max_x - tb_w;
+    }
+    // tb_y 也做夹紧
+    if tb_y < min_y {
+        tb_y = min_y;
+    }
+    if tb_y + tb_h > max_y {
+        tb_y = max_y - tb_h;
+    }
+
+    // 工具栏 + 下拉弹层命中区域（下拉是“向上展开”，所以 y0 需要向上扩展）
+    let mut hit_y0 = tb_y - dropdown_h;
+    let mut hit_y1 = tb_y + tb_h;
+    if hit_y0 < min_y {
+        hit_y0 = min_y;
+    }
+    if hit_y1 > max_y {
+        hit_y1 = max_y;
+    }
+
+    // 如果在工具栏/下拉范围内，必须交互
+    if mouse_x >= tb_x - margin
+        && mouse_x <= tb_x + tb_w + margin
+        && mouse_y >= hit_y0 - margin
+        && mouse_y <= hit_y1 + margin
+    {
         return true;
     }
 
@@ -299,6 +357,8 @@ pub fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>
 #[tauri::command]
 pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
     let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
+    #[cfg(target_os = "windows")]
+    let mut desired: Option<(i32, i32, u32, u32)> = None;
     // 重要：先完成尺寸/位置/穿透等设置，再 show()
     // 否则在 Windows 上全屏透明窗口在首次显示/缩放时，WebView 可能会先以默认白底合成一帧，造成“全屏白一下”的闪烁。
     win.set_decorations(false).ok();
@@ -310,8 +370,73 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
             if !screens.is_empty() {
                 let (mut min_x, mut min_y, mut max_x, mut max_y) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
                 for s in &screens { min_x = min_x.min(s.x); min_y = min_y.min(s.y); max_x = max_x.max(s.x + s.width as i32); max_y = max_y.max(s.y + s.height as i32); }
-                win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: (max_x - min_x) as u32, height: (max_y - min_y) as u32 })).ok();
-                win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x: min_x, y: min_y })).ok();
+
+                // 额外校验：Windows 的“虚拟屏幕”系统指标（在多屏/负坐标下更接近真实虚拟桌面边界）
+                // 若这两套边界不一致，说明存在 DPI/坐标系差异或枚举缺失，会直接导致 region-selector 覆盖范围偏移。
+                #[cfg(target_os = "windows")]
+                {
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+                    };
+                    unsafe {
+                        let sys_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                        let sys_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                        let sys_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                        let sys_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+                        if sys_w > 0 && sys_h > 0 {
+                            let sys_max_x = sys_x + sys_w;
+                            let sys_max_y = sys_y + sys_h;
+                            // 使用“并集”，避免任一来源缺失导致覆盖不全/偏移
+                            min_x = min_x.min(sys_x);
+                            min_y = min_y.min(sys_y);
+                            max_x = max_x.max(sys_max_x);
+                            max_y = max_y.max(sys_max_y);
+                            log::info!(
+                                "[region-selector] virtual bounds: monitors=({},{})->({},{}) sys=({},{})->({},{})",
+                                screens.iter().map(|s| s.x).min().unwrap_or(0),
+                                screens.iter().map(|s| s.y).min().unwrap_or(0),
+                                screens.iter().map(|s| s.x + s.width as i32).max().unwrap_or(0),
+                                screens.iter().map(|s| s.y + s.height as i32).max().unwrap_or(0),
+                                sys_x, sys_y, sys_max_x, sys_max_y
+                            );
+                        }
+                    }
+                }
+
+                let w = (max_x - min_x).max(1) as u32;
+                let h = (max_y - min_y).max(1) as u32;
+                let x = min_x;
+                let y = min_y;
+
+                // 修正：在 Windows 10/11 上，由于不可见的 8px 边框，
+                // 我们将窗口整体左移 8px 并外扩，使 Webview 的内容区域正好对齐物理屏幕边缘。
+                #[cfg(target_os = "windows")]
+                let (x, w, h) = (x - 8, w + 16, h + 8);
+
+                desired = Some((min_x, min_y, (max_x - min_x) as u32, (max_y - min_y) as u32));
+                win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: w, height: h })).ok();
+                win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y })).ok();
+
+                {
+                    use windows::Win32::Foundation::HWND;
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_FRAMECHANGED,
+                    };
+                    if let Ok(hwnd_raw) = win.hwnd() {
+                        let hwnd = HWND(hwnd_raw.0 as _);
+                        unsafe {
+                            let _ = SetWindowPos(
+                                hwnd,
+                                HWND(-1), // HWND_TOPMOST
+                                x,
+                                y,
+                                w as i32,
+                                h as i32,
+                                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                            );
+                        }
+                    }
+                }
             }
         }
     }
@@ -319,6 +444,69 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
     win.set_ignore_cursor_events(true).ok();
     // 最后再显示窗口，减少首次显示合成闪烁
     win.show().ok();
+
+    // 打印一次 show() 后的真实位置/尺寸（用于排查“覆盖范围向右偏移”）
+    #[cfg(target_os = "windows")]
+    {
+        if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+            log::info!(
+                "[region-selector] after show(): outer_position=({},{}), outer_size=({},{})",
+                pos.x,
+                pos.y,
+                size.width,
+                size.height
+            );
+        } else {
+            log::warn!("[region-selector] after show(): failed to read outer_position/outer_size");
+        }
+    }
+
+    // 关键：Windows 上窗口 show() 后 tao/系统可能异步调整位置（尤其是负坐标场景）。
+    // 这里进行几次强制回填，直到窗口真实位置对齐到虚拟桌面 minX/minY，避免“整体向右偏移”。
+    #[cfg(target_os = "windows")]
+    if let Some((min_x, min_y, original_w, original_h)) = desired {
+        let win_retry = win.clone();
+        tauri::async_runtime::spawn(async move {
+            use std::time::Duration;
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_FRAMECHANGED,
+            };
+
+            let x = min_x - 8;
+            let y = min_y;
+            let w = original_w + 16;
+            let h = original_h + 8;
+
+            for _ in 0..12 {
+                if let Ok(hwnd_raw) = win_retry.hwnd() {
+                    let hwnd = HWND(hwnd_raw.0 as _);
+                    unsafe {
+                        let _ = SetWindowPos(
+                            hwnd,
+                            HWND(-1),
+                            x,
+                            y,
+                            w as i32,
+                            h as i32,
+                            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                        );
+                    }
+                }
+
+                // 同步给前端真实的可见物理原点
+                let _ = win_retry.emit("region-selector-origin-sync", [min_x, min_y]);
+                
+                if let Ok(pos) = win_retry.outer_position() {
+                    if pos.x == x && pos.y == y {
+                        break;
+                    }
+                }
+
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        });
+    }
     // 需要键盘事件（Esc 等）时再聚焦
     win.set_focus().ok();
     #[cfg(target_os = "windows")]
@@ -357,10 +545,48 @@ pub async fn close_region_selector(
 #[derive(Debug, Clone, Serialize, Deserialize)] pub struct RegionSelectedEvent { pub rect: RecordingRect }
 #[tauri::command] pub fn region_selected(rect: RecordingRect, app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
     let global_rect = {
-        let sf = app.get_webview_window("region-selector").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
-        let mut min_x = 0; let mut min_y = 0;
-        if let Ok(screens) = crate::platform::screen::create_screen_detector().get_screens() { if !screens.is_empty() { min_x = screens.iter().map(|s| s.x).min().unwrap_or(0); min_y = screens.iter().map(|s| s.y).min().unwrap_or(0); } }
-        RecordingRect { x: min_x + (rect.x as f64 * sf).round() as i32, y: min_y + (rect.y as f64 * sf).round() as i32, width: ((rect.width as f64) * sf).round().max(1.0) as u32, height: ((rect.height as f64) * sf).round().max(1.0) as u32 }
+        let mut sf = 1.0;
+        let (mut origin_x, mut origin_y) = (0i32, 0i32);
+
+        if let Some(w) = app.get_webview_window("region-selector") {
+            sf = w.scale_factor().unwrap_or(1.0);
+            
+            // 修正：在 Windows 上，由于我们使用了 x-8 偏移，
+            // 真实的可见区域原点（即屏幕边缘）就是计算出的 min_x。
+            if let Ok(screens) = crate::platform::screen::create_screen_detector().get_screens() {
+                if !screens.is_empty() {
+                    origin_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
+                    origin_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
+                }
+            } else if let Ok(pos) = w.outer_position() {
+                origin_x = pos.x + 8;
+                origin_y = pos.y;
+            }
+            
+            log::info!("[region-selected] window origin (calibrated): ({}, {}), sf: {}", origin_x, origin_y, sf);
+        } else if let Ok(screens) = crate::platform::screen::create_screen_detector().get_screens() {
+            if !screens.is_empty() {
+                origin_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
+                origin_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
+            }
+        }
+
+        let rect_x_phys = (rect.x as f64 * sf).round() as i32;
+        let rect_y_phys = (rect.y as f64 * sf).round() as i32;
+        let global_x = origin_x + rect_x_phys;
+        let global_y = origin_y + rect_y_phys;
+
+        log::info!(
+            "[region-selected] local: ({}, {}), phys_offset: ({}, {}), global: ({}, {})",
+            rect.x, rect.y, rect_x_phys, rect_y_phys, global_x, global_y
+        );
+
+        RecordingRect {
+            x: global_x,
+            y: global_y,
+            width: ((rect.width as f64) * sf).round().max(1.0) as u32,
+            height: ((rect.height as f64) * sf).round().max(1.0) as u32,
+        }
     };
     if let Ok(mut g) = controller.rect.lock() { *g = Some(global_rect.clone()); }
     if let Some(m) = app.get_webview_window("main") { m.emit("region-selected", RegionSelectedEvent { rect: global_rect }).map_err(|e| e.to_string())?; }

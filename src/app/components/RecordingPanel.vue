@@ -145,6 +145,16 @@
       <div class="options-group">
         <h3 class="group-title">其他选项</h3>
         <div class="options-grid">
+          <div class="option-field full-width">
+            <label><FolderIcon class="field-icon" /> 保存位置</label>
+            <div class="output-folder-row">
+              <div class="output-folder-path" :title="outputFolder">{{ outputFolder }}</div>
+              <button @click="selectOutputFolder" class="refresh-btn" title="选择保存文件夹">
+                <FolderIcon class="refresh-icon" />
+              </button>
+            </div>
+          </div>
+
           <div class="option-field">
             <label><SpeakerWaveIcon class="field-icon" /> 音频源</label>
             <select v-model="recordingOptions.audio" class="custom-select">
@@ -767,6 +777,27 @@ watch(recordingMode, async (newMode) => {
   height: 100%;
   overflow-y: auto;
   background: var(--bg-primary);
+}
+
+.output-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.output-folder-path {
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Group Titles */

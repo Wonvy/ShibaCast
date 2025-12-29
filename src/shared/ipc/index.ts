@@ -62,7 +62,7 @@ export interface WindowInfo {
   rect: RecordingRect
   is_minimized: boolean
   is_maximized: boolean
-  is_visible?: boolean
+  is_visible: boolean
   process_name?: string | null
   process_path?: string | null
   icon?: string | null
