@@ -110,6 +110,10 @@
                       @keydown.prevent="handleKeyCapture($event, index)" 
                       class="keys-input"
                     />
+                    <div class="click-count-badge">
+                      <span class="click-count-label">使用次数</span>
+                      <span class="click-count-value">{{ mapping.click_count ?? 0 }}</span>
+                    </div>
                   </div>
                   <div class="mapping-fields">
                     <div class="form-group">
@@ -209,11 +213,61 @@ const localPreset = reactive<Preset>({
 })
 
 // 初始化本地副本
+const refreshPresetData = async () => {
+  if (props.preset) {
+    // 重新加载预设数据以获取最新的点击次数
+    const presets = await ipc.listPresets()
+    const updatedPreset = presets.find(p => p.preset_id === props.preset?.preset_id)
+    if (updatedPreset) {
+      const cloned = JSON.parse(JSON.stringify(updatedPreset))
+      // 确保每个映射都有 click_count 字段
+      if (cloned.mappings && Array.isArray(cloned.mappings)) {
+        cloned.mappings = cloned.mappings.map((m: any) => ({
+          ...m,
+          click_count: m.click_count ?? 0
+        }))
+        // 按点击次数排序（降序）
+        cloned.mappings.sort((a: any, b: any) => {
+          const aCount = a.click_count || 0
+          const bCount = b.click_count || 0
+          return bCount - aCount
+        })
+      }
+      Object.assign(localPreset, cloned)
+    }
+  }
+}
+
 watch(() => props.preset, (newPreset) => {
   if (newPreset) {
-    Object.assign(localPreset, JSON.parse(JSON.stringify(newPreset)))
+    refreshPresetData()
   }
 }, { immediate: true })
+
+// 定期刷新点击次数（每2秒）
+let refreshInterval: number | null = null
+watch(() => props.show, (isShow) => {
+  if (isShow) {
+    // 打开编辑器时立即刷新一次
+    refreshPresetData()
+    // 设置定时刷新
+    refreshInterval = window.setInterval(() => {
+      refreshPresetData()
+    }, 2000)
+  } else {
+    // 关闭编辑器时清除定时器
+    if (refreshInterval !== null) {
+      clearInterval(refreshInterval)
+      refreshInterval = null
+    }
+  }
+})
+
+onUnmounted(() => {
+  if (refreshInterval !== null) {
+    clearInterval(refreshInterval)
+  }
+})
 
 const switchTab = async (tab: 'visual' | 'json') => {
   if (activeTab.value === tab) return
@@ -268,6 +322,12 @@ const handleSave = async () => {
       return
     }
     
+    // 确保 click_count 字段存在（如果不存在则设为 0）
+    finalPreset.mappings = finalPreset.mappings.map(m => ({
+      ...m,
+      click_count: m.click_count ?? 0
+    }))
+    
     await ipc.savePreset(finalPreset)
     emit('saved')
     emit('close')
@@ -283,7 +343,8 @@ const handleAddMapping = () => {
     keys: '',
     label: '',
     description: '',
-    tags: []
+    tags: [],
+    click_count: 0
   })
 }
 
@@ -811,6 +872,30 @@ onUnmounted(() => {
 .keys-input::placeholder {
   color: var(--text-tertiary);
   opacity: 0.5;
+}
+
+.click-count-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+.click-count-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.click-count-value {
+  color: var(--accent);
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9rem;
 }
 
 .mapping-fields {

@@ -19,6 +19,7 @@ export const setActivePreset = (presetId: string | null) => invoke<void>('set_ac
 export const getActivePreset = (): Promise<Preset | null> => invoke('get_active_preset')
 export const updateEnabledPresets = (presetIds: string[]) => invoke<void>('update_enabled_presets', { presetIds })
 export const savePreset = (preset: Preset) => invoke<void>('save_preset', { preset })
+export const incrementMappingClickCount = (presetId: string, keys: string) => invoke<void>('increment_mapping_click_count', { presetId, keys })
 
 // Overlay commands
 export const overlayShow = () => invoke<void>('overlay_show')

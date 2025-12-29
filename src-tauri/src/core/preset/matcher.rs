@@ -20,16 +20,22 @@ impl PresetMatcher {
         });
     }
 
-    pub fn match_keys(&self, keys: &[String]) -> Option<&PresetMapping> {
+    pub fn match_keys(&self, keys: &[String]) -> Option<(&PresetMapping, String, String)> {
+        // 返回映射、预设ID和按键字符串，用于后续保存点击次数
+        // 使用映射中的原始 keys 字符串，而不是规范化后的格式
         // 1. 只尝试当前激活程序的预设
-        if let Some(mapping) = self.current_preset.as_ref().and_then(|p| p.find_mapping(keys)) {
-            return Some(mapping);
+        if let Some(preset) = self.current_preset.as_ref() {
+            if let Some(mapping) = preset.find_mapping(keys) {
+                // 使用映射中的原始 keys 字符串，这样匹配更准确
+                return Some((mapping, preset.preset_id.clone(), mapping.keys.clone()));
+            }
         }
         
         // 2. 如果没匹配到，尝试系统默认预设 (preset_id 为 "system-default")
         if let Some(system_preset) = self.presets.iter().find(|p| p.preset_id == "system-default") {
             if let Some(mapping) = system_preset.find_mapping(keys) {
-                return Some(mapping);
+                // 使用映射中的原始 keys 字符串，这样匹配更准确
+                return Some((mapping, system_preset.preset_id.clone(), mapping.keys.clone()));
             }
         }
 

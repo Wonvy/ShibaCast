@@ -23,6 +23,8 @@ pub struct PresetMapping {
     pub description: Option<String>,  // 具体描述
     pub action_id: Option<String>,
     pub tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub click_count: Option<u64>,  // 点击次数，用于统计和排序
 }
 
 impl Preset {

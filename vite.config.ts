@@ -12,7 +12,7 @@ export default defineConfig({
   clearScreen: false,
   server: {
     port: 16543,
-    strictPort: true,
+    strictPort: true, // 严格使用指定端口，确保与 Tauri 配置一致
     watch: {
       ignored: ['**/src-tauri/**'],
     },

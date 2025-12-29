@@ -131,3 +131,48 @@ pub fn save_preset(preset: Preset, app: AppHandle) -> Result<(), String> {
     log::info!("预设已保存: {}", file_path.display());
     Ok(())
 }
+
+#[tauri::command]
+pub async fn increment_mapping_click_count(
+    preset_id: String,
+    keys: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    // 获取预设目录
+    let presets_dir = crate::core::preset::loader::get_presets_dir(Some(&app))
+        .map_err(|e| format!("Failed to get presets directory: {}", e))?;
+    
+    // 加载预设文件
+    let file_path = presets_dir.join(format!("{}.json", preset_id));
+    if !file_path.exists() {
+        return Err("Preset file not found".to_string());
+    }
+    
+    let mut preset = Preset::load_from_file(&file_path)
+        .map_err(|e| format!("Failed to load preset: {}", e))?;
+    
+    // 查找并更新映射的点击次数
+    // 需要规范化按键字符串进行匹配
+    let key_str = keys.to_lowercase();
+    let normalized_keys: Vec<String> = key_str.split('+').map(|s| s.trim().to_string()).collect();
+    let normalized_key_str = {
+        let mut sorted = normalized_keys.clone();
+        sorted.sort();
+        sorted.join("+")
+    };
+    
+    if let Some(mapping) = preset.mappings.iter_mut().find(|m| {
+        let m_keys: Vec<String> = m.keys.split('+').map(|s| s.trim().to_lowercase()).collect();
+        let mut m_sorted = m_keys.clone();
+        m_sorted.sort();
+        m_sorted.join("+") == normalized_key_str
+    }) {
+        mapping.click_count = Some(mapping.click_count.unwrap_or(0) + 1);
+        
+        // 保存预设
+        preset.save_to_file(&file_path)
+            .map_err(|e| format!("Failed to save preset: {}", e))?;
+    }
+    
+    Ok(())
+}

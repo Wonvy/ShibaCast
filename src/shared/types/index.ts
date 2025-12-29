@@ -15,6 +15,7 @@ export interface PresetMapping {
   description?: string  // 具体描述
   action_id?: string
   tags?: string[]
+  click_count?: number  // 点击次数，用于统计和排序
 }
 
 export interface TimelineEvent {

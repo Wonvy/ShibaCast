@@ -31,12 +31,22 @@ export const usePresetStore = defineStore('preset', () => {
   const loadPresets = async () => {
     const loadedPresets = await ipc.listPresets()
     // 初始化 enabled 状态，从本地存储加载
+    // 同时按点击次数对映射进行排序
     presets.value = loadedPresets.map(preset => {
       const stored = localStorage.getItem(`preset_enabled_${preset.preset_id}`)
       // 系统默认预设默认开启
       const defaultEnabled = preset.preset_id === 'system-default'
+      
+      // 对映射按点击次数排序（降序）
+      const sortedMappings = [...(preset.mappings || [])].sort((a, b) => {
+        const aCount = a.click_count || 0
+        const bCount = b.click_count || 0
+        return bCount - aCount
+      })
+      
       return {
         ...preset,
+        mappings: sortedMappings,
         enabled: stored !== null ? stored === 'true' : defaultEnabled
       }
     })

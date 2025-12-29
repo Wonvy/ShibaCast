@@ -121,7 +121,7 @@ impl SessionService {
         let preset_matcher = self.preset_matcher.clone();
         let chord_detector = self.chord_detector.clone();
         let app_state = self.app_state.clone();
-        let _app_handle = self.app_handle.clone();
+        let app_handle = self.app_handle.clone();
 
         std::thread::spawn(move || {
             let active_app_detector = create_active_app_detector();
@@ -178,8 +178,9 @@ impl SessionService {
                             // 应用 preset 映射
                             if let Ok(matcher_guard) = preset_matcher.lock() {
                                 if let Some(matcher) = matcher_guard.as_ref() {
+                                    let app_handle_clone = app_handle.clone();
                                     for event in &mut events {
-                                        if let Some(mapping) = matcher.match_keys(event.keys()) {
+                                        if let Some((mapping, preset_id, keys_str)) = matcher.match_keys(event.keys()) {
                                             match event {
                                                 TimelineEvent::KeyDown { label, .. }
                                                 | TimelineEvent::Chord { label, .. } => {
@@ -187,6 +188,20 @@ impl SessionService {
                                                 }
                                                 _ => {}
                                             }
+                                            
+                                            // 异步增加点击次数（不阻塞事件处理）
+                                            let preset_id_clone = preset_id.clone();
+                                            let keys_str_clone = keys_str.clone();
+                                            let app_handle_for_click = app_handle_clone.clone();
+                                            tauri::async_runtime::spawn(async move {
+                                                if let Err(e) = crate::commands::preset::increment_mapping_click_count(
+                                                    preset_id_clone,
+                                                    keys_str_clone,
+                                                    app_handle_for_click,
+                                                ).await {
+                                                    log::warn!("Failed to increment click count: {}", e);
+                                                }
+                                            });
                                         }
                                     }
                                 }
