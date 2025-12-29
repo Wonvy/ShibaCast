@@ -8,12 +8,6 @@
     
     <!-- 选区矩形 -->
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
-      <!-- 调试信息 -->
-      <div class="debug-info">
-        L: {{ Math.round(selectionRect.x * windowScaleFactor) }}, 
-        T: {{ Math.round(selectionRect.y * windowScaleFactor) }}
-        ({{ Math.round(selectionRect.width * windowScaleFactor) }}x{{ Math.round(selectionRect.height * windowScaleFactor) }})
-      </div>
       <!-- 全边框感应热区 -->
       <div 
         class="selection-resize-border"
@@ -41,6 +35,12 @@
 
       <!-- 工具栏 -->
       <div class="selection-toolbar" :style="toolbarStyle" @mousedown.stop>
+        <!-- 坐标信息 -->
+        <div class="toolbar-coords">
+          {{ Math.round(selectionRect.x * windowScaleFactor) }},{{ Math.round(selectionRect.y * windowScaleFactor) }}
+          <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }}x{{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
+        </div>
+
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
@@ -76,7 +76,11 @@
             <span v-else>选择应用</span>
             <svg class="dropdown-arrow" width="10" height="10" viewBox="0 0 10 10"><path d="M2 4L5 7L8 4" stroke="white" fill="none"/></svg>
           </div>
-          <div v-if="showAppDropdown" class="app-dropdown-list">
+          <div 
+            v-if="showAppDropdown" 
+            class="app-dropdown-list" 
+            :class="dropdownDirection"
+          >
             <div 
               v-for="app in apps" 
               :key="app.name" 
@@ -187,6 +191,23 @@ const refreshApps = async () => {
 // --- 计算属性 ---
 const rectStyle = computed(() => selectionRect.value ? { left: `${selectionRect.value.x}px`, top: `${selectionRect.value.y}px`, width: `${selectionRect.value.width}px`, height: `${selectionRect.value.height}px` } : {})
 
+// 判定下拉菜单方向：如果工具栏距离屏幕顶部太近，则向下弹出
+const dropdownDirection = computed(() => {
+  if (!selectionRect.value) return 'up'
+  const sf = windowScaleFactor.value || 1
+  const origin = getOriginPhysical()
+  const screens = allScreens.value
+  const minY = Math.min(...screens.map(s => s.y))
+  
+  // 计算工具栏在屏幕上的绝对 Y 物理坐标
+  const style = toolbarStyle.value as any
+  const ty = parseFloat(style.top || '0')
+  const toolbarGlobalY = origin.y + (selectionRect.value.y + ty) * sf
+  
+  // 如果上方空间不足 320px (菜单高度)，则向下弹出
+  return (toolbarGlobalY - minY < 320 * sf) ? 'down' : 'up'
+})
+
 const toolbarStyle = computed(() => {
   if (!selectionRect.value) return {}
   const r = selectionRect.value
@@ -267,7 +288,7 @@ const handleBorderMouseDown = (e: MouseEvent) => {
 
 const getBorderResizeHandle = (e: MouseEvent) => {
   if (!selectionRect.value) return null
-  const r = selectionRect.value, mx = e.clientX, my = e.clientY, t = 15
+  const r = selectionRect.value, mx = e.clientX, my = e.clientY, t = 8
   const n = Math.abs(my - r.y) <= t, s = Math.abs(my - (r.y + r.height)) <= t, w = Math.abs(mx - r.x) <= t, e_side = Math.abs(mx - (r.x + r.width)) <= t
   let h = ''; if (n) h += 'n'; else if (s) h += 's'; if (w) h += 'w'; else if (e_side) h += 'e'; return h || null
 }
@@ -509,13 +530,15 @@ onUnmounted(() => {
 <style scoped>
 .region-selector-view { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; overflow: hidden; pointer-events: none; }
 .selection-rect { position: absolute; border: 2px dashed #4caf50; z-index: 10; pointer-events: none; box-sizing: border-box; }
-.debug-info { position: absolute; top: -22px; left: 0; background: rgba(76, 175, 80, 0.9); color: white; font-size: 10px; padding: 2px 6px; border-radius: 3px 3px 0 0; white-space: nowrap; pointer-events: none; font-family: monospace; }
-.selection-resize-border { position: absolute; top: -15px; left: -15px; right: -15px; bottom: -15px; z-index: 11; pointer-events: auto; }
+.debug-info { display: none; }
+.selection-resize-border { position: absolute; top: -8px; left: -8px; right: -8px; bottom: -8px; z-index: 11; pointer-events: auto; }
 .move-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); cursor: move; pointer-events: auto; z-index: 12; background: rgba(0,0,0,0.4); border-radius: 50%; padding: 6px; border: 1px solid rgba(76, 175, 80, 0.5); }
 .magnifier { position: fixed; border-radius: 50%; border: 2px solid #4caf50; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 10000; background: #000; }
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
 .selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; }
+.toolbar-coords { color: #4caf50; font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; }
+.coords-size { color: #888; font-size: 10px; }
 .toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
 .toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
 .toolbar-btn:active { transform: scale(0.9); }
@@ -530,7 +553,9 @@ onUnmounted(() => {
 .app-icon { width: 16px; height: 16px; object-fit: contain; }
 .app-icon-placeholder { width: 16px; height: 16px; background: rgba(255,255,255,0.1); border-radius: 2px; }
 .dropdown-arrow { margin-left: 4px; opacity: 0.7; }
-.app-dropdown-list { position: absolute; bottom: 34px; left: 0; width: 100%; min-width: 180px; max-height: 300px; background: rgba(0, 0, 0, 0.9); border: 1px solid #444; border-radius: 6px; overflow-y: auto; z-index: 1000; box-shadow: 0 -4px 16px rgba(0,0,0,1); }
+.app-dropdown-list { position: absolute; left: 0; width: 100%; min-width: 180px; max-height: 300px; background: rgba(0, 0, 0, 0.9); border: 1px solid #444; border-radius: 6px; overflow-y: auto; z-index: 1000; box-shadow: 0 4px 16px rgba(0,0,0,1); }
+.app-dropdown-list.up { bottom: 34px; box-shadow: 0 -4px 16px rgba(0,0,0,1); }
+.app-dropdown-list.down { top: 34px; box-shadow: 0 4px 16px rgba(0,0,0,1); }
 .app-option { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; transition: background 0.2s; }
 .app-option:hover { background: #222; }
 .app-option.active { background: #1a4a1c; }

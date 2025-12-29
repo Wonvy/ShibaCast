@@ -97,11 +97,11 @@ fn is_point_in_interactive_area(
 
     // 2) 工具栏判定（物理像素，同步前端 RegionSelectorView.vue 的 toolbarStyle 逻辑）
     // 前端：toolbarHeight=45, toolbarWidth=460, margin=8，并且“优先放到选区上方”
-    // 重要：工具栏内还有一个下拉弹层（max-height: 300px，向上展开），如果命中区域不覆盖它，就会出现“下拉列表无法点击”。
+    // 重要：工具栏内还有一个下拉弹层（max-height: 300px），需要根据位置决定向上还是向下。
     let tb_h = (45.0 * sf) as i32;
     let tb_w = (460.0 * sf) as i32;
     let margin = (8.0 * sf) as i32;
-    let dropdown_h = (320.0 * sf) as i32; // 300 + 额外缓冲（含 34px 偏移/边距）
+    let dropdown_h = (320.0 * sf) as i32; // 300 + 额外缓冲
 
     // 2.1) 垂直定位：优先上方；上方不足则下方；两边都不足则放到选区内部顶部
     let above_y = ry - tb_h - margin;
@@ -123,29 +123,18 @@ fn is_point_in_interactive_area(
         tb_x = min_x + margin;
     }
     // 再做一次夹紧，防止异常值
-    if tb_x < min_x {
-        tb_x = min_x;
-    }
-    if tb_x + tb_w > max_x {
-        tb_x = max_x - tb_w;
-    }
-    // tb_y 也做夹紧
-    if tb_y < min_y {
-        tb_y = min_y;
-    }
-    if tb_y + tb_h > max_y {
-        tb_y = max_y - tb_h;
-    }
+    if tb_x < min_x { tb_x = min_x; }
+    if tb_x + tb_w > max_x { tb_x = max_x - tb_w; }
+    if tb_y < min_y { tb_y = min_y; }
+    if tb_y + tb_h > max_y { tb_y = max_y - tb_h; }
 
-    // 工具栏 + 下拉弹层命中区域（下拉是“向上展开”，所以 y0 需要向上扩展）
-    let mut hit_y0 = tb_y - dropdown_h;
-    let mut hit_y1 = tb_y + tb_h;
-    if hit_y0 < min_y {
-        hit_y0 = min_y;
-    }
-    if hit_y1 > max_y {
-        hit_y1 = max_y;
-    }
+    // 2.3) 工具栏 + 下拉弹层命中区域（同步前端逻辑：上方空间不足则向下弹出，否则向上弹出）
+    let is_dropdown_up = (tb_y - min_y) >= dropdown_h;
+    let mut hit_y0 = if is_dropdown_up { tb_y - dropdown_h } else { tb_y };
+    let mut hit_y1 = if is_dropdown_up { tb_y + tb_h } else { tb_y + tb_h + dropdown_h };
+
+    if hit_y0 < min_y { hit_y0 = min_y; }
+    if hit_y1 > max_y { hit_y1 = max_y; }
 
     // 如果在工具栏/下拉范围内，必须交互
     if mouse_x >= tb_x - margin
@@ -157,7 +146,7 @@ fn is_point_in_interactive_area(
     }
 
     // 3. 选区判定
-    let band = (25.0 * sf) as i32; // 边框感应宽度
+    let band = (8.0 * sf) as i32; // 边框感应宽度：从 25px 减小到 8px
     let handle_size = (60.0 * sf) as i32; // 中心移动手柄
     
     // 判定是否在选区及边框范围内
