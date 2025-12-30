@@ -187,6 +187,7 @@ const videos = ref<VideoInfo[]>([])
 const isLoading = ref(false)
 const isRefreshing = ref(false)
 const viewMode = ref<'grid' | 'list'>('list')
+const unsupportedMp4Paths = ref(new Set<string>())
 
 const loadVideos = async () => {
   try {
@@ -301,6 +302,16 @@ const onVideoError = (event: Event, video: VideoInfo) => {
     }
     console.error(errorMsg, error)
     // 不显示 alert，只在控制台输出（避免频繁弹窗）
+
+    // 记录不支持的 MP4（后续点击播放时自动转码修复）
+    if (error.code === error.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      const lower = (video.name || video.path).toLowerCase()
+      const idx = lower.lastIndexOf('.')
+      const ext = idx >= 0 ? lower.slice(idx + 1) : ''
+      if (ext === 'mp4') {
+        unsupportedMp4Paths.value.add(video.path)
+      }
+    }
   }
 }
 
@@ -374,6 +385,24 @@ const playVideo = async (video: VideoInfo) => {
       }
       return
     }
+
+    // 如果该 MP4 已被判定为 WebView 不支持，自动转码为可播放版本再打开
+    if (unsupportedMp4Paths.value.has(video.path)) {
+      try {
+        console.log('检测到不支持的 MP4，自动转码:', video.name)
+        const outputPath = await ipc.transcodeToPlayableMp4(video.path)
+        console.log('转码完成:', outputPath)
+        await new Promise(resolve => setTimeout(resolve, 800))
+        await refreshVideos()
+        await new Promise(resolve => setTimeout(resolve, 300))
+        await ipc.openVideoPlayer(outputPath, video.mouseDataPath || null)
+      } catch (error) {
+        console.error('自动转码失败:', error)
+        alert('自动转码失败: ' + (error as Error).message)
+      }
+      return
+    }
+
     console.log('播放视频:', video.path, '鼠标数据:', video.mouseDataPath)
     await ipc.openVideoPlayer(video.path, video.mouseDataPath || null)
   } catch (error) {

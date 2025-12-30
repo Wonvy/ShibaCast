@@ -204,4 +204,6 @@ export const openVideoPlayer = (videoPath: string, mouseDataPath: string | null)
   invoke('open_video_player', { videoPath, mouseDataPath })
 export const convertMkvToMp4 = (inputPath: string): Promise<string> => 
   invoke('convert_mkv_to_mp4', { inputPath })
+export const transcodeToPlayableMp4 = (inputPath: string): Promise<string> =>
+  invoke('transcode_to_playable_mp4', { inputPath })
 

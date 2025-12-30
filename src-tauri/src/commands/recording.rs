@@ -811,7 +811,7 @@ pub fn read_file(path: String) -> Result<String, String> {
 #[tauri::command]
 pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, String> {
     use std::process::Command;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     
     log::info!("开始转换 MKV 到 MP4: {}", input_path);
     
@@ -827,30 +827,33 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
         log::warn!("输出文件已存在，将被覆盖: {}", output_path.display());
     }
     
-    // 构建 ffmpeg 命令
-    // 直接重新编码为 WebView 兼容格式（确保兼容性）
-    // -movflags +faststart: 优化 MP4 文件，使其更适合流式播放（关键！）
+    // 构建 ffmpeg 命令（重新编码为 WebView 兼容格式）
+    // -movflags +faststart: 把 moov 移到文件头，WebView/流式播放更稳定
     let mut cmd = Command::new(&ffmpeg_path);
     cmd.arg("-i")
-       .arg(&input_path)
-       .arg("-c:v")
-       .arg("libx264")  // 视频编码：H.264（WebView 兼容）
-       .arg("-preset")
-       .arg("ultrafast") // 编码速度：最快（转换速度优先）
-       .arg("-crf")
-       .arg("23")       // 质量：23（高质量，文件大小适中）
-       .arg("-c:a")
-       .arg("aac")      // 音频编码：AAC（WebView 兼容）
-       .arg("-b:a")
-       .arg("128k")     // 音频比特率：128k
-       .arg("-movflags")
-       .arg("+faststart") // 优化 MP4，使其更适合流式播放（关键！）
-       .arg("-pix_fmt")
-       .arg("yuv420p")  // 像素格式：yuv420p（确保兼容性）
-       .arg("-avoid_negative_ts")
-       .arg("make_zero") // 避免负时间戳
-       .arg("-y")       // 自动覆盖输出文件
-       .arg(&output_path);
+        .arg(&input_path)
+        .arg("-c:v")
+        .arg("libx264")
+        .arg("-preset")
+        .arg("ultrafast")
+        .arg("-crf")
+        .arg("23")
+        .arg("-pix_fmt")
+        .arg("yuv420p")
+        .arg("-c:a")
+        .arg("aac")
+        .arg("-ac")
+        .arg("2")
+        .arg("-ar")
+        .arg("48000")
+        .arg("-b:a")
+        .arg("128k")
+        .arg("-movflags")
+        .arg("+faststart")
+        .arg("-avoid_negative_ts")
+        .arg("make_zero")
+        .arg("-y")
+        .arg(&output_path);
     
     log::debug!("执行命令（重新编码）: {:?}", cmd);
     
@@ -880,6 +883,81 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
     log::info!("转换完成: {}", output_str);
     
     Ok(output_str)
+}
+
+#[tauri::command]
+pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<String, String> {
+    use std::path::Path;
+    use std::process::Command;
+
+    log::info!("开始转码为可播放 MP4: {}", input_path);
+
+    let ffmpeg_path = find_ffmpeg_path(&app);
+    let input = Path::new(&input_path);
+
+    let ext = input
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    // 如果输入已经是 mp4，为避免覆盖原文件，输出为 *_playable.mp4
+    let output_path = if ext == "mp4" {
+        let stem = input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("video");
+        let parent = input.parent().unwrap_or_else(|| Path::new("."));
+        parent.join(format!("{}_playable.mp4", stem))
+    } else {
+        input.with_extension("mp4")
+    };
+
+    let mut cmd = Command::new(&ffmpeg_path);
+    cmd.arg("-i")
+        .arg(&input_path)
+        .arg("-c:v")
+        .arg("libx264")
+        .arg("-preset")
+        .arg("ultrafast")
+        .arg("-crf")
+        .arg("23")
+        .arg("-pix_fmt")
+        .arg("yuv420p")
+        .arg("-c:a")
+        .arg("aac")
+        .arg("-ac")
+        .arg("2")
+        .arg("-ar")
+        .arg("48000")
+        .arg("-b:a")
+        .arg("128k")
+        .arg("-movflags")
+        .arg("+faststart")
+        .arg("-avoid_negative_ts")
+        .arg("make_zero")
+        .arg("-y")
+        .arg(&output_path);
+
+    log::debug!("执行命令（转码可播放）: {:?}", cmd);
+
+    let output = cmd.output().map_err(|e| format!("执行 ffmpeg 失败: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        log::error!("ffmpeg 转码失败: {}", stderr);
+        return Err(format!("转码失败: {}", stderr));
+    }
+
+    if let Ok(metadata) = std::fs::metadata(&output_path) {
+        if metadata.len() == 0 {
+            return Err("转码后的文件大小为 0，转码可能失败".to_string());
+        }
+        log::info!("转码完成，文件大小: {} bytes", metadata.len());
+    } else {
+        return Err("转码后的文件不存在".to_string());
+    }
+
+    Ok(output_path.to_string_lossy().to_string())
 }
 
 fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
