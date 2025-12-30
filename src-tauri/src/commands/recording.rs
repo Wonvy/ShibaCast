@@ -808,6 +808,131 @@ pub fn read_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))
 }
 
+#[tauri::command]
+pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, String> {
+    use std::process::Command;
+    use std::path::{Path, PathBuf};
+    
+    log::info!("开始转换 MKV 到 MP4: {}", input_path);
+    
+    // 查找 ffmpeg 路径（复用 recording_service 的逻辑）
+    let ffmpeg_path = find_ffmpeg_path(&app);
+    
+    // 生成输出路径（同目录下，扩展名改为 .mp4）
+    let input = Path::new(&input_path);
+    let output_path = input.with_extension("mp4");
+    
+    // 如果输出文件已存在，询问是否覆盖（这里直接覆盖，或者可以加时间戳）
+    if output_path.exists() {
+        log::warn!("输出文件已存在，将被覆盖: {}", output_path.display());
+    }
+    
+    // 构建 ffmpeg 命令
+    // 直接重新编码为 WebView 兼容格式（确保兼容性）
+    // -movflags +faststart: 优化 MP4 文件，使其更适合流式播放（关键！）
+    let mut cmd = Command::new(&ffmpeg_path);
+    cmd.arg("-i")
+       .arg(&input_path)
+       .arg("-c:v")
+       .arg("libx264")  // 视频编码：H.264（WebView 兼容）
+       .arg("-preset")
+       .arg("ultrafast") // 编码速度：最快（转换速度优先）
+       .arg("-crf")
+       .arg("23")       // 质量：23（高质量，文件大小适中）
+       .arg("-c:a")
+       .arg("aac")      // 音频编码：AAC（WebView 兼容）
+       .arg("-b:a")
+       .arg("128k")     // 音频比特率：128k
+       .arg("-movflags")
+       .arg("+faststart") // 优化 MP4，使其更适合流式播放（关键！）
+       .arg("-pix_fmt")
+       .arg("yuv420p")  // 像素格式：yuv420p（确保兼容性）
+       .arg("-avoid_negative_ts")
+       .arg("make_zero") // 避免负时间戳
+       .arg("-y")       // 自动覆盖输出文件
+       .arg(&output_path);
+    
+    log::debug!("执行命令（重新编码）: {:?}", cmd);
+    
+    // 执行转换
+    let output = cmd.output().map_err(|e| {
+        format!("执行 ffmpeg 失败: {} (请确保 ffmpeg 可用)", e)
+    })?;
+    
+    // 检查转换是否成功
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        log::error!("ffmpeg 转换失败: {}", stderr);
+        return Err(format!("转换失败: {}", stderr));
+    }
+    
+    // 验证输出文件是否存在且大小合理
+    if let Ok(metadata) = std::fs::metadata(&output_path) {
+        if metadata.len() == 0 {
+            return Err("转换后的文件大小为 0，转换可能失败".to_string());
+        }
+        log::info!("转换完成，文件大小: {} bytes", metadata.len());
+    } else {
+        return Err("转换后的文件不存在".to_string());
+    }
+    
+    let output_str = output_path.to_string_lossy().to_string();
+    log::info!("转换完成: {}", output_str);
+    
+    Ok(output_str)
+}
+
+fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
+    use std::path::PathBuf;
+    
+    log::debug!("查找 FFmpeg 路径...");
+    
+    // 复用 recording_service 的查找逻辑
+    let resource_dir = app_handle.path().resource_dir().ok();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+    
+    let current_dir = std::env::current_dir().ok();
+    
+    // 从当前工作目录查找（开发模式）
+    if let Some(dir) = &current_dir {
+        let project_ffmpeg = dir.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
+        if project_ffmpeg.exists() {
+            log::info!("找到 FFmpeg: {}", project_ffmpeg.display());
+            return project_ffmpeg;
+        }
+        
+        let tauri_ffmpeg = dir.join("../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
+        if tauri_ffmpeg.exists() {
+            log::info!("找到 FFmpeg: {}", tauri_ffmpeg.display());
+            return tauri_ffmpeg;
+        }
+    }
+    
+    // 从资源目录查找（发布模式）
+    if let Some(resource) = &resource_dir {
+        let resource_ffmpeg = resource.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
+        if resource_ffmpeg.exists() {
+            log::info!("找到 FFmpeg: {}", resource_ffmpeg.display());
+            return resource_ffmpeg;
+        }
+    }
+    
+    // 从可执行文件目录查找（发布模式）
+    if let Some(exe) = &exe_dir {
+        let exe_ffmpeg = exe.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
+        if exe_ffmpeg.exists() {
+            log::info!("找到 FFmpeg: {}", exe_ffmpeg.display());
+            return exe_ffmpeg;
+        }
+    }
+    
+    // 如果项目内找不到，使用系统 PATH 中的 ffmpeg
+    log::warn!("未找到项目内的 FFmpeg，将使用系统 PATH 中的 ffmpeg");
+    PathBuf::from("ffmpeg")
+}
+
 #[tauri::command] pub fn get_log_file_path(app: AppHandle) -> Result<String, String> { crate::core::logging::get_log_file_path(&app).map(|p| p.to_string_lossy().to_string()).map_err(|e| e.to_string()) }
 #[tauri::command] pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String> { crate::platform::screen::create_screen_detector().get_screens().map_err(|e| e.to_string()) }
 #[tauri::command] pub fn focus_window(id: String) -> Result<(), String> {

@@ -252,6 +252,7 @@ fn main() {
             commands::recording::get_video_list,
             commands::recording::open_video_player,
             commands::recording::read_file,
+            commands::recording::convert_mkv_to_mp4,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| {

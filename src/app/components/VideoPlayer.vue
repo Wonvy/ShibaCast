@@ -1,45 +1,41 @@
 <template>
   <div class="video-player-view">
-    <div class="video-container">
-      <button class="window-close-btn" title="关闭（Esc）" @click="closeWindow">×</button>
+    <!-- 左侧：视频区域 -->
+    <div class="video-section">
+      <div class="video-container">
+        <button class="window-close-btn" title="关闭（Esc）" @click="closeWindow">×</button>
 
-      <video
-        v-if="videoUrl"
-        ref="videoElement"
-        class="video-element"
-        :class="viewMode"
-        :src="videoUrl"
-        @timeupdate="onTimeUpdate"
-        @loadedmetadata="onVideoLoaded"
-        @play="isPlaying = true"
-        @pause="isPlaying = false"
-        @error="onVideoError"
-      ></video>
-      <div v-else class="video-placeholder">
-        <div class="placeholder-title">未加载视频</div>
-        <div class="placeholder-sub">
-          {{ placeholderHint }}
+        <video
+          v-if="videoUrl"
+          ref="videoElement"
+          class="video-element"
+          :class="viewMode"
+          :src="videoUrl"
+          @timeupdate="onTimeUpdate"
+          @loadedmetadata="onVideoLoaded"
+          @play="isPlaying = true"
+          @pause="isPlaying = false"
+          @error="onVideoError"
+        ></video>
+        <div v-else class="video-placeholder">
+          <div class="placeholder-title">未加载视频</div>
+          <div class="placeholder-sub">
+            {{ placeholderHint }}
+          </div>
         </div>
+        
+        <!-- 鼠标指针和点击效果叠加层（不显示轨迹） -->
+        <canvas
+          v-if="showMouse"
+          ref="overlayCanvas"
+          class="overlay-canvas"
+          :width="canvasWidth"
+          :height="canvasHeight"
+        ></canvas>
       </div>
-      
-      <!-- 鼠标轨迹和点击效果叠加层 -->
-      <canvas
-        ref="overlayCanvas"
-        class="overlay-canvas"
-        :width="canvasWidth"
-        :height="canvasHeight"
-      ></canvas>
-    </div>
 
-    <!-- 控制栏 -->
-    <div class="controls-bar">
-      <button class="view-btn" @click="loadActionJson" title="叠加动作 JSON">
-        叠加JSON
-      </button>
-      <button v-if="overlayFiles.length" class="view-btn" @click="clearActionOverlay" title="清除叠加的动作 JSON">
-        清除叠加（{{ overlayFiles.length }}）
-      </button>
-
+      <!-- 控制栏 -->
+      <div class="controls-bar">
       <button @click="togglePlay" class="control-btn">
         <PlayIcon v-if="!isPlaying" class="control-icon" />
         <PauseIcon v-else class="control-icon" />
@@ -92,6 +88,93 @@
       <button @click="toggleFullscreen" class="control-btn">
         <ArrowsPointingOutIcon class="control-icon" />
       </button>
+      </div>
+    </div>
+
+    <!-- 右侧：设置面板 -->
+    <div class="settings-section">
+      <div class="settings-panel">
+        <h3 class="settings-title">鼠标设置</h3>
+        
+        <div class="setting-item">
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="showMouse"
+              @change="onMouseVisibilityChange"
+            />
+            <span>显示鼠标指针</span>
+          </label>
+        </div>
+
+        <div class="setting-item" v-if="showMouse">
+          <label class="setting-label">鼠标大小</label>
+          <input 
+            type="range" 
+            v-model.number="mouseSize"
+            min="0.5"
+            max="2"
+            step="0.1"
+            class="setting-slider"
+          />
+          <span class="setting-value">{{ (mouseSize * 100).toFixed(0) }}%</span>
+        </div>
+
+        <div class="setting-item" v-if="showMouse">
+          <label class="setting-label">鼠标颜色</label>
+          <div class="color-options">
+            <button 
+              v-for="color in mouseColors"
+              :key="color.name"
+              class="color-btn"
+              :class="{ active: mouseColor === color.value }"
+              :style="{ backgroundColor: color.value }"
+              @click="mouseColor = color.value"
+              :title="color.name"
+            ></button>
+          </div>
+        </div>
+
+        <div class="setting-item" v-if="showMouse">
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="showClickEffects"
+            />
+            <span>显示点击效果</span>
+          </label>
+        </div>
+
+        <div class="setting-item">
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="autoLoadJson"
+              @change="onAutoLoadJsonChange"
+            />
+            <span>自动加载 JSON</span>
+          </label>
+        </div>
+
+        <div class="setting-item" v-if="overlayFiles.length > 0">
+          <div class="setting-label">已加载 JSON</div>
+          <div class="json-files-list">
+            <div 
+              v-for="(file, idx) in overlayFiles" 
+              :key="idx"
+              class="json-file-item"
+            >
+              {{ file.split(/[/\\]/).pop() }}
+            </div>
+          </div>
+          <button 
+            class="setting-btn"
+            @click="clearActionOverlay"
+          >
+            清除所有
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -99,7 +182,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
-import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   PlayIcon,
@@ -125,6 +207,7 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 const overlayCanvas = ref<HTMLCanvasElement | null>(null)
 const videoUrl = ref('')
 const overlayFiles = ref<string[]>([])
+const autoLoadJson = ref(true) // 默认开启自动叠加 JSON
 const isPlaying = ref(false)
 const currentTime = ref(0)
 const duration = ref(0)
@@ -132,13 +215,24 @@ const canvasWidth = ref(1920)
 const canvasHeight = ref(1080)
 const viewMode = ref<'contain' | 'cover' | 'original'>('contain')
 
+// 鼠标设置
+const showMouse = ref(true)
+const mouseSize = ref(1.0)
+const mouseColor = ref('#ffffff')
+const showClickEffects = ref(true)
+
+const mouseColors = [
+  { name: '白色', value: '#ffffff' },
+  { name: '绿色', value: '#4caf50' },
+  { name: '蓝色', value: '#2196f3' },
+  { name: '红色', value: '#f44336' },
+  { name: '黄色', value: '#ffeb3b' }
+]
+
 let baseMouseEvents: MouseEvent[] = []
 let extraMouseEvents: MouseEvent[] = []
 let mouseEvents: MouseEvent[] = []
 let animationFrameId: number | null = null
-let mouseTrail: Array<{ x: number; y: number; time: number }> = []
-const TRAIL_LENGTH = 20
-const TRAIL_FADE_TIME = 500
 
 const placeholderHint = computed(() => {
   if (!props.videoPath) return '等待主窗口传入视频路径…'
@@ -173,6 +267,13 @@ const loadMouseData = async (path: string) => {
   baseMouseEvents = parsed as MouseEvent[]
   recomputeMouseEvents()
   console.log('Loaded mouse events:', baseMouseEvents.length)
+  if (baseMouseEvents.length > 0) {
+    const firstEvent = baseMouseEvents[0]
+    const lastEvent = baseMouseEvents[baseMouseEvents.length - 1]
+    console.log('鼠标事件范围 - 第一个:', firstEvent, '最后一个:', lastEvent)
+    console.log('坐标范围 - x:', Math.min(...baseMouseEvents.map(e => e.x)), '-', Math.max(...baseMouseEvents.map(e => e.x)))
+    console.log('坐标范围 - y:', Math.min(...baseMouseEvents.map(e => e.y)), '-', Math.max(...baseMouseEvents.map(e => e.y)))
+  }
 }
 
 const normalizeActionJson = (raw: unknown): MouseEvent[] => {
@@ -202,26 +303,63 @@ const normalizeActionJson = (raw: unknown): MouseEvent[] => {
   return out
 }
 
-const loadActionJson = async () => {
+const loadActionJsonFromPath = async (jsonPath: string) => {
   try {
-    const selected = await open({
-      multiple: false,
-      title: '选择动作 JSON 文件',
-      filters: [{ name: 'JSON', extensions: ['json'] }]
-    })
-    if (!selected || typeof selected !== 'string') return
-
-    const text = await invoke<string>('read_file', { path: selected })
+    const text = await invoke<string>('read_file', { path: jsonPath })
     const raw = JSON.parse(text)
     const events = normalizeActionJson(raw)
 
     extraMouseEvents = [...extraMouseEvents, ...events]
     recomputeMouseEvents()
-    overlayFiles.value = [...overlayFiles.value, selected]
-    console.log('叠加动作 JSON:', selected, 'events:', events.length)
+    overlayFiles.value = [...overlayFiles.value, jsonPath]
+    console.log('自动叠加动作 JSON:', jsonPath, 'events:', events.length)
+    return true
   } catch (e: any) {
-    console.error('加载动作 JSON 失败:', e)
-    alert('加载动作 JSON 失败：' + (e?.message ?? String(e)))
+    console.warn('加载动作 JSON 失败（跳过）:', jsonPath, e)
+    return false
+  }
+}
+
+
+// 自动查找并加载同目录下的 JSON 文件
+const autoLoadActionJson = async (videoPath: string) => {
+  try {
+    // 获取视频文件所在目录和文件名
+    const lastSlash = Math.max(videoPath.lastIndexOf('\\'), videoPath.lastIndexOf('/'))
+    const videoDir = lastSlash >= 0 ? videoPath.substring(0, lastSlash) : ''
+    const videoName = lastSlash >= 0 ? videoPath.substring(lastSlash + 1) : videoPath
+    const lastDot = videoName.lastIndexOf('.')
+    const videoBaseName = lastDot >= 0 ? videoName.substring(0, lastDot) : videoName
+    
+    // 可能的 JSON 文件名模式
+    const possibleJsonNames = [
+      `${videoBaseName}.json`,           // video.mp4 -> video.json
+      `${videoBaseName}_actions.json`,   // video.mp4 -> video_actions.json
+      `${videoBaseName}_action.json`,    // video.mp4 -> video_action.json
+      `actions_${videoBaseName}.json`,   // video.mp4 -> actions_video.json
+    ]
+    
+    // 构建路径分隔符（Windows 使用 \，Unix 使用 /）
+    const separator = videoPath.includes('\\') ? '\\' : '/'
+    
+    // 尝试加载每个可能的 JSON 文件
+    for (const jsonName of possibleJsonNames) {
+      const jsonPath = videoDir ? `${videoDir}${separator}${jsonName}` : jsonName
+      // 跳过鼠标数据文件（已经自动加载了）
+      if (jsonPath.endsWith('.mouse.json')) continue
+      
+      try {
+        // 检查文件是否存在（通过尝试读取）
+        await invoke<string>('read_file', { path: jsonPath })
+        // 如果读取成功，加载它
+        await loadActionJsonFromPath(jsonPath)
+      } catch {
+        // 文件不存在或读取失败，跳过
+        continue
+      }
+    }
+  } catch (e: any) {
+    console.warn('自动查找 JSON 文件失败:', e)
   }
 }
 
@@ -265,9 +403,17 @@ const onVideoLoaded = () => {
     canvasWidth.value = videoElement.value.videoWidth
     canvasHeight.value = videoElement.value.videoHeight
     
+    console.log('视频尺寸:', canvasWidth.value, 'x', canvasHeight.value)
+    console.log('鼠标事件数量:', mouseEvents.length)
+    
     if (overlayCanvas.value) {
       overlayCanvas.value.width = canvasWidth.value
       overlayCanvas.value.height = canvasHeight.value
+      console.log('Canvas 尺寸已设置:', overlayCanvas.value.width, 'x', overlayCanvas.value.height)
+      
+      // 确保 canvas 样式匹配 video
+      overlayCanvas.value.style.width = '100%'
+      overlayCanvas.value.style.height = '100%'
     }
   }
 }
@@ -319,7 +465,7 @@ const formatTime = (seconds: number): string => {
 }
 
 const drawMouseOverlay = () => {
-  if (!overlayCanvas.value || !videoElement.value) return
+  if (!overlayCanvas.value || !videoElement.value || !showMouse.value) return
   
   const ctx = overlayCanvas.value.getContext('2d')
   if (!ctx) return
@@ -329,57 +475,34 @@ const drawMouseOverlay = () => {
   // 清空画布
   ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
   
-  // 绘制鼠标轨迹
-  drawMouseTrail(ctx, currentVideoTime)
-  
-  // 绘制当前时间的鼠标位置和点击效果
+  // 只绘制鼠标指针和点击效果（不绘制轨迹）
   drawMouseEvents(ctx, currentVideoTime)
   
   animationFrameId = requestAnimationFrame(drawMouseOverlay)
 }
 
-const drawMouseTrail = (ctx: CanvasRenderingContext2D, currentTime: number) => {
-  // 更新轨迹：获取当前时间之前的所有移动事件
-  const recentEvents = mouseEvents.filter(e => 
-    e.timestamp <= currentTime && 
-    e.event_type === 'move'
-  ).slice(-TRAIL_LENGTH) // 只保留最近的轨迹点
-  
-  if (recentEvents.length > 0) {
-    mouseTrail = recentEvents.map(e => ({
-      x: e.x,
-      y: e.y,
-      time: e.timestamp
-    }))
+const onMouseVisibilityChange = () => {
+  if (!showMouse.value && animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId)
+    animationFrameId = null
+    // 清空画布
+    if (overlayCanvas.value) {
+      const ctx = overlayCanvas.value.getContext('2d')
+      if (ctx) {
+        ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
+      }
+    }
+  } else if (showMouse.value && isPlaying.value) {
+    drawMouseOverlay()
   }
-  
-  // 绘制轨迹
-  if (mouseTrail.length > 1) {
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    
-    // 绘制轨迹线
-    for (let i = 1; i < mouseTrail.length; i++) {
-      const prevPoint = mouseTrail[i - 1]
-      const point = mouseTrail[i]
-      const age = currentTime - point.time
-      const alpha = Math.max(0, Math.min(1, 1 - age / TRAIL_FADE_TIME))
-      
-      // 创建渐变
-      const gradient = ctx.createLinearGradient(
-        prevPoint.x, prevPoint.y,
-        point.x, point.y
-      )
-      const prevAlpha = Math.max(0, Math.min(1, 1 - (currentTime - prevPoint.time) / TRAIL_FADE_TIME))
-      gradient.addColorStop(0, `rgba(76, 175, 80, ${prevAlpha * 0.6})`)
-      gradient.addColorStop(1, `rgba(76, 175, 80, ${alpha * 0.6})`)
-      
-      ctx.strokeStyle = gradient
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(prevPoint.x, prevPoint.y)
-      ctx.lineTo(point.x, point.y)
-      ctx.stroke()
+}
+
+const onAutoLoadJsonChange = () => {
+  if (!autoLoadJson.value) {
+    clearActionOverlay()
+  } else {
+    if (props.videoPath) {
+      autoLoadActionJson(props.videoPath)
     }
   }
 }
@@ -415,10 +538,11 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
 const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
   ctx.save()
   ctx.translate(x, y)
+  ctx.scale(mouseSize.value, mouseSize.value)
   
-  // 绘制鼠标指针轮廓
+  // 绘制鼠标指针轮廓（黑色边框）
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)'
-  ctx.lineWidth = 2
+  ctx.lineWidth = 2 / mouseSize.value
   ctx.beginPath()
   ctx.moveTo(0, 0)
   ctx.lineTo(0, 15)
@@ -427,14 +551,16 @@ const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number) =>
   ctx.closePath()
   ctx.stroke()
   
-  // 填充
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+  // 填充（使用设置的颜色）
+  ctx.fillStyle = mouseColor.value
   ctx.fill()
   
   ctx.restore()
 }
 
 const drawClickEffect = (ctx: CanvasRenderingContext2D, event: MouseEvent) => {
+  if (!showClickEffects.value) return
+  
   const timeDiff = Math.abs(event.timestamp - (videoElement.value?.currentTime || 0) * 1000)
   const progress = Math.min(1, timeDiff / 300)
   const radius = 20 + progress * 30
@@ -468,12 +594,30 @@ const drawClickEffect = (ctx: CanvasRenderingContext2D, event: MouseEvent) => {
 }
 
 watch(() => isPlaying.value, (playing) => {
-  if (playing) {
+  if (playing && showMouse.value) {
     drawMouseOverlay()
   } else {
     if (animationFrameId !== null) {
       cancelAnimationFrame(animationFrameId)
       animationFrameId = null
+    }
+  }
+})
+
+watch(() => showMouse.value, (visible) => {
+  if (visible && isPlaying.value) {
+    drawMouseOverlay()
+  } else {
+    if (animationFrameId !== null) {
+      cancelAnimationFrame(animationFrameId)
+      animationFrameId = null
+    }
+    // 清空画布
+    if (overlayCanvas.value) {
+      const ctx = overlayCanvas.value.getContext('2d')
+      if (ctx) {
+        ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
+      }
     }
   }
 })
@@ -501,6 +645,11 @@ watch(() => props.videoPath, async (newPath, oldPath) => {
       
       // 清空叠加的动作 JSON（保留原始鼠标数据）
       clearActionOverlay()
+      
+      // 如果开启了自动叠加，查找并加载同目录下的 JSON 文件
+      if (autoLoadJson.value) {
+        await autoLoadActionJson(newPath)
+      }
       
       // 重新加载视频
       await loadVideo()
@@ -564,9 +713,16 @@ onUnmounted(() => {
 <style scoped>
 .video-player-view {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   height: 100vh;
   background: #000;
+}
+
+.video-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .video-container {
@@ -576,6 +732,138 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  background: #000;
+}
+
+.settings-section {
+  width: 280px;
+  min-width: 280px;
+  background: rgba(20, 20, 20, 0.95);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.settings-panel {
+  padding: 1.5rem;
+}
+
+.settings-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0 0 1.5rem 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.setting-item {
+  margin-bottom: 1.5rem;
+}
+
+.setting-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+  cursor: pointer;
+}
+
+.setting-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.setting-slider {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  outline: none;
+  cursor: pointer;
+  margin: 0.5rem 0;
+}
+
+.setting-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: #4caf50;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.setting-value {
+  display: block;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.85rem;
+  text-align: right;
+  margin-top: 0.25rem;
+}
+
+.color-options {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.color-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.color-btn:hover {
+  transform: scale(1.1);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.color-btn.active {
+  border-color: #4caf50;
+  box-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
+}
+
+.json-files-list {
+  max-height: 120px;
+  overflow-y: auto;
+  margin: 0.5rem 0;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+}
+
+.json-file-item {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.7);
+  padding: 0.25rem 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-btn {
+  width: 100%;
+  padding: 0.5rem;
+  background: rgba(244, 67, 54, 0.2);
+  border: 1px solid rgba(244, 67, 54, 0.4);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+  margin-top: 0.5rem;
+}
+
+.setting-btn:hover {
+  background: rgba(244, 67, 54, 0.3);
+  border-color: rgba(244, 67, 54, 0.6);
 }
 
 .window-close-btn {

@@ -202,4 +202,6 @@ export const getVideoList = (folderPath?: string): Promise<VideoInfo[]> =>
   invoke('get_video_list', { folderPath: folderPath || null })
 export const openVideoPlayer = (videoPath: string, mouseDataPath: string | null): Promise<void> => 
   invoke('open_video_player', { videoPath, mouseDataPath })
+export const convertMkvToMp4 = (inputPath: string): Promise<string> => 
+  invoke('convert_mkv_to_mp4', { inputPath })
 

@@ -57,7 +57,7 @@
             @loadeddata="onVideoDataLoaded($event)"
             @seeked="onVideoSeeked"
             @canplay="onVideoDataLoaded($event)"
-            @error="(e) => console.error('视频加载错误:', video.name, e)"
+            @error="(e) => onVideoError(e, video)"
           ></video>
           <div v-else class="unplayable-hint">
             MKV 通常无法在 WebView 内直接播放
@@ -112,7 +112,7 @@
             @loadeddata="onVideoDataLoaded($event)"
             @seeked="onVideoSeeked"
             @canplay="onVideoDataLoaded($event)"
-            @error="(e) => console.error('视频加载错误:', video.name, e)"
+            @error="(e) => onVideoError(e, video)"
           ></video>
           <div v-else class="unplayable-hint">
             MKV 通常无法在 WebView 内直接播放
@@ -219,7 +219,8 @@ const loadVideos = async () => {
         if (ext === 'mkv') return ''
         return convertFileSrc(v.path)
       })(),
-      hasMouseData: v.hasMouseData || false
+      hasMouseData: v.hasMouseData || false,
+      mouseDataPath: v.mouseDataPath || (v as any).mouse_data_path || null
     }))
   } catch (error) {
     console.error('Failed to load videos:', error)
@@ -277,6 +278,32 @@ const onVideoSeeked = (event: Event) => {
   }
 }
 
+const onVideoError = (event: Event, video: VideoInfo) => {
+  const videoElement = event.target as HTMLVideoElement
+  const error = videoElement.error
+  if (error) {
+    let errorMsg = `视频加载错误: ${video.name}\n`
+    switch (error.code) {
+      case error.MEDIA_ERR_ABORTED:
+        errorMsg += '错误: 加载被中止'
+        break
+      case error.MEDIA_ERR_NETWORK:
+        errorMsg += '错误: 网络错误'
+        break
+      case error.MEDIA_ERR_DECODE:
+        errorMsg += '错误: 解码失败（可能是编码格式不支持）'
+        break
+      case error.MEDIA_ERR_SRC_NOT_SUPPORTED:
+        errorMsg += '错误: 格式不支持或文件损坏'
+        break
+      default:
+        errorMsg += `错误代码: ${error.code}`
+    }
+    console.error(errorMsg, error)
+    // 不显示 alert，只在控制台输出（避免频繁弹窗）
+  }
+}
+
 const formatDuration = (seconds: number): string => {
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
@@ -316,7 +343,35 @@ const formatSize = (bytes: number): string => {
 const playVideo = async (video: VideoInfo) => {
   try {
     if (video.playable === false) {
-      alert('MKV 在 WebView 内通常无法直接播放，建议先转封装为 MP4（ffmpeg -i input.mkv -c copy output.mp4）')
+      // MKV 文件，自动转换（不显示对话框）
+      try {
+        console.log('自动转换 MKV 文件:', video.name)
+        
+        // 调用转换命令
+        const outputPath = await ipc.convertMkvToMp4(video.path)
+        console.log('转换完成:', outputPath)
+        
+        // 等待文件完全写入（给文件系统一些时间）
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        
+        // 转换完成后，刷新列表并打开转换后的 MP4
+        await refreshVideos()
+        
+        // 再次等待，确保列表已更新
+        await new Promise(resolve => setTimeout(resolve, 500))
+        
+        // 找到转换后的视频（同目录，扩展名改为 .mp4）
+        const convertedVideo = videos.value.find(v => v.path === outputPath)
+        if (convertedVideo) {
+          await ipc.openVideoPlayer(convertedVideo.path, convertedVideo.mouseDataPath || null)
+        } else {
+          // 如果列表还没刷新出来，直接使用输出路径
+          await ipc.openVideoPlayer(outputPath, video.mouseDataPath || null)
+        }
+      } catch (error) {
+        console.error('转换失败:', error)
+        alert('自动转换失败: ' + (error as Error).message + '\n\n请确保已安装 FFmpeg')
+      }
       return
     }
     console.log('播放视频:', video.path, '鼠标数据:', video.mouseDataPath)
