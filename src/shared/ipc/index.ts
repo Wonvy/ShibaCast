@@ -192,6 +192,22 @@ export const onSessionStateChanged = (callback: (state: { active: boolean; pause
   })
 }
 
+// Mouse event interface
+export interface MouseEventPayload {
+  event_type: string
+  x: number
+  y: number
+  timestamp: number
+  button?: string
+  delta?: number
+}
+
+export const onMouseEvent = (callback: (event: MouseEventPayload) => void) => {
+  return listen<MouseEventPayload>('mouse-event', (event) => {
+    callback(event.payload)
+  })
+}
+
 // Video player commands
 export interface VideoInfo {
   path: string

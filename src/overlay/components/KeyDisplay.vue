@@ -554,12 +554,12 @@ watch(maxDisplayCount, (newCount) => {
   /* 关键：使用绝对定位挂载在底部，容器会向上撑开 */
   position: absolute;
   bottom: 0;
-  left: 0;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%); /* 水平居中 */
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  align-items: flex-start;
+  align-items: center; /* 按键整体居中 */
 }
 
 .key-capsule {

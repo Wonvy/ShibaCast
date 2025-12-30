@@ -4,6 +4,7 @@ use crate::core::preset::matcher::PresetMatcher;
 use crate::core::timeline::{TimelineEvent, TimelineWriter};
 use crate::platform::active_app::create_active_app_detector;
 use crate::platform::keyboard_hook::{create_keyboard_hook, ChordDetector, KeyboardHook};
+use crate::platform::mouse_hook::{create_mouse_hook, MouseHook};
 use chrono::Utc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -13,6 +14,7 @@ pub struct SessionService {
     app_state: AppState,
     event_bus: Arc<Mutex<EventBus>>,
     keyboard_hook: Arc<Mutex<Option<Box<dyn KeyboardHook>>>>,
+    mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
     timeline_writer: Arc<Mutex<Option<TimelineWriter>>>,
     preset_matcher: Arc<Mutex<Option<PresetMatcher>>>,
     chord_detector: Arc<Mutex<ChordDetector>>,
@@ -26,6 +28,7 @@ impl SessionService {
             app_state,
             event_bus,
             keyboard_hook: Arc::new(Mutex::new(None)),
+            mouse_hook: Arc::new(Mutex::new(None)),
             timeline_writer: Arc::new(Mutex::new(None)),
             preset_matcher: Arc::new(Mutex::new(None)),
             chord_detector: Arc::new(Mutex::new(chord_detector)),
@@ -51,6 +54,11 @@ impl SessionService {
         let mut hook = create_keyboard_hook();
         hook.start()?;
         *self.keyboard_hook.lock().unwrap() = Some(hook);
+
+        // 启动鼠标监听（用于 Screencast Keys 显示）
+        let mut mouse_hook = create_mouse_hook();
+        mouse_hook.start()?;
+        *self.mouse_hook.lock().unwrap() = Some(mouse_hook);
 
         // 设置会话状态
         *self.app_state.session_active.write().unwrap() = true;
@@ -79,6 +87,11 @@ impl SessionService {
 
         // 停止键盘监听
         if let Some(mut hook) = self.keyboard_hook.lock().unwrap().take() {
+            hook.stop()?;
+        }
+
+        // 停止鼠标监听
+        if let Some(mut hook) = self.mouse_hook.lock().unwrap().take() {
             hook.stop()?;
         }
 
@@ -116,6 +129,7 @@ impl SessionService {
 
     fn start_event_loop(&self) -> Result<(), Box<dyn std::error::Error>> {
         let hook = self.keyboard_hook.clone();
+        let mouse_hook = self.mouse_hook.clone();
         let timeline_writer = self.timeline_writer.clone();
         let event_bus = self.event_bus.clone();
         let preset_matcher = self.preset_matcher.clone();
@@ -221,6 +235,30 @@ impl SessionService {
                                 let _ = event_bus.lock().unwrap().emit(AppEvent::KeyEvent {
                                     event,
                                 });
+                            }
+                        }
+                    }
+                }
+
+                // 处理鼠标事件（用于 Screencast Keys 显示）
+                if let Ok(mouse_hook_guard) = mouse_hook.lock() {
+                    if let Some(mouse_hook_ref) = mouse_hook_guard.as_ref() {
+                        while let Ok(mouse_event) = mouse_hook_ref.receiver().try_recv() {
+                            // 只发送点击、滚轮等操作事件，不发送移动事件
+                            match mouse_event.event_type {
+                                crate::platform::mouse_hook::MouseEventType::Click
+                                | crate::platform::mouse_hook::MouseEventType::DoubleClick
+                                | crate::platform::mouse_hook::MouseEventType::RightClick
+                                | crate::platform::mouse_hook::MouseEventType::MiddleClick
+                                | crate::platform::mouse_hook::MouseEventType::Wheel
+                                | crate::platform::mouse_hook::MouseEventType::WheelHorizontal
+                                | crate::platform::mouse_hook::MouseEventType::XButton1Click
+                                | crate::platform::mouse_hook::MouseEventType::XButton2Click => {
+                                    let _ = event_bus.lock().unwrap().emit(AppEvent::MouseEvent {
+                                        event: mouse_event,
+                                    });
+                                }
+                                _ => {}
                             }
                         }
                     }

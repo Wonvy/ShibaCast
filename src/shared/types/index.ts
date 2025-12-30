@@ -87,5 +87,6 @@ export interface KeyDisplaySettings {
   customHtml?: string
   customCss?: string
   customStyleId?: string  // 当前使用的自定义风格 ID
+  showScreencastKeys?: boolean  // 显示 Screencast Keys（鼠标操作提示），默认 true
 }
 

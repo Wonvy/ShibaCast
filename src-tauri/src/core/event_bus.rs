@@ -1,4 +1,5 @@
 use crate::core::timeline::TimelineEvent;
+use crate::platform::mouse_hook::MouseEvent;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -8,6 +9,9 @@ use tauri::{AppHandle, Emitter, Manager};
 pub enum AppEvent {
     KeyEvent {
         event: TimelineEvent,
+    },
+    MouseEvent {
+        event: MouseEvent,
     },
     ActiveAppChanged {
         app_id: String,
@@ -59,6 +63,16 @@ impl EventBus {
                     // 也发送到主窗口（用于其他组件监听）
                     if let Some(main_window) = app.get_webview_window("main") {
                         main_window.emit("key-event", timeline_event)?;
+                    }
+                }
+                AppEvent::MouseEvent { event: mouse_event } => {
+                    // 发送鼠标事件到 overlay 窗口（用于 Screencast Keys 显示）
+                    if let Some(overlay_window) = app.get_webview_window("overlay") {
+                        overlay_window.emit("mouse-event", mouse_event)?;
+                    }
+                    // 也发送到主窗口
+                    if let Some(main_window) = app.get_webview_window("main") {
+                        main_window.emit("mouse-event", mouse_event)?;
                     }
                 }
                 AppEvent::ActiveAppChanged { app_id, app_name } => {

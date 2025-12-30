@@ -1,28 +1,51 @@
 <template>
   <div class="shortcut-settings">
-    <!-- 按键视觉风格 - 移动到顶部 -->
+    <!-- 视觉风格选项卡 -->
     <div class="config-card-full style-card-full">
       <div class="card-title">
         <SparklesIcon class="icon-xs" />
-        <span>按键视觉风格</span>
+        <span>视觉风格</span>
       </div>
-      <div class="style-layout-vertical">
-        <div class="style-selector-row">
-          <label class="style-label">选择风格：</label>
-          <select 
-            v-model="selectedStyle" 
-            @change="selectStyle(selectedStyle)"
-            class="style-dropdown"
-          >
-            <option 
-              v-for="style in keyDisplayStyles" 
-              :key="style.value"
-              :value="style.value"
+      
+      <!-- 选项卡导航 -->
+      <div class="style-tabs">
+        <button 
+          class="style-tab"
+          :class="{ active: activeStyleTab === 'key' }"
+          @click="activeStyleTab = 'key'"
+        >
+          <CommandLineIcon class="icon-xs" />
+          <span>按键风格</span>
+        </button>
+        <button 
+          class="style-tab"
+          :class="{ active: activeStyleTab === 'mouse' }"
+          @click="activeStyleTab = 'mouse'"
+        >
+          <CursorArrowRaysIcon class="icon-xs" />
+          <span>鼠标风格</span>
+        </button>
+      </div>
+
+      <!-- 按键风格选项卡内容 -->
+      <div v-show="activeStyleTab === 'key'" class="style-tab-content">
+        <div class="style-layout-vertical">
+          <div class="style-selector-row">
+            <label class="style-label">选择风格：</label>
+            <select 
+              v-model="selectedStyle" 
+              @change="selectStyle(selectedStyle)"
+              class="style-dropdown"
             >
-              {{ style.label }}
-            </option>
-          </select>
-        </div>
+              <option 
+                v-for="style in keyDisplayStyles" 
+                :key="style.value"
+                :value="style.value"
+              >
+                {{ style.label }}
+              </option>
+            </select>
+          </div>
 
         <!-- 自定义样式编辑器 -->
         <div v-if="selectedStyle === 'custom' || isCustomStyle(selectedStyle)" class="custom-style-editors">
@@ -176,6 +199,36 @@
           </div>
           <div class="preview-hint">实时风格预览</div>
         </div>
+        </div>
+      </div>
+
+      <!-- 鼠标风格选项卡内容 -->
+      <div v-show="activeStyleTab === 'mouse'" class="style-tab-content">
+        <div class="style-layout-vertical">
+          <div class="style-selector-row">
+            <label class="style-label">鼠标操作显示风格：</label>
+            <select 
+              v-model="mouseDisplayStyle" 
+              @change="selectMouseStyle(mouseDisplayStyle)"
+              class="style-dropdown"
+            >
+              <option value="default">默认</option>
+              <option value="minimal">简约</option>
+              <option value="detailed">详细</option>
+              <option value="icon">图标</option>
+            </select>
+          </div>
+          
+          <div class="style-preview-box">
+            <div class="preview-stage preview-mouse-default">
+              <div class="mouse-preview-item">
+                <div class="mouse-preview-icon">🖱️</div>
+                <div class="mouse-preview-action">左键</div>
+              </div>
+            </div>
+            <div class="preview-hint">鼠标操作风格预览</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -287,6 +340,19 @@
             </div>
           </div>
         </div>
+        <div class="param-item param-item-toggle">
+          <label class="param-label-toggle">
+            <span>显示鼠标操作提示（Screencast Keys）</span>
+            <span class="param-hint">在按键显示中同时显示鼠标点击、滚轮等操作</span>
+          </label>
+          <label class="toggle">
+            <input 
+              type="checkbox" 
+              v-model="showScreencastKeys"
+            />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -313,7 +379,8 @@ import {
   Cog6ToothIcon,
   ArrowDownTrayIcon,
   PencilIcon,
-  TrashIcon
+  TrashIcon,
+  CursorArrowRaysIcon
 } from '@heroicons/vue/24/outline'
 import { emit as emitEvent } from '@tauri-apps/api/event'
 
@@ -332,11 +399,33 @@ const {
   currentCustomStyleId: currentCustomStyleIdRef
 } = storeToRefs(settingsStore)
 
+// 使用 ref 来存储 showScreencastKeys，并同步到 store
+const showScreencastKeys = ref(settingsStore.showScreencastKeys ?? true)
+
+// 监听变化并同步到 store
+watch(showScreencastKeys, (newValue) => {
+  if (settingsStore && typeof settingsStore.setShowScreencastKeys === 'function') {
+    settingsStore.setShowScreencastKeys(newValue)
+    // 发送事件通知其他组件
+    emitEvent('screencast-keys-changed', {
+      enabled: newValue
+    })
+  }
+}, { immediate: false })
+
+// 监听 store 的变化（如果从其他地方更新）
+watch(() => settingsStore.showScreencastKeys, (newValue) => {
+  if (newValue !== undefined && showScreencastKeys.value !== newValue) {
+    showScreencastKeys.value = newValue
+  }
+})
+
 const fadeOutDurationMs = computed(() => `${fadeOutDuration.value}ms`)
 
 const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
+const activeStyleTab = ref<'key' | 'mouse'>('key')
 
 // 自定义风格管理
 const showSaveDialog = ref(false)
@@ -353,6 +442,9 @@ watch(visualParams, () => {
     fadeOutDuration: fadeOutDuration.value
   })
 })
+
+// 注意：showScreencastKeys 的 setter 已经处理了设置和事件发送
+// 不需要额外的 watch 或 change 处理器
 
 // 监听自定义样式变化
 watch([customHtml, customCss], () => {
@@ -477,6 +569,8 @@ const formatDate = (timestamp: number) => {
 }
 
 
+const mouseDisplayStyle = ref('default')
+
 const selectStyle = async (style: KeyDisplayStyle) => {
   selectedStyle.value = style
   settingsStore.setKeyDisplayStyle(style)
@@ -493,6 +587,11 @@ const selectStyle = async (style: KeyDisplayStyle) => {
   }
   
   await emitEvent('style-changed', { style })
+}
+
+const selectMouseStyle = (style: string) => {
+  console.log('Mouse style selected:', style)
+  // TODO: 实现鼠标风格设置
 }
 
 const handleStart = async () => {
@@ -557,7 +656,8 @@ onUnmounted(() => {
   height: 100%;
   padding: 0.6rem;
   background: var(--bg-primary);
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 /* Top Control Bar */
@@ -1317,8 +1417,8 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 /* Visual Parameters */
 .visual-params-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
   padding: 1rem;
 }
 
@@ -1345,6 +1445,13 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   background: var(--bg-elevated);
 }
 
+.param-item-toggle {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .param-label {
   font-size: 0.8rem;
   color: var(--text-primary);
@@ -1352,6 +1459,71 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.param-label-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.param-label-toggle span:first-child {
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.param-hint {
+  font-size: 0.7rem;
+  color: var(--text-tertiary);
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.toggle {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle .slider {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-tertiary);
+  border-radius: 24px;
+  transition: 0.3s;
+  border: 1px solid var(--border);
+}
+
+.toggle .slider::before {
+  content: "";
+  position: absolute;
+  height: 18px;
+  width: 18px;
+  left: 2px;
+  top: 2px;
+  background: var(--text-tertiary);
+  border-radius: 50%;
+  transition: 0.3s;
+}
+
+.toggle input:checked + .slider {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toggle input:checked + .slider::before {
+  transform: translateX(20px);
+  background: white;
 }
 
 .param-control {
@@ -1462,4 +1634,79 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 .custom-scrollbar::-webkit-scrollbar { width: 5px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
+
+/* 快捷键设置滚动条样式 */
+.shortcut-settings::-webkit-scrollbar {
+  width: 8px;
+}
+
+.shortcut-settings::-webkit-scrollbar-track {
+  background: var(--bg-secondary);
+  border-radius: 4px;
+}
+
+.shortcut-settings::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.shortcut-settings::-webkit-scrollbar-thumb:hover {
+  background: var(--border-hover);
+}
+
+/* 风格选项卡样式 */
+.style-tabs {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-tertiary);
+}
+
+.style-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-tertiary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.style-tab:hover {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.style-tab.active {
+  background: var(--accent);
+  color: white;
+}
+
+.style-tab-content {
+  padding: 0.6rem;
+}
+
+.mouse-preview-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+.mouse-preview-icon {
+  font-size: 2rem;
+}
+
+.mouse-preview-action {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  font-weight: 500;
+}
 </style>

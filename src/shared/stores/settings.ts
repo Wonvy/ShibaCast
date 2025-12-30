@@ -29,6 +29,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const opacity = ref<number>(
     Number(localStorage.getItem('keyOpacity')) || 0.95
   )
+  
+  // Screencast Keys 显示设置
+  const showScreencastKeys = ref<boolean>(
+    localStorage.getItem('showScreencastKeys') !== null
+      ? localStorage.getItem('showScreencastKeys') === 'true'
+      : true  // 默认开启
+  )
 
   // 自定义样式默认值
   const DEFAULT_HTML = '<div class="custom-key-bubble">\n  <div class="keys">{{keys}}</div>\n  <div class="label">{{label}}</div>\n</div>'
@@ -75,6 +82,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const setOpacity = (op: number) => {
     opacity.value = op
     localStorage.setItem('keyOpacity', String(op))
+  }
+
+  const setShowScreencastKeys = (show: boolean) => {
+    showScreencastKeys.value = show
+    localStorage.setItem('showScreencastKeys', String(show))
   }
 
   const setCustomHtml = (html: string) => {
@@ -211,6 +223,7 @@ export const useSettingsStore = defineStore('settings', () => {
     opacity: opacity.value,
     customHtml: customHtml.value,
     customCss: customCss.value,
+    showScreencastKeys: showScreencastKeys.value,
   })
 
   return {
@@ -223,6 +236,7 @@ export const useSettingsStore = defineStore('settings', () => {
     opacity,
     customHtml,
     customCss,
+    showScreencastKeys,
     setKeyDisplayStyle,
     setOverlayLocked,
     setDisplayDuration,
@@ -232,6 +246,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setOpacity,
     setCustomHtml,
     setCustomCss,
+    setShowScreencastKeys,
     resetCustomStyle,
     customStyles,
     currentCustomStyleId,

@@ -55,6 +55,14 @@
         <div class="action-separator"></div>
         <div class="action-text">{{ actionDescription }}</div>
       </div>
+      
+      <!-- 占位提示：当没有任何内容时显示 -->
+      <div v-if="activeKeys.length === 0 && !activeMouseAction && modifierKeys.length === 0 && !actionDescription" class="placeholder-hint">
+        <div class="placeholder-icon">🖱️</div>
+        <div class="placeholder-text">等待鼠标操作...</div>
+        <!-- 测试按钮 -->
+        <button @click.stop="testMouseEvent" class="test-button">测试显示</button>
+      </div>
     </div>
   </div>
 </template>
@@ -86,12 +94,41 @@ const activeMouseAction = ref<string | null>(null)
 const activeMouseActionLabel = ref('')
 const modifierKeys = ref<string[]>([])
 const actionDescription = ref('')
+const debugMode = ref(false) // 禁用调试模式
+const isVisible = ref(true)
 
 // 从鼠标事件中提取操作
 let clearTimeoutId: number | null = null
 
+// 测试鼠标事件显示
+const testMouseEvent = () => {
+  console.log('[ScreencastKeysDisplay] Test button clicked')
+  processMouseEvent({
+    event_type: 'click',
+    x: 100,
+    y: 100,
+    timestamp: Date.now(),
+    button: 'left'
+  })
+}
+
 const processMouseEvent = (event: any) => {
+  console.log('[ScreencastKeysDisplay] processMouseEvent called:', event)
+  console.log('[ScreencastKeysDisplay] enabled:', props.enabled)
+  console.log('[ScreencastKeysDisplay] containerRef:', containerRef.value)
+  
+  if (!props.enabled) {
+    console.warn('[ScreencastKeysDisplay] Component is disabled, ignoring event')
+    return
+  }
+  
+  if (!containerRef.value) {
+    console.warn('[ScreencastKeysDisplay] Container ref is null')
+    return
+  }
+  
   const eventType = (event.event_type || '').toLowerCase()
+  console.log('[ScreencastKeysDisplay] Event type:', eventType)
   
   // 清除之前的定时器
   if (clearTimeoutId !== null) {
@@ -100,6 +137,7 @@ const processMouseEvent = (event: any) => {
   }
   
   if (eventType === 'click' || eventType === 'double_click' || eventType === 'doubleclick') {
+    console.log('[ScreencastKeysDisplay] Processing click event')
     activeMouseAction.value = 'left'
     activeMouseActionLabel.value = eventType.includes('double') ? '双击' : '左键'
     actionDescription.value = eventType.includes('double') ? '双击' : '点击'
@@ -213,11 +251,40 @@ const handleMouseUp = () => {
 
 watch(() => props.position, (newPos) => {
   currentPosition.value = { ...newPos }
+  console.log('[ScreencastKeysDisplay] Position updated:', newPos)
 }, { deep: true })
 
+watch(() => props.enabled, (enabled) => {
+  console.log('[ScreencastKeysDisplay] Enabled changed:', enabled)
+  isVisible.value = enabled
+  if (enabled && containerRef.value) {
+    const rect = containerRef.value.getBoundingClientRect()
+    console.log('[ScreencastKeysDisplay] Container bounds:', rect)
+    console.log('[ScreencastKeysDisplay] Container computed style:', window.getComputedStyle(containerRef.value))
+  }
+})
+
 onMounted(() => {
+  console.log('[ScreencastKeysDisplay] Component mounted')
+  console.log('[ScreencastKeysDisplay] Initial enabled:', props.enabled)
+  console.log('[ScreencastKeysDisplay] Initial position:', props.position)
+  
   window.addEventListener('mousemove', handleMouseMove)
   window.addEventListener('mouseup', handleMouseUp)
+  
+  // 延迟检查可见性
+  setTimeout(() => {
+    if (containerRef.value) {
+      const rect = containerRef.value.getBoundingClientRect()
+      const style = window.getComputedStyle(containerRef.value)
+      console.log('[ScreencastKeysDisplay] Mount check - bounds:', rect)
+      console.log('[ScreencastKeysDisplay] Mount check - display:', style.display)
+      console.log('[ScreencastKeysDisplay] Mount check - visibility:', style.visibility)
+      console.log('[ScreencastKeysDisplay] Mount check - opacity:', style.opacity)
+      console.log('[ScreencastKeysDisplay] Mount check - z-index:', style.zIndex)
+      isVisible.value = rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity) > 0
+    }
+  }, 100)
 })
 
 onUnmounted(() => {
@@ -233,11 +300,35 @@ defineExpose({
 <style scoped>
 .screencast-keys-display {
   position: absolute;
-  z-index: 10;
+  z-index: 99999 !important; /* 确保在最上层 */
   pointer-events: auto;
   user-select: none;
   cursor: move;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* 确保可见性 */
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  /* 确保有最小尺寸 */
+  min-width: 120px;
+  min-height: 40px;
+}
+
+/* 调试信息样式 */
+.debug-info {
+  position: absolute;
+  top: -80px;
+  left: 0;
+  background: rgba(0, 0, 0, 0.9);
+  color: #00ff00;
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-family: monospace;
+  z-index: 100000;
+  border: 1px solid #00ff00;
+  white-space: pre-line;
+  pointer-events: none;
 }
 
 .screencast-keys-display.dragging {
@@ -245,13 +336,17 @@ defineExpose({
 }
 
 .keys-container {
-  background: rgba(26, 26, 26, 0.85);
+  background: rgba(26, 26, 26, 0.95) !important;
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important; /* 改为白色半透明边框 */
   border-radius: 6px;
   padding: 8px 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important; /* 移除绿色发光效果 */
   min-width: 120px;
+  /* 确保可见性 */
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
 }
 
 .keys-column {
@@ -276,10 +371,12 @@ defineExpose({
 }
 
 .mouse-row {
-  display: flex;
+  display: flex !important;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+  visibility: visible !important;
+  opacity: 1 !important;
 }
 
 .mouse-icon-wrapper {
@@ -293,7 +390,7 @@ defineExpose({
 .mouse-icon {
   width: 24px;
   height: 24px;
-  stroke: #ffffff;
+  stroke: #ffffff !important; /* 改为白色 */
   fill: none;
 }
 
@@ -337,6 +434,47 @@ defineExpose({
   font-size: 11px;
   color: rgba(255, 255, 255, 0.7);
   font-style: italic;
+}
+
+.placeholder-hint {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  min-height: 60px;
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.placeholder-icon {
+  font-size: 24px;
+  opacity: 0.5;
+}
+
+.placeholder-text {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+}
+
+.test-button {
+  margin-top: 8px;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+  pointer-events: auto;
+}
+
+.test-button:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.3);
 }
 </style>
 

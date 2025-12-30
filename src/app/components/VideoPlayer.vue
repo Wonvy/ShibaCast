@@ -226,6 +226,8 @@ import {
   ArrowsPointingOutIcon
 } from '@heroicons/vue/24/outline'
 import ScreencastKeysDisplay from './ScreencastKeysDisplay.vue'
+import { useSettingsStore } from '@/shared/stores/settings'
+import { listen } from '@tauri-apps/api/event'
 
 interface MouseEvent {
   event_type: string
@@ -263,7 +265,10 @@ const mouseColor = ref('#ffffff') // 固定为白色，不再显示颜色选择�
 const showClickEffects = ref(true)
 const showLeftClickEffect = ref(true)
 const showRightClickEffect = ref(true)
-const showScreencastKeys = ref(true)  // Screencast Keys 显示（默认开启）
+
+// 从 settings store 读取 Screencast Keys 设置
+const settingsStore = useSettingsStore()
+const showScreencastKeys = computed(() => settingsStore.showScreencastKeys)
 const screencastKeysPosition = ref({ x: 20, y: 20 }) // 默认左下角位置
 
 let baseMouseEvents: MouseEvent[] = []
@@ -627,6 +632,9 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
         return currDiff < prevDiff ? curr : prev
       })
       screencastKeysRef.value?.processMouseEvent(closestEvent)
+    } else {
+      // 如果没有点击事件，尝试显示最近的移动事件（仅用于调试）
+      // 注意：ScreencastKeysDisplay 组件不会处理 move 事件，所以这里不会显示
     }
   }
   
@@ -1027,6 +1035,12 @@ onMounted(async () => {
   
   // 加载 Screencast Keys 位置
   loadScreencastKeysPosition()
+
+  // 监听 Screencast Keys 设置变化
+  await listen<{ enabled: boolean }>('screencast-keys-changed', (event) => {
+    // 设置已通过 computed 自动更新，这里只需要确保组件响应
+    console.log('Screencast Keys 设置已更新:', event.payload.enabled)
+  })
 
   window.addEventListener('keydown', onKeyDown)
 })
