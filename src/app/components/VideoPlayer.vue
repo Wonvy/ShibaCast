@@ -32,6 +32,14 @@
           :width="canvasWidth"
           :height="canvasHeight"
         ></canvas>
+        
+        <!-- Screencast Keys 显示 -->
+        <ScreencastKeysDisplay
+          ref="screencastKeysRef"
+          :enabled="showScreencastKeys"
+          :position="screencastKeysPosition"
+          @position-change="onScreencastKeysPositionChange"
+        />
       </div>
 
       <!-- 控制栏 -->
@@ -112,8 +120,8 @@
           <input 
             type="range" 
             v-model.number="mouseSize"
-            min="0.5"
-            max="2"
+            min="0.1"
+            max="5"
             step="0.1"
             class="setting-slider"
           />
@@ -121,17 +129,20 @@
         </div>
 
         <div class="setting-item" v-if="showMouse">
-          <label class="setting-label">鼠标颜色</label>
-          <div class="color-options">
-            <button 
-              v-for="color in mouseColors"
-              :key="color.name"
-              class="color-btn"
-              :class="{ active: mouseColor === color.value }"
-              :style="{ backgroundColor: color.value }"
-              @click="mouseColor = color.value"
-              :title="color.name"
-            ></button>
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="showScreencastKeys"
+            />
+            <span>显示键盘鼠标操作（Screencast Keys）</span>
+          </label>
+        </div>
+        
+        <div class="setting-item" v-if="showMouse && showScreencastKeys">
+          <label class="setting-label">位置调整</label>
+          <div class="position-controls">
+            <button @click="resetScreencastKeysPosition" class="position-btn">重置位置</button>
+            <span class="position-hint">（可在视频上拖拽移动）</span>
           </div>
         </div>
 
@@ -143,6 +154,32 @@
             />
             <span>显示点击效果</span>
           </label>
+        </div>
+
+        <div class="setting-item" v-if="showMouse && showClickEffects">
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="showLeftClickEffect"
+            />
+            <span>左键点击效果</span>
+          </label>
+          <div class="effect-preview">
+            <canvas ref="leftClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
+          </div>
+        </div>
+
+        <div class="setting-item" v-if="showMouse && showClickEffects">
+          <label class="setting-label">
+            <input 
+              type="checkbox" 
+              v-model="showRightClickEffect"
+            />
+            <span>右键点击效果</span>
+          </label>
+          <div class="effect-preview">
+            <canvas ref="rightClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
+          </div>
         </div>
 
         <div class="setting-item">
@@ -188,6 +225,7 @@ import {
   PauseIcon,
   ArrowsPointingOutIcon
 } from '@heroicons/vue/24/outline'
+import ScreencastKeysDisplay from './ScreencastKeysDisplay.vue'
 
 interface MouseEvent {
   event_type: string
@@ -205,6 +243,9 @@ const props = defineProps<{
 
 const videoElement = ref<HTMLVideoElement | null>(null)
 const overlayCanvas = ref<HTMLCanvasElement | null>(null)
+const leftClickPreviewCanvas = ref<HTMLCanvasElement | null>(null)
+const rightClickPreviewCanvas = ref<HTMLCanvasElement | null>(null)
+const screencastKeysRef = ref<InstanceType<typeof ScreencastKeysDisplay> | null>(null)
 const videoUrl = ref('')
 const overlayFiles = ref<string[]>([])
 const autoLoadJson = ref(true) // 默认开启自动叠加 JSON
@@ -218,20 +259,17 @@ const viewMode = ref<'contain' | 'cover' | 'original'>('contain')
 // 鼠标设置
 const showMouse = ref(true)
 const mouseSize = ref(1.0)
-const mouseColor = ref('#ffffff')
+const mouseColor = ref('#ffffff') // 固定为白色，不再显示颜色选择器
 const showClickEffects = ref(true)
-
-const mouseColors = [
-  { name: '白色', value: '#ffffff' },
-  { name: '绿色', value: '#4caf50' },
-  { name: '蓝色', value: '#2196f3' },
-  { name: '红色', value: '#f44336' },
-  { name: '黄色', value: '#ffeb3b' }
-]
+const showLeftClickEffect = ref(true)
+const showRightClickEffect = ref(true)
+const showScreencastKeys = ref(true)  // Screencast Keys 显示（默认开启）
+const screencastKeysPosition = ref({ x: 20, y: 20 }) // 默认左下角位置
 
 let baseMouseEvents: MouseEvent[] = []
 let extraMouseEvents: MouseEvent[] = []
 let mouseEvents: MouseEvent[] = []
+let moveEvents: MouseEvent[] = []
 let animationFrameId: number | null = null
 
 const placeholderHint = computed(() => {
@@ -245,6 +283,7 @@ const placeholderHint = computed(() => {
 
 const recomputeMouseEvents = () => {
   mouseEvents = [...baseMouseEvents, ...extraMouseEvents].sort((a, b) => a.timestamp - b.timestamp)
+  moveEvents = mouseEvents.filter(e => e.event_type === 'move')
 }
 
 const closeWindow = async () => {
@@ -507,12 +546,28 @@ const onAutoLoadJsonChange = () => {
   }
 }
 
+const findCurrentMoveEvent = (currentTimeMs: number): MouseEvent | null => {
+  if (moveEvents.length === 0) return null
+  // 二分：找最后一个 timestamp <= currentTimeMs
+  let lo = 0
+  let hi = moveEvents.length - 1
+  let ans = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const t = moveEvents[mid].timestamp
+    if (t <= currentTimeMs) {
+      ans = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  // 如果当前时间早于第一条 move，则用第一条（保证“第一次打开”也尽快能显示指针）
+  return moveEvents[ans >= 0 ? ans : 0]
+}
+
 const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => {
-  // 找到当前时间附近的鼠标事件
-  const currentEvent = mouseEvents.find(e => 
-    Math.abs(e.timestamp - currentTime) < 100 && 
-    e.event_type === 'move'
-  )
+  const currentEvent = findCurrentMoveEvent(currentTime)
   
   if (currentEvent) {
     // 绘制鼠标指针
@@ -522,13 +577,58 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
   // 绘制点击效果（在点击时间附近显示）
   const clickEvents = mouseEvents.filter(e => {
     const timeDiff = Math.abs(e.timestamp - currentTime)
+    const eventType = e.event_type.toLowerCase()
     return (
-      (e.event_type === 'click' || 
-       e.event_type === 'double_click' || 
-       e.event_type === 'right_click') &&
+      (eventType === 'click' || 
+       eventType === 'double_click' || 
+       eventType === 'doubleclick' ||
+       eventType === 'right_click' ||
+       eventType === 'rightclick' ||
+       eventType === 'wheel' ||
+       eventType === 'wheel_horizontal' ||
+       eventType === 'wheelhorizontal' ||
+       eventType === 'x_button1_click' ||
+       eventType === 'xbutton1click' ||
+       eventType === 'x_button2_click' ||
+       eventType === 'xbutton2click') &&
       timeDiff < 300 // 显示300ms
     )
   })
+  
+  // 处理 Screencast Keys 显示
+  if (showScreencastKeys.value && screencastKeysRef.value) {
+    // 优先查找点击事件（click, double_click, right_click, wheel等）
+    const clickEventsForKeys = mouseEvents.filter(e => {
+      const timeDiff = Math.abs(e.timestamp - currentTime)
+      const eventType = e.event_type.toLowerCase()
+      return (
+        (eventType === 'click' || 
+         eventType === 'double_click' || 
+         eventType === 'doubleclick' ||
+         eventType === 'right_click' ||
+         eventType === 'rightclick' ||
+         eventType === 'wheel' ||
+         eventType === 'wheel_horizontal' ||
+         eventType === 'wheelhorizontal' ||
+         eventType === 'x_button1_click' ||
+         eventType === 'xbutton1click' ||
+         eventType === 'x_button2_click' ||
+         eventType === 'xbutton2click') &&
+        timeDiff < 500 // 500ms内的操作
+      )
+    })
+    
+    // 如果有点击事件，优先显示点击事件
+    if (clickEventsForKeys.length > 0) {
+      // 找到最接近当前时间的事件
+      const closestEvent = clickEventsForKeys.reduce((prev, curr) => {
+        const prevDiff = Math.abs(prev.timestamp - currentTime)
+        const currDiff = Math.abs(curr.timestamp - currentTime)
+        return currDiff < prevDiff ? curr : prev
+      })
+      screencastKeysRef.value?.processMouseEvent(closestEvent)
+    }
+  }
   
   clickEvents.forEach(event => {
     drawClickEffect(ctx, event)
@@ -540,26 +640,100 @@ const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number) =>
   ctx.translate(x, y)
   ctx.scale(mouseSize.value, mouseSize.value)
   
-  // 绘制鼠标指针轮廓（黑色边框）
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)'
-  ctx.lineWidth = 2 / mouseSize.value
+  // 优化的标准鼠标指针：更精致的外观
+  const pointerSize = 16
+  
+  // 外阴影
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
+  ctx.shadowBlur = 2 / mouseSize.value
+  ctx.shadowOffsetX = 1 / mouseSize.value
+  ctx.shadowOffsetY = 1 / mouseSize.value
+  
+  // 绘制鼠标指针轮廓（更平滑的曲线）
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)'
+  ctx.lineWidth = 2.5 / mouseSize.value
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  
   ctx.beginPath()
+  // 箭头尖端
   ctx.moveTo(0, 0)
-  ctx.lineTo(0, 15)
-  ctx.lineTo(8, 12)
-  ctx.lineTo(3, 3)
+  // 左侧
+  ctx.lineTo(-2, pointerSize * 0.6)
+  ctx.lineTo(-3, pointerSize * 0.75)
+  ctx.lineTo(-1, pointerSize * 0.9)
+  // 底部
+  ctx.lineTo(pointerSize * 0.4, pointerSize)
+  ctx.lineTo(pointerSize * 0.55, pointerSize * 0.85)
+  // 右侧
+  ctx.lineTo(pointerSize * 0.7, pointerSize * 0.7)
+  ctx.lineTo(pointerSize * 0.5, pointerSize * 0.5)
   ctx.closePath()
   ctx.stroke()
   
-  // 填充（使用设置的颜色）
-  ctx.fillStyle = mouseColor.value
+  // 重置阴影
+  ctx.shadowColor = 'transparent'
+  ctx.shadowBlur = 0
+  ctx.shadowOffsetX = 0
+  ctx.shadowOffsetY = 0
+  
+  // 填充（使用设置的颜色，带渐变）
+  const gradient = ctx.createLinearGradient(0, 0, pointerSize * 0.5, pointerSize)
+  const color = mouseColor.value
+  const r = parseInt(color.slice(1, 3), 16)
+  const g = parseInt(color.slice(3, 5), 16)
+  const b = parseInt(color.slice(5, 7), 16)
+  
+  gradient.addColorStop(0, color)
+  gradient.addColorStop(1, `rgba(${Math.max(0, r - 20)}, ${Math.max(0, g - 20)}, ${Math.max(0, b - 20)}, 0.95)`)
+  
+  ctx.fillStyle = gradient
+  ctx.fill()
+  
+  // 高光效果
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(pointerSize * 0.2, pointerSize * 0.3)
+  ctx.lineTo(pointerSize * 0.15, pointerSize * 0.25)
+  ctx.closePath()
   ctx.fill()
   
   ctx.restore()
 }
 
+// Screencast Keys 位置管理
+const onScreencastKeysPositionChange = (position: { x: number; y: number }) => {
+  screencastKeysPosition.value = position
+  // 可以保存到 localStorage
+  localStorage.setItem('screencast_keys_position', JSON.stringify(position))
+}
+
+const resetScreencastKeysPosition = async () => {
+  // 重置到左下角
+  await nextTick()
+  const container = videoElement.value?.parentElement
+  if (container) {
+    const rect = container.getBoundingClientRect()
+    screencastKeysPosition.value = { x: 20, y: rect.height - 120 }
+    localStorage.setItem('screencast_keys_position', JSON.stringify(screencastKeysPosition.value))
+  } else {
+    // 如果容器还没准备好，使用默认值
+    screencastKeysPosition.value = { x: 20, y: 20 }
+  }
+}
+
 const drawClickEffect = (ctx: CanvasRenderingContext2D, event: MouseEvent) => {
   if (!showClickEffects.value) return
+  
+  const eventType = event.event_type.toLowerCase()
+  
+  // 检查是否应该显示该类型的点击效果
+  if (eventType === 'click' || eventType === 'double_click' || eventType === 'doubleclick') {
+    if (!showLeftClickEffect.value) return
+  } else if (eventType === 'right_click' || eventType === 'rightclick') {
+    if (!showRightClickEffect.value) return
+  }
   
   const timeDiff = Math.abs(event.timestamp - (videoElement.value?.currentTime || 0) * 1000)
   const progress = Math.min(1, timeDiff / 300)
@@ -569,26 +743,84 @@ const drawClickEffect = (ctx: CanvasRenderingContext2D, event: MouseEvent) => {
   ctx.save()
   ctx.globalAlpha = alpha
   
-  // 根据事件类型选择颜色
+  // 根据事件类型选择颜色和动画效果
   let color = '#4caf50' // 默认绿色（左键）
-  if (event.event_type === 'right_click') {
-    color = '#f44336' // 红色（右键）
-  } else if (event.event_type === 'double_click') {
+  let effectType = 'ripple' // 默认波纹效果
+  
+  if (eventType === 'right_click' || eventType === 'rightclick') {
+    color = '#ff5252' // 更鲜艳的红色（右键）- 确保与左键有明显区别
+  } else if (eventType === 'double_click' || eventType === 'doubleclick') {
     color = '#2196f3' // 蓝色（双击）
+  } else if (eventType === 'wheel' || eventType === 'wheel_horizontal' || eventType === 'wheelhorizontal') {
+    color = '#ff9800' // 橙色（滚轮）
+    effectType = 'circle'
+  } else if (eventType === 'x_button1_click' || eventType === 'xbutton1click' || 
+             eventType === 'x_button2_click' || eventType === 'xbutton2click') {
+    color = '#9c27b0' // 紫色（侧键）
   }
   
-  // 绘制点击波纹效果
-  ctx.strokeStyle = color
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.arc(event.x, event.y, radius, 0, Math.PI * 2)
-  ctx.stroke()
-  
-  // 绘制中心点
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.arc(event.x, event.y, 5, 0, Math.PI * 2)
-  ctx.fill()
+  // 绘制点击动画效果
+  if (effectType === 'ripple') {
+    // 波纹效果：多个同心圆
+    for (let i = 0; i < 3; i++) {
+      const delay = i * 0.2
+      const adjustedProgress = Math.max(0, Math.min(1, progress - delay))
+      if (adjustedProgress <= 0) continue
+      
+      const r = 15 + adjustedProgress * 35
+      const a = (1 - adjustedProgress) * 0.6
+      
+      ctx.globalAlpha = a
+      ctx.strokeStyle = color
+      ctx.lineWidth = 3 - adjustedProgress * 2
+      ctx.beginPath()
+      ctx.arc(event.x, event.y, r, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    
+    // 中心点
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(event.x, event.y, 5, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (effectType === 'circle') {
+    // 圆形效果（用于滚轮）
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(event.x, event.y, 8 + progress * 5, 0, Math.PI * 2)
+    ctx.fill()
+    
+      // 滚轮方向指示
+      if (event.delta) {
+        ctx.strokeStyle = color
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        const eventType = event.event_type.toLowerCase()
+        if (eventType === 'wheel_horizontal' || eventType === 'wheelhorizontal') {
+        // 水平滚轮：左右箭头
+        ctx.moveTo(event.x - 12, event.y)
+        ctx.lineTo(event.x - 6, event.y - 4)
+        ctx.moveTo(event.x - 12, event.y)
+        ctx.lineTo(event.x - 6, event.y + 4)
+        ctx.moveTo(event.x + 12, event.y)
+        ctx.lineTo(event.x + 6, event.y - 4)
+        ctx.moveTo(event.x + 12, event.y)
+        ctx.lineTo(event.x + 6, event.y + 4)
+      } else {
+        // 垂直滚轮：上下箭头
+        ctx.moveTo(event.x, event.y - 12)
+        ctx.lineTo(event.x - 4, event.y - 6)
+        ctx.moveTo(event.x, event.y - 12)
+        ctx.lineTo(event.x + 4, event.y - 6)
+        ctx.moveTo(event.x, event.y + 12)
+        ctx.lineTo(event.x - 4, event.y + 6)
+        ctx.moveTo(event.x, event.y + 12)
+        ctx.lineTo(event.x + 4, event.y + 6)
+      }
+      ctx.stroke()
+    }
+  }
   
   ctx.restore()
 }
@@ -630,6 +862,87 @@ watch(() => currentTime.value, () => {
     }
   }
 })
+
+// 绘制点击效果预览图
+const drawClickEffectPreview = (canvas: HTMLCanvasElement | null, isRightClick: boolean) => {
+  if (!canvas) return
+  
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  
+  // 清空画布
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  
+  const centerX = canvas.width / 2
+  const centerY = canvas.height / 2
+  const color = isRightClick ? '#ff5252' : '#4caf50'
+  
+  // 绘制多个波纹效果（模拟动画）
+  for (let i = 0; i < 3; i++) {
+    const progress = 0.3 + i * 0.25
+    const radius = 8 + progress * 12
+    const alpha = (1 - progress) * 0.6
+    
+    ctx.globalAlpha = alpha
+    ctx.strokeStyle = color
+    ctx.lineWidth = 2.5 - progress * 1.5
+    ctx.beginPath()
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  
+  // 绘制中心点
+  ctx.globalAlpha = 1
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(centerX, centerY, 4, 0, Math.PI * 2)
+  ctx.fill()
+  
+  // 添加外圈高光
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1
+  ctx.globalAlpha = 0.8
+  ctx.beginPath()
+  ctx.arc(centerX, centerY, 6, 0, Math.PI * 2)
+  ctx.stroke()
+}
+
+
+// 监听设置变化，更新预览图
+watch([showLeftClickEffect, showRightClickEffect, showClickEffects], () => {
+  if (showClickEffects.value) {
+    if (showLeftClickEffect.value && leftClickPreviewCanvas.value) {
+      drawClickEffectPreview(leftClickPreviewCanvas.value, false)
+    } else if (leftClickPreviewCanvas.value) {
+      const ctx = leftClickPreviewCanvas.value.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, leftClickPreviewCanvas.value.width, leftClickPreviewCanvas.value.height)
+    }
+    
+    if (showRightClickEffect.value && rightClickPreviewCanvas.value) {
+      drawClickEffectPreview(rightClickPreviewCanvas.value, true)
+    } else if (rightClickPreviewCanvas.value) {
+      const ctx = rightClickPreviewCanvas.value.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, rightClickPreviewCanvas.value.width, rightClickPreviewCanvas.value.height)
+    }
+  }
+}, { immediate: true })
+
+// 加载保存的 Screencast Keys 位置
+const loadScreencastKeysPosition = () => {
+  const saved = localStorage.getItem('screencast_keys_position')
+  if (saved) {
+    try {
+      screencastKeysPosition.value = JSON.parse(saved)
+    } catch (e) {
+      console.warn('Failed to load screencast keys position:', e)
+      // 如果加载失败，使用默认位置
+      screencastKeysPosition.value = { x: 20, y: 20 }
+    }
+  } else {
+    // 默认位置：左下角（稍后在视频加载后更新）
+    screencastKeysPosition.value = { x: 20, y: 20 }
+  }
+}
 
 // 监听 videoPath 变化，重新加载视频
 watch(() => props.videoPath, async (newPath, oldPath) => {
@@ -685,6 +998,11 @@ watch(() => props.mouseDataPath, async (newPath) => {
   }
 }, { immediate: true })
 
+// 键盘事件处理
+const onKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') closeWindow()
+}
+
 onMounted(async () => {
   if (props.videoPath) {
     await loadVideo()
@@ -696,16 +1014,28 @@ onMounted(async () => {
     }
   }
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') closeWindow()
+  // 初始化预览图
+  await nextTick()
+  if (showClickEffects.value) {
+    if (showLeftClickEffect.value && leftClickPreviewCanvas.value) {
+      drawClickEffectPreview(leftClickPreviewCanvas.value, false)
+    }
+    if (showRightClickEffect.value && rightClickPreviewCanvas.value) {
+      drawClickEffectPreview(rightClickPreviewCanvas.value, true)
+    }
   }
+  
+  // 加载 Screencast Keys 位置
+  loadScreencastKeysPosition()
+
   window.addEventListener('keydown', onKeyDown)
-  onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onKeyDown)
   if (animationFrameId !== null) {
     cancelAnimationFrame(animationFrameId)
+    animationFrameId = null
   }
 })
 </script>
@@ -805,30 +1135,6 @@ onUnmounted(() => {
   margin-top: 0.25rem;
 }
 
-.color-options {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-
-.color-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 4px;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.color-btn:hover {
-  transform: scale(1.1);
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
-.color-btn.active {
-  border-color: #4caf50;
-  box-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
-}
 
 .json-files-list {
   max-height: 120px;
@@ -1043,6 +1349,52 @@ onUnmounted(() => {
   font-size: 0.875rem;
   color: rgba(255, 255, 255, 0.8);
   font-family: monospace;
+}
+
+.effect-preview {
+  margin-top: 0.5rem;
+  display: flex;
+  justify-content: center;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+}
+
+.preview-canvas {
+  width: 60px;
+  height: 60px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.position-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.position-btn {
+  padding: 0.4rem 0.8rem;
+  background: rgba(76, 175, 80, 0.2);
+  border: 1px solid rgba(76, 175, 80, 0.4);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+
+.position-btn:hover {
+  background: rgba(76, 175, 80, 0.3);
+  border-color: rgba(76, 175, 80, 0.6);
+}
+
+.position-hint {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-style: italic;
 }
 </style>
 

@@ -74,6 +74,10 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 
 export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
+export const openFolderAndSelectFile = (filePath: string): Promise<void> => 
+  invoke('open_folder_and_select_file', { filePath })
+export const deleteVideo = (videoPath: string, mouseDataPath: string | null): Promise<void> => 
+  invoke('delete_video', { videoPath, mouseDataPath: mouseDataPath || null })
 
 export const setRecordingUiState = (recording: boolean, paused: boolean): Promise<void> =>
   invoke('set_recording_ui_state', { recording, paused })

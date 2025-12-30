@@ -45,6 +45,7 @@
         :key="video.path"
         class="video-card"
         @click="playVideo(video)"
+        @contextmenu.prevent="showContextMenu($event, video)"
       >
         <div class="video-thumbnail">
           <video
@@ -100,6 +101,7 @@
         :key="video.path"
         class="video-list-item"
         @click="playVideo(video)"
+        @contextmenu.prevent="showContextMenu($event, video)"
       >
         <div class="list-thumbnail">
           <video
@@ -151,11 +153,49 @@
         </div>
       </div>
     </div>
+
+    <!-- 右键菜单 -->
+    <div 
+      v-if="contextMenu.show" 
+      class="context-menu"
+      :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+      @click.stop
+    >
+      <div class="context-menu-item" @click="handleContextMenuPlay">
+        <PlayIcon class="context-menu-icon" />
+        <span>播放</span>
+      </div>
+      <div class="context-menu-item" @click="handleContextMenuOpenFolder">
+        <FolderIcon class="context-menu-icon" />
+        <span>打开文件夹</span>
+      </div>
+      <div class="context-menu-divider"></div>
+      <div class="context-menu-item danger" @click="handleContextMenuDelete">
+        <TrashIcon class="context-menu-icon" />
+        <span>删除</span>
+      </div>
+    </div>
+
+    <!-- 删除确认对话框 -->
+    <div v-if="showDeleteDialog" class="modal-overlay" @click.self="showDeleteDialog = false">
+      <div class="modal-dialog">
+        <h3 class="modal-title">确认删除</h3>
+        <p class="modal-message">
+          确定要删除视频文件吗？<br>
+          <strong>{{ videoToDelete?.name }}</strong><br><br>
+          如果存在对应的鼠标数据文件，也将一并删除。
+        </p>
+        <div class="modal-actions">
+          <button class="modal-btn cancel" @click="showDeleteDialog = false">取消</button>
+          <button class="modal-btn confirm" @click="confirmDelete">确认删除</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
 import {
@@ -167,7 +207,9 @@ import {
   ListBulletIcon,
   ClockIcon,
   DocumentIcon,
-  CalendarIcon
+  CalendarIcon,
+  FolderIcon,
+  TrashIcon
 } from '@heroicons/vue/24/outline'
 
 export interface VideoInfo {
@@ -188,6 +230,14 @@ const isLoading = ref(false)
 const isRefreshing = ref(false)
 const viewMode = ref<'grid' | 'list'>('list')
 const unsupportedMp4Paths = ref(new Set<string>())
+const contextMenu = ref<{ show: boolean; x: number; y: number; video: VideoInfo | null }>({
+  show: false,
+  x: 0,
+  y: 0,
+  video: null
+})
+const showDeleteDialog = ref(false)
+const videoToDelete = ref<VideoInfo | null>(null)
 
 const loadVideos = async () => {
   try {
@@ -411,8 +461,68 @@ const playVideo = async (video: VideoInfo) => {
   }
 }
 
+const showContextMenu = (event: MouseEvent, video: VideoInfo) => {
+  contextMenu.value = {
+    show: true,
+    x: event.clientX,
+    y: event.clientY,
+    video
+  }
+}
+
+const hideContextMenu = () => {
+  contextMenu.value.show = false
+}
+
+const handleContextMenuPlay = () => {
+  if (contextMenu.value.video) {
+    playVideo(contextMenu.value.video)
+  }
+  hideContextMenu()
+}
+
+const handleContextMenuOpenFolder = async () => {
+  if (contextMenu.value.video) {
+    try {
+      await ipc.openFolderAndSelectFile(contextMenu.value.video.path)
+    } catch (error) {
+      console.error('打开文件夹失败:', error)
+      alert('打开文件夹失败: ' + (error as Error).message)
+    }
+  }
+  hideContextMenu()
+}
+
+const handleContextMenuDelete = () => {
+  if (contextMenu.value.video) {
+    videoToDelete.value = contextMenu.value.video
+    showDeleteDialog.value = true
+  }
+  hideContextMenu()
+}
+
+const confirmDelete = async () => {
+  if (!videoToDelete.value) return
+  
+  try {
+    await ipc.deleteVideo(videoToDelete.value.path, videoToDelete.value.mouseDataPath || null)
+    showDeleteDialog.value = false
+    videoToDelete.value = null
+    await refreshVideos()
+  } catch (error) {
+    console.error('删除失败:', error)
+    alert('删除失败: ' + (error as Error).message)
+  }
+}
+
 onMounted(() => {
   loadVideos()
+  // 点击其他地方时隐藏右键菜单
+  document.addEventListener('click', hideContextMenu)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', hideContextMenu)
 })
 </script>
 
@@ -846,6 +956,130 @@ onMounted(() => {
 .list-mouse-indicator .mouse-icon {
   width: 14px;
   height: 14px;
+}
+
+/* 右键菜单样式 */
+.context-menu {
+  position: fixed;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  padding: 0.25rem;
+  z-index: 1000;
+  min-width: 160px;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  border-radius: 4px;
+  transition: background 0.15s;
+}
+
+.context-menu-item:hover {
+  background: var(--bg-elevated);
+}
+
+.context-menu-item.danger {
+  color: #f44336;
+}
+
+.context-menu-item.danger:hover {
+  background: rgba(244, 67, 54, 0.1);
+}
+
+.context-menu-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.context-menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 0.25rem 0;
+}
+
+/* 模态对话框样式 */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+
+.modal-dialog {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  min-width: 400px;
+  max-width: 500px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.modal-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 1rem 0;
+}
+
+.modal-message {
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin: 0 0 1.5rem 0;
+}
+
+.modal-message strong {
+  color: var(--text-primary);
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+
+.modal-btn {
+  padding: 0.5rem 1.25rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: all 0.2s;
+}
+
+.modal-btn.cancel {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.modal-btn.cancel:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.modal-btn.confirm {
+  background: #f44336;
+  color: white;
+  border-color: #f44336;
+}
+
+.modal-btn.confirm:hover {
+  background: #d32f2f;
+  border-color: #d32f2f;
 }
 </style>
 

@@ -159,13 +159,35 @@ unsafe extern "system" fn mouse_hook_proc(
             WM_LBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Left), None)),
             WM_RBUTTONDOWN => Some((MouseEventType::RightClick, Some(MouseButton::Right), None)),
             WM_MBUTTONDOWN => Some((MouseEventType::MiddleClick, Some(MouseButton::Middle), None)),
+            WM_XBUTTONDOWN => {
+                // 侧键：XButton1 (0x0001) 或 XButton2 (0x0002)
+                // mouseData的高16位包含按钮信息：0x0001 = XButton1, 0x0002 = XButton2
+                let button_data = (ms.mouseData >> 16) as u16;
+                let button = if button_data & 0x0001 != 0 {
+                    Some(MouseButton::XButton1)
+                } else if button_data & 0x0002 != 0 {
+                    Some(MouseButton::XButton2)
+                } else {
+                    None
+                };
+                if let Some(btn) = button {
+                    let event_type = match btn {
+                        MouseButton::XButton1 => MouseEventType::XButton1Click,
+                        MouseButton::XButton2 => MouseEventType::XButton2Click,
+                        _ => return CallNextHookEx(None, code, wparam, lparam),
+                    };
+                    Some((event_type, Some(btn), None))
+                } else {
+                    None
+                }
+            },
             WM_MOUSEWHEEL => {
                 let delta = ((ms.mouseData >> 16) as i16) as i32;
                 Some((MouseEventType::Wheel, None, Some(delta)))
             },
             WM_MOUSEHWHEEL => {
                 let delta = ((ms.mouseData >> 16) as i16) as i32;
-                Some((MouseEventType::Wheel, None, Some(delta)))
+                Some((MouseEventType::WheelHorizontal, None, Some(delta)))
             },
             _ => None,
         };

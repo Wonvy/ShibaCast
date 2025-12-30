@@ -612,6 +612,95 @@ pub fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn open_folder_and_select_file(file_path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        // Windows: 使用 explorer /select,文件路径 来打开文件夹并选中文件
+        Command::new("explorer")
+            .arg("/select,")
+            .arg(&file_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder and select file: {}", e))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        // macOS: 使用 open -R 来打开文件夹并选中文件
+        Command::new("open")
+            .arg("-R")
+            .arg(&file_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder and select file: {}", e))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+        use std::path::Path;
+        // Linux: 先获取文件所在目录，然后打开目录
+        if let Some(parent) = Path::new(&file_path).parent() {
+            Command::new("xdg-open")
+                .arg(parent)
+                .spawn()
+                .map_err(|e| format!("Failed to open folder: {}", e))?;
+        } else {
+            return Err("Invalid file path".into());
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_video(video_path: String, mouse_data_path: Option<String>) -> Result<(), String> {
+    use std::fs;
+    use std::path::Path;
+    
+    // 删除视频文件
+    if Path::new(&video_path).exists() {
+        fs::remove_file(&video_path)
+            .map_err(|e| format!("Failed to delete video file: {}", e))?;
+        log::info!("已删除视频文件: {}", video_path);
+    }
+    
+    // 删除对应的鼠标数据文件（如果存在）
+    if let Some(ref mouse_path) = mouse_data_path {
+        if Path::new(mouse_path).exists() {
+            fs::remove_file(mouse_path)
+                .map_err(|e| format!("Failed to delete mouse data file: {}", e))?;
+            log::info!("已删除鼠标数据文件: {}", mouse_path);
+        }
+    }
+    
+    // 尝试删除其他可能的json文件（如 video.json, video_actions.json 等）
+    if let Some(parent) = Path::new(&video_path).parent() {
+        if let Some(stem) = Path::new(&video_path).file_stem() {
+            let possible_json_names = [
+                format!("{}.json", stem.to_string_lossy()),
+                format!("{}_actions.json", stem.to_string_lossy()),
+                format!("{}_action.json", stem.to_string_lossy()),
+                format!("actions_{}.json", stem.to_string_lossy()),
+            ];
+            
+            for json_name in &possible_json_names {
+                let json_path = parent.join(json_name);
+                if json_path.exists() && json_path.extension().and_then(|s| s.to_str()) == Some("json") {
+                    // 跳过 .mouse.json 文件（已经在上面处理了）
+                    if !json_path.to_string_lossy().ends_with(".mouse.json") {
+                        if let Err(e) = fs::remove_file(&json_path) {
+                            log::warn!("删除JSON文件失败（跳过）: {} - {}", json_path.display(), e);
+                        } else {
+                            log::info!("已删除JSON文件: {}", json_path.display());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    Ok(())
+}
+
 #[tauri::command] 
 pub fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
     use std::fs;

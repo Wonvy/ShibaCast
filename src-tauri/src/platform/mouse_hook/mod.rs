@@ -35,6 +35,9 @@ pub enum MouseEventType {
     RightClick,
     MiddleClick,
     Wheel,
+    WheelHorizontal,  // 水平滚轮
+    XButton1Click,   // 侧键1点击
+    XButton2Click,   // 侧键2点击
     DragStart,
     DragEnd,
 }
@@ -45,6 +48,8 @@ pub enum MouseButton {
     Left,
     Right,
     Middle,
+    XButton1,  // 鼠标侧键1（前进）
+    XButton2,  // 鼠标侧键2（后退）
 }
 
 #[cfg(target_os = "windows")]

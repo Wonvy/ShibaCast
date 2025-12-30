@@ -73,25 +73,17 @@ onMounted(async () => {
   // 然后设置事件监听器（作为备用）
   await setupListeners()
   
-  // 监听窗口显示事件，窗口显示时重新设置监听器（确保能收到事件）
-  const win = getCurrentWindow()
-  const unlistenVisible = await win.onVisibilityChanged((visible) => {
-    if (visible) {
-      console.log('视频播放器窗口显示，重新读取 URL 参数和设置监听器')
-      loadFromUrl()
-      setupListeners()
-    }
-  })
-  
-  onUnmounted(() => {
-    unlistenVisible()
-    if (unlistenVideoPath) {
-      unlistenVideoPath()
-    }
-    if (unlistenMouseData) {
-      unlistenMouseData()
-    }
-  })
+  // 注意：窗口可见性变化监听在 Tauri v2 中可能不支持
+  // 主要功能通过 URL 参数和事件监听器实现，已经足够
+})
+
+onUnmounted(() => {
+  if (unlistenVideoPath) {
+    unlistenVideoPath()
+  }
+  if (unlistenMouseData) {
+    unlistenMouseData()
+  }
 })
 </script>
 
