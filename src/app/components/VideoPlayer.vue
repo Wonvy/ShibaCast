@@ -1,7 +1,10 @@
 <template>
   <div class="video-player-view">
     <div class="video-container">
+      <button class="window-close-btn" title="关闭（Esc）" @click="closeWindow">×</button>
+
       <video
+        v-if="videoUrl"
         ref="videoElement"
         class="video-element"
         :class="viewMode"
@@ -10,7 +13,14 @@
         @loadedmetadata="onVideoLoaded"
         @play="isPlaying = true"
         @pause="isPlaying = false"
+        @error="onVideoError"
       ></video>
+      <div v-else class="video-placeholder">
+        <div class="placeholder-title">未加载视频</div>
+        <div class="placeholder-sub">
+          {{ placeholderHint }}
+        </div>
+      </div>
       
       <!-- 鼠标轨迹和点击效果叠加层 -->
       <canvas
@@ -23,6 +33,13 @@
 
     <!-- 控制栏 -->
     <div class="controls-bar">
+      <button class="view-btn" @click="loadActionJson" title="叠加动作 JSON">
+        叠加JSON
+      </button>
+      <button v-if="overlayFiles.length" class="view-btn" @click="clearActionOverlay" title="清除叠加的动作 JSON">
+        清除叠加（{{ overlayFiles.length }}）
+      </button>
+
       <button @click="togglePlay" class="control-btn">
         <PlayIcon v-if="!isPlaying" class="control-icon" />
         <PauseIcon v-else class="control-icon" />
@@ -80,8 +97,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { open } from '@tauri-apps/plugin-dialog'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   PlayIcon,
   PauseIcon,
@@ -105,6 +124,7 @@ const props = defineProps<{
 const videoElement = ref<HTMLVideoElement | null>(null)
 const overlayCanvas = ref<HTMLCanvasElement | null>(null)
 const videoUrl = ref('')
+const overlayFiles = ref<string[]>([])
 const isPlaying = ref(false)
 const currentTime = ref(0)
 const duration = ref(0)
@@ -112,11 +132,104 @@ const canvasWidth = ref(1920)
 const canvasHeight = ref(1080)
 const viewMode = ref<'contain' | 'cover' | 'original'>('contain')
 
+let baseMouseEvents: MouseEvent[] = []
+let extraMouseEvents: MouseEvent[] = []
 let mouseEvents: MouseEvent[] = []
 let animationFrameId: number | null = null
 let mouseTrail: Array<{ x: number; y: number; time: number }> = []
 const TRAIL_LENGTH = 20
 const TRAIL_FADE_TIME = 500
+
+const placeholderHint = computed(() => {
+  if (!props.videoPath) return '等待主窗口传入视频路径…'
+  const lower = props.videoPath.toLowerCase()
+  const idx = lower.lastIndexOf('.')
+  const ext = idx >= 0 ? lower.slice(idx + 1) : ''
+  if (ext === 'mkv') return 'MKV 在 WebView 内通常无法直接播放，建议先转封装为 MP4'
+  return '视频 URL 为空或加载失败，请检查 assetProtocol / 编码格式'
+})
+
+const recomputeMouseEvents = () => {
+  mouseEvents = [...baseMouseEvents, ...extraMouseEvents].sort((a, b) => a.timestamp - b.timestamp)
+}
+
+const closeWindow = async () => {
+  try {
+    const win = getCurrentWindow()
+    await win.hide()
+  } catch (e) {
+    console.error('关闭窗口失败:', e)
+  }
+}
+
+const onVideoError = (e: Event) => {
+  console.error('视频加载错误:', props.videoPath, e)
+}
+
+const loadMouseData = async (path: string) => {
+  const mouseDataText = await invoke<string>('read_file', { path })
+  const parsed = JSON.parse(mouseDataText)
+  if (!Array.isArray(parsed)) throw new Error('鼠标数据 JSON 格式不正确（期望数组）')
+  baseMouseEvents = parsed as MouseEvent[]
+  recomputeMouseEvents()
+  console.log('Loaded mouse events:', baseMouseEvents.length)
+}
+
+const normalizeActionJson = (raw: unknown): MouseEvent[] => {
+  const arr = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && Array.isArray((raw as any).events) ? (raw as any).events : null)
+  if (!arr) throw new Error('动作 JSON 格式不支持：需要是数组，或 { events: [...] }')
+
+  const out: MouseEvent[] = []
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue
+    const o: any = item
+    const event_type = (o.event_type ?? o.type ?? o.eventType) as string
+    const timestamp = Number(o.timestamp ?? o.time ?? o.t)
+    const x = Number(o.x)
+    const y = Number(o.y)
+    if (!event_type || !Number.isFinite(timestamp) || !Number.isFinite(x) || !Number.isFinite(y)) continue
+    out.push({
+      event_type,
+      timestamp,
+      x,
+      y,
+      button: o.button,
+      delta: o.delta
+    })
+  }
+
+  if (out.length === 0) throw new Error('动作 JSON 里没有可用事件（需要 event_type/type + timestamp + x + y）')
+  return out
+}
+
+const loadActionJson = async () => {
+  try {
+    const selected = await open({
+      multiple: false,
+      title: '选择动作 JSON 文件',
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (!selected || typeof selected !== 'string') return
+
+    const text = await invoke<string>('read_file', { path: selected })
+    const raw = JSON.parse(text)
+    const events = normalizeActionJson(raw)
+
+    extraMouseEvents = [...extraMouseEvents, ...events]
+    recomputeMouseEvents()
+    overlayFiles.value = [...overlayFiles.value, selected]
+    console.log('叠加动作 JSON:', selected, 'events:', events.length)
+  } catch (e: any) {
+    console.error('加载动作 JSON 失败:', e)
+    alert('加载动作 JSON 失败：' + (e?.message ?? String(e)))
+  }
+}
+
+const clearActionOverlay = () => {
+  extraMouseEvents = []
+  overlayFiles.value = []
+  recomputeMouseEvents()
+}
 
 const loadVideo = async () => {
   try {
@@ -143,16 +256,6 @@ const loadVideo = async () => {
   } catch (error) {
     console.error('转换视频路径失败:', error)
     videoUrl.value = ''
-  }
-  
-  if (props.mouseDataPath) {
-    try {
-      const mouseDataText = await invoke<string>('read_file', { path: props.mouseDataPath })
-      mouseEvents = JSON.parse(mouseDataText)
-      console.log('Loaded mouse events:', mouseEvents.length)
-    } catch (error) {
-      console.error('Failed to load mouse data:', error)
-    }
   }
 }
 
@@ -385,18 +488,51 @@ watch(() => currentTime.value, () => {
 })
 
 // 监听 videoPath 变化，重新加载视频
-watch(() => props.videoPath, async (newPath) => {
+watch(() => props.videoPath, async (newPath, oldPath) => {
   if (newPath) {
-    console.log('视频路径变化，重新加载:', newPath)
-    await loadVideo()
-    await nextTick()
-    if (videoElement.value) {
-      videoElement.value.load() // 重新加载视频元素
-      // 等待视频加载完成后再播放
-      videoElement.value.addEventListener('loadeddata', () => {
-        videoElement.value?.play().catch(console.error)
-      }, { once: true })
+    // 如果路径真的改变了，才重新加载
+    if (newPath !== oldPath) {
+      console.log('视频路径变化，重新加载:', oldPath, '->', newPath)
+      
+      // 重置播放状态
+      currentTime.value = 0
+      duration.value = 0
+      isPlaying.value = false
+      
+      // 清空叠加的动作 JSON（保留原始鼠标数据）
+      clearActionOverlay()
+      
+      // 重新加载视频
+      await loadVideo()
+      await nextTick()
+      if (videoElement.value) {
+        videoElement.value.load() // 重新加载视频元素
+        // 等待视频加载完成后再播放
+        videoElement.value.addEventListener('loadeddata', () => {
+          videoElement.value?.play().catch(console.error)
+        }, { once: true })
+      }
     }
+  } else {
+    // 路径为空时，清空视频 URL
+    videoUrl.value = ''
+    currentTime.value = 0
+    duration.value = 0
+    isPlaying.value = false
+  }
+}, { immediate: true })
+
+watch(() => props.mouseDataPath, async (newPath) => {
+  if (!newPath) {
+    baseMouseEvents = []
+    recomputeMouseEvents()
+    return
+  }
+  try {
+    console.log('鼠标数据路径变化，重新加载:', newPath)
+    await loadMouseData(newPath)
+  } catch (e) {
+    console.error('Failed to load mouse data:', e)
   }
 }, { immediate: true })
 
@@ -410,6 +546,12 @@ onMounted(async () => {
       }, { once: true })
     }
   }
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') closeWindow()
+  }
+  window.addEventListener('keydown', onKeyDown)
+  onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 })
 
 onUnmounted(() => {
@@ -434,6 +576,54 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+
+.window-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.window-close-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.video-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: rgba(255, 255, 255, 0.8);
+  text-align: center;
+  padding: 2rem;
+  background: #000;
+}
+
+.placeholder-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.placeholder-sub {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.7);
+  max-width: 720px;
+  line-height: 1.4;
 }
 
 .video-element {

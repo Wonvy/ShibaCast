@@ -720,48 +720,80 @@ pub fn open_video_player(app: AppHandle, video_path: String, mouse_data_path: Op
         win
     } else {
         log::info!("视频播放器窗口未预先创建，正在动态创建...");
-        tauri::WebviewWindowBuilder::new(
+        
+        // 使用 URL 参数传递视频路径，确保窗口重新创建时也能正确加载
+        use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+        let encode_path = |s: &str| -> String {
+            utf8_percent_encode(s, NON_ALPHANUMERIC).to_string()
+        };
+        
+        let url = if let Some(mouse_path) = &mouse_data_path {
+            format!("video-player.html?video={}&mouse={}", 
+                encode_path(&video_path),
+                encode_path(mouse_path))
+        } else {
+            format!("video-player.html?video={}", encode_path(&video_path))
+        };
+        
+        let window = tauri::WebviewWindowBuilder::new(
             &app,
             window_label,
-            tauri::WebviewUrl::App("video-player.html".into())
+            tauri::WebviewUrl::App(url.into())
         )
         .title("视频播放器")
         .inner_size(1280.0, 720.0)
         .resizable(true)
         .build()
-        .map_err(|e| format!("无法创建视频播放器窗口: {}", e))?
+        .map_err(|e| format!("无法创建视频播放器窗口: {}", e))?;
+        
+        // 设置窗口关闭事件处理（隐藏而不是销毁）
+        let app_clone = app.clone();
+        let window_label_clone = window_label.to_string();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                log::info!("视频播放器窗口关闭请求（动态创建），隐藏窗口而不销毁");
+                api.prevent_close();
+                if let Some(win) = app_clone.get_webview_window(&window_label_clone) {
+                    let _ = win.hide();
+                }
+            }
+        });
+        
+        window
     };
     
     // 显示并聚焦窗口
     window.show().map_err(|e| format!("Failed to show window: {}", e))?;
     window.set_focus().map_err(|e| format!("Failed to focus window: {}", e))?;
     
-    // 立即发送事件（如果窗口已存在，监听器应该已经设置好了）
-    // 同时也延迟发送一次，确保新窗口也能收到
+    // 延迟发送事件，确保窗口已完全加载且监听器已设置好
+    // 对于新窗口，需要等待 Vue 组件挂载完成
+    // 对于已存在的窗口，也需要等待监听器重新设置
     let video_path_clone = video_path.clone();
     let mouse_path_clone = mouse_data_path.clone();
-    
-    // 立即发送
-    if let Err(e) = window.emit("video-path", &video_path) {
-        log::warn!("立即发送视频路径失败: {}", e);
-    }
-    if let Some(ref mouse_path) = mouse_data_path {
-        if let Err(e) = window.emit("mouse-data-path", mouse_path) {
-            log::warn!("立即发送鼠标数据路径失败: {}", e);
-        }
-    }
-    
-    // 延迟发送，确保窗口已加载（对于新窗口）
     let app_clone = app.clone();
+    let window_label_clone = window_label.to_string();
+    
+    // 延迟发送，确保窗口已加载（对于新窗口和重新显示的窗口）
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        if let Some(win) = app_clone.get_webview_window(window_label) {
-            if let Err(e) = win.emit("video-path", &video_path_clone) {
-                log::warn!("延迟发送视频路径失败: {}", e);
-            }
-            if let Some(ref mouse_path) = mouse_path_clone {
-                if let Err(e) = win.emit("mouse-data-path", mouse_path) {
-                    log::warn!("延迟发送鼠标数据路径失败: {}", e);
+        // 先等待窗口完全显示
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        
+        // 发送多次，确保能收到（第一次可能监听器还没设置好）
+        for delay_ms in [0, 200, 500] {
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            if let Some(win) = app_clone.get_webview_window(&window_label_clone) {
+                if let Err(e) = win.emit("video-path", &video_path_clone) {
+                    log::warn!("发送视频路径失败 (delay {}ms): {}", delay_ms, e);
+                } else {
+                    log::debug!("成功发送视频路径 (delay {}ms)", delay_ms);
+                }
+                if let Some(ref mouse_path) = mouse_path_clone {
+                    if let Err(e) = win.emit("mouse-data-path", mouse_path) {
+                        log::warn!("发送鼠标数据路径失败 (delay {}ms): {}", delay_ms, e);
+                    } else {
+                        log::debug!("成功发送鼠标数据路径 (delay {}ms)", delay_ms);
+                    }
                 }
             }
         }

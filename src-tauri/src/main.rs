@@ -287,6 +287,26 @@ fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Err
         });
     }
     
+    // 监听视频播放器窗口关闭事件，改为隐藏而不是销毁
+    if let Some(video_player_window) = app.get_webview_window("video-player") {
+        let app_handle = app.handle().clone();
+        video_player_window.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                log::info!("视频播放器窗口关闭请求，隐藏窗口而不销毁");
+                
+                // 阻止窗口关闭（防止窗口被销毁）
+                api.prevent_close();
+                
+                // 隐藏视频播放器窗口
+                if let Some(video_win) = app_handle.get_webview_window("video-player") {
+                    if let Err(e) = video_win.hide() {
+                        log::error!("隐藏视频播放器窗口失败: {}", e);
+                    }
+                }
+            }
+        });
+    }
+    
     Ok(())
 }
 

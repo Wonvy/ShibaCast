@@ -186,7 +186,7 @@ export interface VideoInfo {
 const videos = ref<VideoInfo[]>([])
 const isLoading = ref(false)
 const isRefreshing = ref(false)
-const viewMode = ref<'grid' | 'list'>('grid')
+const viewMode = ref<'grid' | 'list'>('list')
 
 const loadVideos = async () => {
   try {
