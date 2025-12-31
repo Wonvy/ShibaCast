@@ -160,6 +160,7 @@ unsafe extern "system" fn mouse_hook_proc(
             WM_RBUTTONDOWN => Some((MouseEventType::RightClick, Some(MouseButton::Right), None)),
             WM_RBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Right), None)),
             WM_MBUTTONDOWN => Some((MouseEventType::MiddleClick, Some(MouseButton::Middle), None)),
+            WM_MBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Middle), None)),
             WM_XBUTTONDOWN => {
                 // 侧键：XButton1 (0x0001) 或 XButton2 (0x0002)
                 // mouseData的高16位包含按钮信息：0x0001 = XButton1, 0x0002 = XButton2
