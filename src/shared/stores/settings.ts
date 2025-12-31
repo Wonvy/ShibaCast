@@ -100,11 +100,8 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   const setShowOverlayWindow = (show: boolean) => {
-    console.log('[settings] setShowOverlayWindow called:', showOverlayWindow.value, '->', show)
-    const oldValue = showOverlayWindow.value
     showOverlayWindow.value = show
     localStorage.setItem('showOverlayWindow', String(show))
-    console.log('[settings] showOverlayWindow.value updated:', oldValue, '->', showOverlayWindow.value)
     // 窗口的显示/隐藏由 watch 统一管理，这里只更新值
     // watch 会自动响应变化并调用相应的 IPC 方法
   }
@@ -135,42 +132,31 @@ export const useSettingsStore = defineStore('settings', () => {
   watch(
     showOverlayWindow,
     (show, oldShow) => {
-      console.log('[settings] showOverlayWindow changed:', oldShow, '->', show)
       try {
         if (show) {
           // 延迟显示，确保窗口已创建完成和后端已初始化
           // 使用更长的延迟，确保应用完全启动
           const attemptShow = (retryCount = 0) => {
             setTimeout(() => {
-              console.log(`[settings] Attempting to show overlay window (attempt ${retryCount + 1})...`)
               ipc.overlayShow()
-                .then(() => {
-                  console.log('[settings] Overlay window shown successfully')
-                })
                 .catch((e) => {
                   const errorMsg = typeof e === 'string' ? e : e?.message || String(e)
-                  console.error(`[settings] Failed to show overlay window (attempt ${retryCount + 1}):`, errorMsg)
                   
                   // 如果是初始化错误，重试（最多3次）
                   if (errorMsg.includes('not initialized') && retryCount < 3) {
-                    console.log(`[settings] Retrying in ${(retryCount + 1) * 500}ms...`)
                     attemptShow(retryCount + 1)
+                  } else if (retryCount >= 3) {
+                    console.warn('[settings] Failed to show overlay window after retries:', errorMsg)
                   } else {
-                    console.error('[settings] Max retries reached or unknown error')
+                    console.warn('[settings] Failed to show overlay window:', errorMsg)
                   }
                 })
             }, retryCount === 0 ? 500 : (retryCount + 1) * 500)
           }
           attemptShow()
         } else {
-          console.log('[settings] Hiding overlay window...')
           ipc.overlayHide()
-            .then(() => {
-              console.log('[settings] Overlay window hidden successfully')
-            })
-            .catch((e) => {
-              console.error('[settings] Failed to hide overlay window:', e)
-            })
+            .catch(() => {})
         }
       } catch (e) {
         console.warn('[settings] Failed to sync overlay window visibility:', e)

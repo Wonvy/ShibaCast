@@ -17,9 +17,7 @@ impl OverlayService {
     }
 
     pub fn show(&self) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("[OverlayService] show() called");
         if let Some(window) = self.app_handle.get_webview_window("overlay") {
-            log::info!("[OverlayService] overlay window found");
             // Windows：启用原生 Blur Behind（系统级模糊），用于“毛玻璃”效果
             // 说明：CSS backdrop-filter 无法模糊桌面/其他窗口，只能模糊 WebView 内部内容；
             // 这里用 DWM blur 让半透明区域能真正看到系统级模糊。
@@ -66,15 +64,12 @@ impl OverlayService {
             window.set_resizable(!locked)?;
             
             window.show()?;
-            log::info!("[OverlayService] window.show() called successfully");
             *self.app_state.overlay_state.write().unwrap() = {
                 let mut state = self.app_state.overlay_state.read().unwrap().clone();
                 state.visible = true;
                 state
             };
-            log::info!("[OverlayService] overlay state updated to visible=true");
         } else {
-            log::error!("[OverlayService] overlay window not found!");
             return Err("overlay window not found".into());
         }
         Ok(())
