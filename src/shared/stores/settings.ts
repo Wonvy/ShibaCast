@@ -115,11 +115,17 @@ export const useSettingsStore = defineStore('settings', () => {
           // 延迟显示，确保窗口已创建完成
           setTimeout(() => {
             ipc.screencastKeysShow().catch((e) => {
-              console.warn('[settings] Failed to show screencast-keys window:', e)
+              const errorMsg = typeof e === 'string' ? e : e?.message || String(e)
+              // 如果窗口不存在，静默忽略（窗口可能还未创建）
+              if (!errorMsg.includes('not found') && !errorMsg.includes('window not found')) {
+                console.warn('[settings] Failed to show screencast-keys window:', errorMsg)
+              }
             })
           }, 100)
         } else {
-          ipc.screencastKeysHide()
+          ipc.screencastKeysHide().catch(() => {
+            // 隐藏失败时静默忽略
+          })
         }
       } catch (e) {
         console.warn('[settings] Failed to sync screencast-keys window visibility:', e)

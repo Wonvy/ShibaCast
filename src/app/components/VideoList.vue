@@ -248,7 +248,37 @@ const loadVideos = async () => {
     
     console.log('加载的视频列表:', videoList.length, '个视频')
     
-    videos.value = videoList.map(v => ({
+    // 过滤已转换的 MKV 文件：如果存在对应的 MP4 文件，则排除 MKV
+    const filteredVideos = videoList.filter(v => {
+      const lowerPath = v.path.toLowerCase()
+      const lowerName = (v.name || v.path).toLowerCase()
+      const idx = lowerName.lastIndexOf('.')
+      const ext = idx >= 0 ? lowerName.slice(idx + 1) : ''
+      
+      // 如果是 MKV 文件，检查是否存在对应的 MP4 文件
+      if (ext === 'mkv') {
+        // 获取文件路径（不含扩展名）
+        const pathIdx = lowerPath.lastIndexOf('.')
+        const basePath = pathIdx >= 0 ? v.path.substring(0, pathIdx) : v.path
+        const mp4Path = basePath + '.mp4'
+        
+        // 检查是否存在对应的 MP4 文件（不区分大小写）
+        const hasMp4 = videoList.some(v2 => {
+          const v2Lower = v2.path.toLowerCase()
+          return v2Lower === mp4Path.toLowerCase() && v2Lower.endsWith('.mp4')
+        })
+        
+        // 如果存在对应的 MP4，则排除这个 MKV
+        if (hasMp4) {
+          console.log(`过滤已转换的 MKV 文件: ${v.name} (存在对应的 MP4 文件)`)
+          return false
+        }
+      }
+      
+      return true
+    })
+    
+    videos.value = filteredVideos.map(v => ({
       ...v,
       // Tauri v2：本地路径必须转换为 asset URL（不要直接喂给 <video>）
       ext: (() => {
@@ -422,12 +452,16 @@ const playVideo = async (video: VideoInfo) => {
         await new Promise(resolve => setTimeout(resolve, 500))
         
         // 找到转换后的视频（同目录，扩展名改为 .mp4）
+        // 转换时 Rust 端会自动复制鼠标数据文件：video.mkv.mouse.json -> video.mp4.mouse.json
         const convertedVideo = videos.value.find(v => v.path === outputPath)
         if (convertedVideo) {
+          // 使用转换后视频的鼠标数据路径（Rust 端已自动复制）
           await ipc.openVideoPlayer(convertedVideo.path, convertedVideo.mouseDataPath || null)
         } else {
-          // 如果列表还没刷新出来，直接使用输出路径
-          await ipc.openVideoPlayer(outputPath, video.mouseDataPath || null)
+          // 如果列表还没刷新出来，根据输出路径计算鼠标数据路径
+          // Rust 端转换时会自动复制，所以新路径应该是 outputPath + ".mouse.json"
+          const newMouseDataPath = `${outputPath}.mouse.json`
+          await ipc.openVideoPlayer(outputPath, newMouseDataPath)
         }
       } catch (error) {
         console.error('转换失败:', error)

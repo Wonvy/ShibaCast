@@ -968,6 +968,22 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
         return Err("转换后的文件不存在".to_string());
     }
     
+    // 如果存在原始的鼠标数据文件，复制一份并重命名为新路径
+    let original_mouse_data_path = format!("{}.mouse.json", input_path);
+    let new_mouse_data_path = format!("{}.mouse.json", output_path.to_string_lossy());
+    
+    if Path::new(&original_mouse_data_path).exists() {
+        match std::fs::copy(&original_mouse_data_path, &new_mouse_data_path) {
+            Ok(_) => {
+                log::info!("已复制鼠标数据文件: {} -> {}", original_mouse_data_path, new_mouse_data_path);
+            }
+            Err(e) => {
+                log::warn!("复制鼠标数据文件失败: {} -> {}: {}", original_mouse_data_path, new_mouse_data_path, e);
+                // 不返回错误，因为视频转换已经成功，鼠标数据文件复制失败不影响视频播放
+            }
+        }
+    }
+    
     let output_str = output_path.to_string_lossy().to_string();
     log::info!("转换完成: {}", output_str);
     

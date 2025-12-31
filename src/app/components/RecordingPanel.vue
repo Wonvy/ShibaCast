@@ -149,10 +149,12 @@
           <div class="option-field full-width">
             <label><FolderIcon class="field-icon" /> 保存位置</label>
             <div class="output-folder-row">
-              <div class="output-folder-path" :title="outputFolder">{{ outputFolder }}</div>
-              <button @click="selectOutputFolder" class="refresh-btn" title="选择保存文件夹">
-                <FolderIcon class="refresh-icon" />
-              </button>
+              <div class="output-folder-path" :title="outputFolder">
+                {{ outputFolder }}
+                <button @click.stop="selectOutputFolder" class="folder-btn-inline" title="选择保存文件夹">
+                  <FolderIcon class="refresh-icon" />
+                </button>
+              </div>
               <button @click="openOutputFolder" class="refresh-btn" title="打开文件夹">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                   <path d="M3 7V5C3 3.89543 3.89543 3 5 3H9.58579C9.851 3 10.1054 3.10536 10.2929 3.29289L12.7071 5.70711C12.8946 5.89464 13.149 6 13.4142 6H19C20.1046 6 21 6.89543 21 8V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -844,7 +846,8 @@ watch(recordingMode, async (newMode) => {
 .output-folder-path {
   flex: 1;
   min-width: 0;
-  padding: 0.55rem 0.75rem;
+  position: relative;
+  padding: 0.55rem 2.5rem 0.55rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-tertiary);
@@ -853,6 +856,35 @@ watch(recordingMode, async (newMode) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.folder-btn-inline {
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.folder-btn-inline:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.folder-btn-inline .refresh-icon {
+  width: 16px;
+  height: 16px;
 }
 
 /* Group Titles */
