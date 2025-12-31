@@ -183,6 +183,21 @@ unsafe extern "system" fn mouse_hook_proc(
                     None
                 }
             },
+            WM_XBUTTONUP => {
+                let button_data = (ms.mouseData >> 16) as u16;
+                let button = if button_data & 0x0001 != 0 {
+                    Some(MouseButton::XButton1)
+                } else if button_data & 0x0002 != 0 {
+                    Some(MouseButton::XButton2)
+                } else {
+                    None
+                };
+                if let Some(btn) = button {
+                    Some((MouseEventType::DragEnd, Some(btn), None))
+                } else {
+                    None
+                }
+            },
             WM_MOUSEWHEEL => {
                 let delta = ((ms.mouseData >> 16) as i16) as i32;
                 Some((MouseEventType::Wheel, None, Some(delta)))

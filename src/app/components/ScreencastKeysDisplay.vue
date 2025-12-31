@@ -622,6 +622,8 @@ const processMouseEvent = (event: any) => {
     const isLeftButton = button === 'left' || (!button && (activeMouseAction.value === 'left' || isLeftButtonPressed.value))
     const isRightButton = button === 'right' || (!isLeftButton && (activeMouseAction.value === 'right' || isRightButtonPressed.value))
     const isMiddleButton = button === 'middle' || button === 'wheel' || button === 'mid'
+    const isX1Button = button === 'xbutton1' || button === 'x1' || button === 'x_button1'
+    const isX2Button = button === 'xbutton2' || button === 'x2' || button === 'x_button2'
     
     if (isLeftButton) {
       // 左键弹起：显示"松开"状态
@@ -688,6 +690,28 @@ const processMouseEvent = (event: any) => {
         mouseActionState.value = null
         mouseButtonPressTimer = null
       }, 800)
+    } else if (isX1Button) {
+      // 侧键1弹起：基于真实事件
+      sideButtonState.value = 'release'
+      setLastMouseEvent('侧键1松开', 'release', 'x1', 900)
+      
+      if (sideButtonTimer) clearTimeout(sideButtonTimer)
+      sideButtonTimer = window.setTimeout(() => {
+        activeSideButton.value = null
+        sideButtonState.value = null
+        sideButtonTimer = null
+      }, 520)
+    } else if (isX2Button) {
+      // 侧键2弹起：基于真实事件
+      sideButtonState.value = 'release'
+      setLastMouseEvent('侧键2松开', 'release', 'x2', 900)
+      
+      if (sideButtonTimer) clearTimeout(sideButtonTimer)
+      sideButtonTimer = window.setTimeout(() => {
+        activeSideButton.value = null
+        sideButtonState.value = null
+        sideButtonTimer = null
+      }, 520)
     }
   } else if (eventType === 'right_click' || eventType === 'rightclick') {
     // 右键按下：显示"右键按下"
@@ -807,17 +831,7 @@ const processMouseEvent = (event: any) => {
     activeMouseActionLabel.value = ''
     actionDescription.value = ''
     setLastMouseEvent('侧键1按下', 'press', 'x1', 900)
-    // 模拟“按下 -> 松开”（hook 侧通常只有 click）
-    sideButtonReleaseTimer = window.setTimeout(() => {
-      sideButtonState.value = 'release'
-      sideButtonReleaseTimer = null
-      setLastMouseEvent('侧键1松开', 'release', 'x1', 900)
-    }, 200)
-    sideButtonTimer = window.setTimeout(() => {
-      activeSideButton.value = null
-      sideButtonState.value = null
-      sideButtonTimer = null
-    }, 520)
+    // 删除了模拟松开的定时器，现在依赖真实的 DragEnd(XButton1)
   } else if (eventType === 'x_button2_click' || eventType === 'xbutton2click') {
     // 侧键2：独立显示在鼠标左侧，不映射到右键区域
     if (sideButtonTimer) {
@@ -834,16 +848,7 @@ const processMouseEvent = (event: any) => {
     activeMouseActionLabel.value = ''
     actionDescription.value = ''
     setLastMouseEvent('侧键2按下', 'press', 'x2', 900)
-    sideButtonReleaseTimer = window.setTimeout(() => {
-      sideButtonState.value = 'release'
-      sideButtonReleaseTimer = null
-      setLastMouseEvent('侧键2松开', 'release', 'x2', 900)
-    }, 200)
-    sideButtonTimer = window.setTimeout(() => {
-      activeSideButton.value = null
-      sideButtonState.value = null
-      sideButtonTimer = null
-    }, 520)
+    // 删除了模拟松开的定时器，现在依赖真实的 DragEnd(XButton2)
   }
 }
 
