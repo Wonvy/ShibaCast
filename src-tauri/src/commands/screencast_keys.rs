@@ -79,6 +79,7 @@ pub fn screencast_keys_debug_emit_mouse_event(kind: String, app: AppHandle) -> R
         timestamp: 0,
         button,
         delta,
+        cursor_state: None, // 调试事件不需要指针状态
     };
 
     if let Some(window) = app.get_webview_window("screencast-keys") {

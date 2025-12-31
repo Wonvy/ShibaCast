@@ -1,4 +1,4 @@
-use crate::platform::mouse_hook::{MouseButton, MouseEvent, MouseEventType, MouseHook};
+use crate::platform::mouse_hook::{MouseButton, MouseEvent, MouseEventType, MouseHook, CursorState};
 use std::sync::mpsc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -210,6 +210,9 @@ unsafe extern "system" fn mouse_hook_proc(
         };
 
         if let Some((et, button, delta)) = event_type {
+            // 获取当前鼠标指针状态
+            let cursor_state = get_cursor_state();
+            
             if let Ok(state) = GLOBAL_STATE.try_lock() {
                 for (_, sender, start_time) in &state.senders {
                     let timestamp = now.duration_since(*start_time).as_millis() as u64;
@@ -220,6 +223,7 @@ unsafe extern "system" fn mouse_hook_proc(
                         timestamp,
                         button: button.clone(),
                         delta,
+                        cursor_state: cursor_state.clone(),
                     };
                     let _ = sender.send(event);
                 }
@@ -228,4 +232,74 @@ unsafe extern "system" fn mouse_hook_proc(
     }
 
     CallNextHookEx(None, code, wparam, lparam)
+}
+
+// 获取当前鼠标指针状态
+#[cfg(target_os = "windows")]
+unsafe fn get_cursor_state() -> Option<CursorState> {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    
+    let mut cursor_info = CURSORINFO {
+        cbSize: std::mem::size_of::<CURSORINFO>() as u32,
+        flags: CURSORINFO_FLAGS(0),
+        hCursor: HCURSOR::default(),
+        ptScreenPos: POINT { x: 0, y: 0 },
+    };
+    
+    if GetCursorInfo(&mut cursor_info).is_ok() {
+        let hcursor = cursor_info.hCursor;
+        
+        // 与标准指针句柄比较来确定类型
+        let arrow = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
+        let ibeam = LoadCursorW(None, IDC_IBEAM).unwrap_or_default();
+        let wait = LoadCursorW(None, IDC_WAIT).unwrap_or_default();
+        let cross = LoadCursorW(None, IDC_CROSS).unwrap_or_default();
+        let uparrow = LoadCursorW(None, IDC_UPARROW).unwrap_or_default();
+        let size = LoadCursorW(None, IDC_SIZE).unwrap_or_default();
+        let sizenwse = LoadCursorW(None, IDC_SIZENWSE).unwrap_or_default();
+        let sizenesw = LoadCursorW(None, IDC_SIZENESW).unwrap_or_default();
+        let sizewe = LoadCursorW(None, IDC_SIZEWE).unwrap_or_default();
+        let sizens = LoadCursorW(None, IDC_SIZENS).unwrap_or_default();
+        let sizeall = LoadCursorW(None, IDC_SIZEALL).unwrap_or_default();
+        let no = LoadCursorW(None, IDC_NO).unwrap_or_default();
+        let hand = LoadCursorW(None, IDC_HAND).unwrap_or_default();
+        let appstarting = LoadCursorW(None, IDC_APPSTARTING).unwrap_or_default();
+        let help = LoadCursorW(None, IDC_HELP).unwrap_or_default();
+        
+        if hcursor.0 == arrow.0 {
+            Some(CursorState::Arrow)
+        } else if hcursor.0 == ibeam.0 {
+            Some(CursorState::IBeam)
+        } else if hcursor.0 == wait.0 {
+            Some(CursorState::Wait)
+        } else if hcursor.0 == cross.0 {
+            Some(CursorState::Cross)
+        } else if hcursor.0 == uparrow.0 {
+            Some(CursorState::UpArrow)
+        } else if hcursor.0 == size.0 {
+            Some(CursorState::Size)
+        } else if hcursor.0 == sizenwse.0 {
+            Some(CursorState::SizeNWSE)
+        } else if hcursor.0 == sizenesw.0 {
+            Some(CursorState::SizeNESW)
+        } else if hcursor.0 == sizewe.0 {
+            Some(CursorState::SizeWE)
+        } else if hcursor.0 == sizens.0 {
+            Some(CursorState::SizeNS)
+        } else if hcursor.0 == sizeall.0 {
+            Some(CursorState::SizeAll)
+        } else if hcursor.0 == no.0 {
+            Some(CursorState::No)
+        } else if hcursor.0 == hand.0 {
+            Some(CursorState::Hand)
+        } else if hcursor.0 == appstarting.0 {
+            Some(CursorState::AppStarting)
+        } else if hcursor.0 == help.0 {
+            Some(CursorState::Help)
+        } else {
+            Some(CursorState::Unknown)
+        }
+    } else {
+        None
+    }
 }

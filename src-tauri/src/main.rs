@@ -237,6 +237,7 @@ fn main() {
             commands::recording::start_recording,
             commands::recording::stop_recording,
             commands::recording::toggle_recording_pause,
+            commands::cursor::get_system_cursor_image,
             commands::recording::set_recording_ui_state,
             commands::recording::set_region_selector_rect,
             commands::recording::get_windows,

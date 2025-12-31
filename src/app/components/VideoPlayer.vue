@@ -33,6 +33,8 @@
           :height="canvasHeight"
         ></canvas>
         
+        <!-- 系统鼠标指针显示（使用 Canvas 绘制，样式接近系统指针） -->
+        
         <!-- Screencast Keys 显示 -->
         <ScreencastKeysDisplay
           ref="screencastKeysRef"
@@ -263,6 +265,7 @@ interface MouseEvent {
   timestamp: number
   button?: string
   delta?: number
+  cursor_state?: string // 鼠标指针状态：arrow, ibeam, wait, cross, hand 等
 }
 
 interface KeyboardEvent {
@@ -280,6 +283,67 @@ const videoElement = ref<HTMLVideoElement | null>(null)
 const overlayCanvas = ref<HTMLCanvasElement | null>(null)
 const leftClickPreviewCanvas = ref<HTMLCanvasElement | null>(null)
 const rightClickPreviewCanvas = ref<HTMLCanvasElement | null>(null)
+const mouseCursorElement = ref<HTMLDivElement | null>(null)
+
+// 当前鼠标指针位置和样式
+const currentMousePosition = ref<{ x: number; y: number } | null>(null)
+const currentMouseCursorStyle = ref<string>('default')
+
+// 系统指针图片缓存
+const cursorImageCache = ref<Map<string, { image: HTMLImageElement; hotspotX: number; hotspotY: number }>>(new Map())
+
+// 获取系统指针图片
+const getSystemCursorImage = async (cursorState: string): Promise<HTMLImageElement | null> => {
+  // 检查缓存
+  const cached = cursorImageCache.value.get(cursorState)
+  if (cached) {
+    return cached.image
+  }
+  
+  try {
+    console.log('正在获取系统指针图片:', cursorState)
+    // 调用 Tauri 命令获取系统指针图片
+    const result = await invoke<{ cursor_state: string; image_data: string; hotspot_x: number; hotspot_y: number; width: number; height: number } | null>('get_system_cursor_image', {
+      cursorState: cursorState
+    })
+    
+    if (!result || !result.image_data) {
+      console.warn('系统指针图片数据为空:', cursorState)
+      return null
+    }
+    
+    console.log('收到系统指针图片数据:', cursorState, '大小:', result.image_data.length, 'bytes', '尺寸:', result.width, 'x', result.height)
+    
+    // 创建图片对象
+    const img = new Image()
+    img.src = `data:image/png;base64,${result.image_data}`
+    
+    // 等待图片加载
+    await new Promise((resolve, reject) => {
+      img.onload = () => {
+        console.log('系统指针图片加载成功:', cursorState, '尺寸:', img.width, 'x', img.height)
+        resolve(img)
+      }
+      img.onerror = (err) => {
+        console.error('系统指针图片加载失败:', cursorState, err)
+        reject(err)
+      }
+    })
+    
+    // 缓存图片
+    cursorImageCache.value.set(cursorState, {
+      image: img,
+      hotspotX: result.hotspot_x,
+      hotspotY: result.hotspot_y
+    })
+    
+    console.log('系统指针图片已缓存:', cursorState)
+    return img
+  } catch (error) {
+    console.warn('获取系统指针图片失败:', cursorState, error)
+    return null
+  }
+}
 const screencastKeysRef = ref<InstanceType<typeof ScreencastKeysDisplay> | null>(null)
 const videoUrl = ref('')
 const overlayFiles = ref<string[]>([])
@@ -392,7 +456,18 @@ const placeholderHint = computed(() => {
 
 const recomputeMouseEvents = () => {
   mouseEvents = [...baseMouseEvents, ...extraMouseEvents].sort((a, b) => a.timestamp - b.timestamp)
-  moveEvents = mouseEvents.filter(e => e.event_type === 'move')
+  // 匹配 'move' 或 'Move'（兼容不同的大小写格式）
+  moveEvents = mouseEvents.filter(e => {
+    const eventType = (e.event_type || '').toLowerCase()
+    return eventType === 'move'
+  })
+  
+  // 调试：检查 cursor_state 的分布
+  if (moveEvents.length > 0) {
+    const withState = moveEvents.filter(e => e.cursor_state).length
+    const stateTypes = new Set(moveEvents.filter(e => e.cursor_state).map(e => e.cursor_state))
+    console.log(`[鼠标事件] 移动事件总数: ${moveEvents.length}, 有 cursor_state 的: ${withState}, 状态类型:`, Array.from(stateTypes))
+  }
 }
 
 const closeWindow = async () => {
@@ -421,6 +496,27 @@ const loadMouseData = async (path: string) => {
     console.log('鼠标事件范围 - 第一个:', firstEvent, '最后一个:', lastEvent)
     console.log('坐标范围 - x:', Math.min(...baseMouseEvents.map(e => e.x)), '-', Math.max(...baseMouseEvents.map(e => e.x)))
     console.log('坐标范围 - y:', Math.min(...baseMouseEvents.map(e => e.y)), '-', Math.max(...baseMouseEvents.map(e => e.y)))
+    
+    // 预加载所有出现的指针状态图片
+    const cursorStates = new Set<string>()
+    baseMouseEvents.forEach(event => {
+      if (event.cursor_state) {
+        cursorStates.add(event.cursor_state.toLowerCase())
+      }
+    })
+    
+    console.log('预加载指针图片，状态类型:', Array.from(cursorStates))
+    
+    // 并行预加载所有指针图片
+    const loadPromises = Array.from(cursorStates).map(state => 
+      getSystemCursorImage(state).catch(err => {
+        console.warn(`预加载指针图片失败 [${state}]:`, err)
+        return null
+      })
+    )
+    
+    await Promise.all(loadPromises)
+    console.log('指针图片预加载完成')
   }
 }
 
@@ -443,7 +539,8 @@ const normalizeActionJson = (raw: unknown): MouseEvent[] => {
       x,
       y,
       button: o.button,
-      delta: o.delta
+      delta: o.delta,
+      cursor_state: o.cursor_state
     })
   }
 
@@ -781,14 +878,212 @@ const findCurrentMoveEvent = (currentTimeMs: number): MouseEvent | null => {
   return moveEvents[ans >= 0 ? ans : 0]
 }
 
+// 在 Canvas 上绘制系统指针（优先使用系统指针图片，否则使用 Canvas 绘制）
+const drawSystemCursor = (ctx: CanvasRenderingContext2D, x: number, y: number, cursorState?: string) => {
+  const state = cursorState?.toLowerCase() || 'arrow'
+  
+  // unknown 状态不使用系统指针，直接使用 Canvas 绘制
+  if (state === 'unknown') {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(mouseSize.value, mouseSize.value)
+    drawArrowCursor(ctx, 16)
+    ctx.restore()
+    return
+  }
+  
+  // 检查缓存中是否有系统指针图片
+  const cached = cursorImageCache.value.get(state)
+  if (cached) {
+    // 检查图片是否已加载完成
+    if (cached.image.complete && cached.image.width > 0 && cached.image.height > 0) {
+      // 使用系统指针图片
+      ctx.save()
+      const scale = mouseSize.value
+      
+      try {
+        ctx.drawImage(
+          cached.image,
+          x - cached.hotspotX * scale,
+          y - cached.hotspotY * scale,
+          cached.image.width * scale,
+          cached.image.height * scale
+        )
+        ctx.restore()
+        return // 成功绘制系统指针，直接返回
+      } catch (error) {
+        console.warn('绘制系统指针图片失败:', state, error)
+        ctx.restore()
+        // 如果绘制失败，继续使用 Canvas 绘制
+      }
+    } else {
+      // 图片还在加载中，等待加载完成
+      // 注意：这里不等待，直接使用 Canvas 绘制，下次绘制时会使用系统指针
+    }
+  }
+  
+  // 如果缓存中没有或图片未准备好，尝试异步加载（但不等待）
+  // 注意：避免重复请求，只在第一次时请求
+  if (!cached && !cursorImageCache.value.has(state + '_loading')) {
+    cursorImageCache.value.set(state + '_loading', { image: new Image(), hotspotX: 0, hotspotY: 0 })
+    getSystemCursorImage(state).finally(() => {
+      cursorImageCache.value.delete(state + '_loading')
+    }).catch(() => {})
+  }
+  
+  // 使用 Canvas 绘制（降级方案）
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(mouseSize.value, mouseSize.value)
+  
+  const pointerSize = 16
+  
+  // 根据状态选择绘制函数
+  switch (state) {
+    case 'i_beam':
+    case 'ibeam':
+      drawIBeamCursor(ctx, pointerSize)
+      break
+    case 'wait':
+    case 'app_starting':
+    case 'appstarting':
+      drawWaitCursor(ctx, pointerSize)
+      break
+    case 'cross':
+      drawCrossCursor(ctx, pointerSize)
+      break
+    case 'hand':
+      drawHandCursor(ctx, pointerSize)
+      break
+    case 'no':
+      drawNoCursor(ctx, pointerSize)
+      break
+    case 'size_we':
+    case 'size_w_e':
+    case 'sizewe':
+      drawSizeWECursor(ctx, pointerSize)
+      break
+    case 'size_ns':
+    case 'size_n_s':
+    case 'sizens':
+      drawSizeNSCursor(ctx, pointerSize)
+      break
+    case 'size_all':
+    case 'sizeall':
+      drawSizeAllCursor(ctx, pointerSize)
+      break
+    case 'size_nwse':
+    case 'size_n_w_s_e':
+    case 'sizenwse':
+      drawSizeNWSECursor(ctx, pointerSize)
+      break
+    case 'size_nesw':
+    case 'size_n_e_s_w':
+    case 'sizenesw':
+      drawSizeNESWCursor(ctx, pointerSize)
+      break
+    case 'up_arrow':
+    case 'uparrow':
+    case 'help':
+    case 'arrow':
+    default:
+      drawArrowCursor(ctx, pointerSize)
+  }
+  
+  ctx.restore()
+}
+
+// 将 cursor_state 转换为 CSS cursor 样式（用于调试或其他用途）
+const getCursorStyle = (cursorState?: string): string => {
+  if (!cursorState) return 'default'
+  
+  const state = cursorState.toLowerCase()
+  
+  // 映射 cursor_state 到 CSS cursor 值
+  switch (state) {
+    case 'arrow':
+      return 'default'
+    case 'i_beam':
+    case 'ibeam':
+      return 'text'
+    case 'wait':
+    case 'app_starting':
+    case 'appstarting':
+      return 'wait'
+    case 'cross':
+      return 'crosshair'
+    case 'hand':
+      return 'pointer'
+    case 'no':
+      return 'not-allowed'
+    case 'size_we':
+    case 'size_w_e':
+    case 'sizewe':
+      return 'ew-resize'
+    case 'size_ns':
+    case 'size_n_s':
+    case 'sizens':
+      return 'ns-resize'
+    case 'size_all':
+    case 'sizeall':
+      return 'move'
+    case 'size_nwse':
+    case 'size_n_w_s_e':
+    case 'sizenwse':
+      return 'nwse-resize'
+    case 'size_nesw':
+    case 'size_n_e_s_w':
+    case 'sizenesw':
+      return 'nesw-resize'
+    case 'up_arrow':
+    case 'uparrow':
+      return 'n-resize'
+    case 'help':
+      return 'help'
+    case 'unknown':
+    default:
+      return 'default'
+  }
+}
+
 const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => {
   const currentEvent = findCurrentMoveEvent(currentTime)
   
   if (currentEvent) {
     // 转换鼠标坐标从录制坐标到显示坐标
     const coords = convertMouseCoordinate(currentEvent.x, currentEvent.y)
-    // 绘制鼠标指针
-    drawMouseCursor(ctx, coords.x, coords.y)
+    
+    // 如果当前事件没有 cursor_state，尝试查找最近的有 cursor_state 的事件
+    let cursorState = currentEvent.cursor_state
+    if (!cursorState && moveEvents.length > 0) {
+      // 在当前事件之前查找最近的有 cursor_state 的事件
+      const currentIndex = moveEvents.indexOf(currentEvent)
+      for (let i = currentIndex; i >= 0; i--) {
+        if (moveEvents[i].cursor_state) {
+          cursorState = moveEvents[i].cursor_state
+          break
+        }
+      }
+      // 如果往前没找到，往后找
+      if (!cursorState) {
+        for (let i = currentIndex + 1; i < moveEvents.length; i++) {
+          if (moveEvents[i].cursor_state) {
+            cursorState = moveEvents[i].cursor_state
+            break
+          }
+        }
+      }
+    }
+    
+    // 更新系统指针位置和样式，并在 Canvas 上绘制
+    currentMousePosition.value = { x: coords.x, y: coords.y }
+    currentMouseCursorStyle.value = getCursorStyle(cursorState)
+    
+    // 在 Canvas 上绘制系统指针（优先使用系统指针图片）
+    drawSystemCursor(ctx, coords.x, coords.y, cursorState)
+  } else {
+    // 没有事件时隐藏指针
+    currentMousePosition.value = null
   }
   
   // 绘制点击效果（在点击时间附近显示）
@@ -858,14 +1153,90 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
   })
 }
 
-const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number, cursorState?: string) => {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(mouseSize.value, mouseSize.value)
   
-  // 优化的标准鼠标指针：更精致的外观
+  // 根据 cursor_state 绘制不同的鼠标指针形状
+  const state = cursorState?.toLowerCase() || 'arrow'
   const pointerSize = 16
   
+  // 根据状态选择绘制函数
+  // 注意：Rust 序列化使用 snake_case，如 i_beam, up_arrow, size_nwse 等
+  switch (state) {
+    case 'i_beam':
+    case 'ibeam': // 兼容旧格式
+      drawIBeamCursor(ctx, pointerSize)
+      break
+    case 'wait':
+      drawWaitCursor(ctx, pointerSize)
+      break
+    case 'cross':
+      drawCrossCursor(ctx, pointerSize)
+      break
+    case 'up_arrow':
+    case 'uparrow': // 兼容旧格式
+      // 向上箭头，暂时使用箭头
+      drawArrowCursor(ctx, pointerSize)
+      break
+    case 'size':
+      // 通用调整大小，使用水平调整
+      drawSizeWECursor(ctx, pointerSize)
+      break
+    case 'size_we':
+    case 'size_w_e': // 兼容带下划线的格式
+    case 'sizewe': // 兼容旧格式
+      drawSizeWECursor(ctx, pointerSize)
+      break
+    case 'size_ns':
+    case 'size_n_s': // 兼容带下划线的格式
+    case 'sizens': // 兼容旧格式
+      drawSizeNSCursor(ctx, pointerSize)
+      break
+    case 'size_all':
+    case 'sizeall': // 兼容旧格式
+      drawSizeAllCursor(ctx, pointerSize)
+      break
+    case 'size_nwse':
+    case 'size_n_w_s_e': // 兼容带下划线的格式
+    case 'sizenwse': // 兼容旧格式
+      drawSizeNWSECursor(ctx, pointerSize)
+      break
+    case 'size_nesw':
+    case 'size_n_e_s_w': // 兼容带下划线的格式
+    case 'sizenesw': // 兼容旧格式
+      drawSizeNESWCursor(ctx, pointerSize)
+      break
+    case 'hand':
+      drawHandCursor(ctx, pointerSize)
+      break
+    case 'no':
+      drawNoCursor(ctx, pointerSize)
+      break
+    case 'app_starting':
+    case 'appstarting': // 兼容旧格式
+      // 应用启动（沙漏），使用等待指针
+      drawWaitCursor(ctx, pointerSize)
+      break
+    case 'help':
+      // 帮助指针，使用箭头
+      drawArrowCursor(ctx, pointerSize)
+      break
+    case 'unknown':
+      // 未知类型，使用箭头
+      drawArrowCursor(ctx, pointerSize)
+      break
+    case 'arrow':
+    default:
+      drawArrowCursor(ctx, pointerSize) // 默认箭头
+  }
+  
+  ctx.restore()
+}
+
+// 绘制箭头指针（默认）
+const drawArrowCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
   // 外阴影
   ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
   ctx.shadowBlur = 2 / mouseSize.value
@@ -921,8 +1292,311 @@ const drawMouseCursor = (ctx: CanvasRenderingContext2D, x: number, y: number) =>
   ctx.lineTo(pointerSize * 0.15, pointerSize * 0.25)
   ctx.closePath()
   ctx.fill()
+}
+
+// 绘制 I 型文本选择指针
+const drawIBeamCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  ctx.lineCap = 'round'
   
-  ctx.restore()
+  // 绘制 I 型光标（垂直线，顶部和底部有横线）
+  const height = pointerSize * 0.8
+  const width = pointerSize * 0.3
+  
+  // 垂直线
+  ctx.beginPath()
+  ctx.moveTo(0, -height / 2)
+  ctx.lineTo(0, height / 2)
+  ctx.stroke()
+  
+  // 顶部横线
+  ctx.beginPath()
+  ctx.moveTo(-width / 2, -height / 2)
+  ctx.lineTo(width / 2, -height / 2)
+  ctx.stroke()
+  
+  // 底部横线
+  ctx.beginPath()
+  ctx.moveTo(-width / 2, height / 2)
+  ctx.lineTo(width / 2, height / 2)
+  ctx.stroke()
+}
+
+// 绘制等待（沙漏）指针
+const drawWaitCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.7
+  
+  // 绘制沙漏形状
+  ctx.beginPath()
+  // 上三角形
+  ctx.moveTo(-size / 2, -size / 2)
+  ctx.lineTo(size / 2, -size / 2)
+  ctx.lineTo(0, 0)
+  ctx.closePath()
+  ctx.stroke()
+  
+  // 下三角形
+  ctx.beginPath()
+  ctx.moveTo(-size / 2, size / 2)
+  ctx.lineTo(size / 2, size / 2)
+  ctx.lineTo(0, 0)
+  ctx.closePath()
+  ctx.stroke()
+  
+  // 中间连接线
+  ctx.beginPath()
+  ctx.moveTo(-size / 4, 0)
+  ctx.lineTo(size / 4, 0)
+  ctx.stroke()
+}
+
+// 绘制十字指针
+const drawCrossCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  ctx.lineCap = 'round'
+  
+  const size = pointerSize * 0.6
+  
+  // 水平线
+  ctx.beginPath()
+  ctx.moveTo(-size / 2, 0)
+  ctx.lineTo(size / 2, 0)
+  ctx.stroke()
+  
+  // 垂直线
+  ctx.beginPath()
+  ctx.moveTo(0, -size / 2)
+  ctx.lineTo(0, size / 2)
+  ctx.stroke()
+  
+  // 中心点
+  ctx.fillStyle = mouseColor.value
+  ctx.beginPath()
+  ctx.arc(0, 0, 2 / mouseSize.value, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+// 绘制手型指针
+const drawHandCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.fillStyle = mouseColor.value
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)'
+  ctx.lineWidth = 1.5 / mouseSize.value
+  
+  const size = pointerSize * 0.8
+  
+  // 绘制简化的手型（手掌 + 手指）
+  ctx.beginPath()
+  // 手掌（圆形）
+  ctx.arc(0, size * 0.3, size * 0.25, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  
+  // 拇指
+  ctx.beginPath()
+  ctx.arc(-size * 0.15, size * 0.2, size * 0.15, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  
+  // 其他手指（简化）
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath()
+    ctx.arc(size * 0.1 + i * size * 0.08, -size * 0.1, size * 0.1, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }
+}
+
+// 绘制禁止指针
+const drawNoCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = '#ff5252'
+  ctx.lineWidth = 3 / mouseSize.value
+  ctx.lineCap = 'round'
+  
+  const size = pointerSize * 0.6
+  
+  // 绘制圆圈
+  ctx.beginPath()
+  ctx.arc(0, 0, size / 2, 0, Math.PI * 2)
+  ctx.stroke()
+  
+  // 绘制斜线（禁止符号）
+  ctx.beginPath()
+  ctx.moveTo(-size / 2 * 0.7, -size / 2 * 0.7)
+  ctx.lineTo(size / 2 * 0.7, size / 2 * 0.7)
+  ctx.stroke()
+}
+
+// 绘制水平调整指针
+const drawSizeWECursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.6
+  
+  // 水平双箭头
+  ctx.beginPath()
+  // 左箭头
+  ctx.moveTo(-size / 2, 0)
+  ctx.lineTo(-size / 2 + size * 0.2, -size * 0.15)
+  ctx.lineTo(-size / 2 + size * 0.2, -size * 0.05)
+  ctx.lineTo(size / 2 - size * 0.2, -size * 0.05)
+  ctx.lineTo(size / 2 - size * 0.2, -size * 0.15)
+  ctx.lineTo(size / 2, 0)
+  ctx.lineTo(size / 2 - size * 0.2, size * 0.15)
+  ctx.lineTo(size / 2 - size * 0.2, size * 0.05)
+  ctx.lineTo(-size / 2 + size * 0.2, size * 0.05)
+  ctx.lineTo(-size / 2 + size * 0.2, size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+}
+
+// 绘制垂直调整指针
+const drawSizeNSCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.6
+  
+  // 垂直双箭头
+  ctx.beginPath()
+  // 上箭头
+  ctx.moveTo(0, -size / 2)
+  ctx.lineTo(-size * 0.15, -size / 2 + size * 0.2)
+  ctx.lineTo(-size * 0.05, -size / 2 + size * 0.2)
+  ctx.lineTo(-size * 0.05, size / 2 - size * 0.2)
+  ctx.lineTo(-size * 0.15, size / 2 - size * 0.2)
+  ctx.lineTo(0, size / 2)
+  ctx.lineTo(size * 0.15, size / 2 - size * 0.2)
+  ctx.lineTo(size * 0.05, size / 2 - size * 0.2)
+  ctx.lineTo(size * 0.05, -size / 2 + size * 0.2)
+  ctx.lineTo(size * 0.15, -size / 2 + size * 0.2)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+}
+
+// 绘制移动指针
+const drawSizeAllCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.5
+  
+  // 绘制四向箭头
+  // 上
+  ctx.beginPath()
+  ctx.moveTo(0, -size / 2)
+  ctx.lineTo(-size * 0.15, -size / 2 + size * 0.2)
+  ctx.lineTo(0, -size / 2 + size * 0.15)
+  ctx.lineTo(size * 0.15, -size / 2 + size * 0.2)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 下
+  ctx.beginPath()
+  ctx.moveTo(0, size / 2)
+  ctx.lineTo(-size * 0.15, size / 2 - size * 0.2)
+  ctx.lineTo(0, size / 2 - size * 0.15)
+  ctx.lineTo(size * 0.15, size / 2 - size * 0.2)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 左
+  ctx.beginPath()
+  ctx.moveTo(-size / 2, 0)
+  ctx.lineTo(-size / 2 + size * 0.2, -size * 0.15)
+  ctx.lineTo(-size / 2 + size * 0.15, 0)
+  ctx.lineTo(-size / 2 + size * 0.2, size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 右
+  ctx.beginPath()
+  ctx.moveTo(size / 2, 0)
+  ctx.lineTo(size / 2 - size * 0.2, -size * 0.15)
+  ctx.lineTo(size / 2 - size * 0.15, 0)
+  ctx.lineTo(size / 2 - size * 0.2, size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 中心点
+  ctx.beginPath()
+  ctx.arc(0, 0, 2 / mouseSize.value, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+// 绘制左上-右下调整指针
+const drawSizeNWSECursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.6
+  
+  // 绘制对角线双箭头
+  ctx.beginPath()
+  // 左上箭头
+  ctx.moveTo(-size / 2, -size / 2)
+  ctx.lineTo(-size / 2 + size * 0.25, -size / 2 + size * 0.1)
+  ctx.lineTo(-size / 2 + size * 0.15, -size / 2 + size * 0.1)
+  ctx.lineTo(-size / 2 + size * 0.15, -size / 2 + size * 0.25)
+  ctx.lineTo(-size / 2 + size * 0.1, -size / 2 + size * 0.25)
+  ctx.lineTo(-size / 2 + size * 0.1, -size / 2 + size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 右下箭头
+  ctx.beginPath()
+  ctx.moveTo(size / 2, size / 2)
+  ctx.lineTo(size / 2 - size * 0.25, size / 2 - size * 0.1)
+  ctx.lineTo(size / 2 - size * 0.15, size / 2 - size * 0.1)
+  ctx.lineTo(size / 2 - size * 0.15, size / 2 - size * 0.25)
+  ctx.lineTo(size / 2 - size * 0.1, size / 2 - size * 0.25)
+  ctx.lineTo(size / 2 - size * 0.1, size / 2 - size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+}
+
+// 绘制右上-左下调整指针
+const drawSizeNESWCursor = (ctx: CanvasRenderingContext2D, pointerSize: number) => {
+  ctx.strokeStyle = mouseColor.value
+  ctx.fillStyle = mouseColor.value
+  ctx.lineWidth = 2 / mouseSize.value
+  
+  const size = pointerSize * 0.6
+  
+  // 绘制对角线双箭头
+  ctx.beginPath()
+  // 右上箭头
+  ctx.moveTo(size / 2, -size / 2)
+  ctx.lineTo(size / 2 - size * 0.25, -size / 2 + size * 0.1)
+  ctx.lineTo(size / 2 - size * 0.15, -size / 2 + size * 0.1)
+  ctx.lineTo(size / 2 - size * 0.15, -size / 2 + size * 0.25)
+  ctx.lineTo(size / 2 - size * 0.1, -size / 2 + size * 0.25)
+  ctx.lineTo(size / 2 - size * 0.1, -size / 2 + size * 0.15)
+  ctx.closePath()
+  ctx.fill()
+  
+  // 左下箭头
+  ctx.beginPath()
+  ctx.moveTo(-size / 2, size / 2)
+  ctx.lineTo(-size / 2 + size * 0.25, size / 2 - size * 0.1)
+  ctx.lineTo(-size / 2 + size * 0.15, size / 2 - size * 0.1)
+  ctx.lineTo(-size / 2 + size * 0.15, size / 2 - size * 0.25)
+  ctx.lineTo(-size / 2 + size * 0.1, size / 2 - size * 0.25)
+  ctx.lineTo(-size / 2 + size * 0.1, size / 2 - size * 0.15)
+  ctx.closePath()
+  ctx.fill()
 }
 
 // Screencast Keys 位置管理
@@ -1573,6 +2247,7 @@ onUnmounted(() => {
   height: 100%;
   pointer-events: none;
 }
+
 
 .controls-bar {
   display: flex;

@@ -24,6 +24,28 @@ pub struct MouseEvent {
     pub timestamp: u64, // 相对于录制开始的时间戳（毫秒）
     pub button: Option<MouseButton>,
     pub delta: Option<i32>, // 用于滚轮事件
+    pub cursor_state: Option<CursorState>, // 鼠标指针状态
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorState {
+    Arrow,        // 箭头
+    IBeam,        // 文本选择（I型）
+    Wait,         // 等待（沙漏）
+    Cross,        // 十字
+    UpArrow,      // 向上箭头
+    Size,         // 调整大小
+    SizeNWSE,     // 左上-右下调整
+    SizeNESW,     // 右上-左下调整
+    SizeWE,       // 水平调整
+    SizeNS,       // 垂直调整
+    SizeAll,      // 移动
+    No,           // 禁止
+    Hand,         // 手型
+    AppStarting,  // 应用启动
+    Help,         // 帮助
+    Unknown,      // 未知类型
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +150,7 @@ impl DoubleClickDetector {
                             timestamp: event.timestamp,
                             button: event.button.clone(),
                             delta: None,
+                            cursor_state: event.cursor_state.clone(),
                         });
                     }
                 }
