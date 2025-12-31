@@ -794,11 +794,30 @@ const handleContextMenu = (e: MouseEvent) => {
   e.preventDefault()
   e.stopPropagation()
   
-  // 使用屏幕坐标，因为菜单使用 Teleport 到 body
-  contextMenuPosition.value = {
-    x: e.clientX,
-    y: e.clientY
+  // 获取窗口尺寸
+  const winWidth = window.innerWidth
+  const winHeight = window.innerHeight
+  
+  // 菜单尺寸估算（包含 padding 和边框）
+  const menuWidth = 160
+  const menuHeight = 100 // 两个项目 + padding
+  
+  let x = e.clientX
+  let y = e.clientY
+  
+  // 边界检查：确保菜单在窗口内
+  if (x + menuWidth > winWidth) {
+    x = winWidth - menuWidth - 5
   }
+  if (y + menuHeight > winHeight) {
+    y = winHeight - menuHeight - 5
+  }
+  
+  // 确保不超出左上边界
+  x = Math.max(5, x)
+  y = Math.max(5, y)
+  
+  contextMenuPosition.value = { x, y }
   
   showContextMenu.value = true
   
@@ -1043,7 +1062,7 @@ defineExpose({
 
 <style scoped>
 .idle-hint {
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.55);
   letter-spacing: 0.2px;
   user-select: none;
@@ -1053,24 +1072,25 @@ defineExpose({
   align-items: center;
   justify-content: center;
   height: 100%;
-  min-height: 104px; /* 120px (窗口高度) - 8px*2 (padding) = 104px */
+  min-height: 120px;
 }
 
 .screencast-keys-display {
   position: absolute;
-  z-index: 99999 !important;
+  z-index: 100;
   pointer-events: auto !important; /* 强制启用鼠标事件 */
   user-select: none;
   cursor: move;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   /* 确保可见性 */
-  display: block !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
   visibility: visible !important;
   opacity: 1 !important;
-  /* 确保有固定尺寸 */
-  width: 200px;
-  min-width: 200px;
-  min-height: 120px;
+  /* 占据整个窗口 */
+  width: 100%;
+  height: 100%;
   /* 确保可以接收鼠标事件 */
   touch-action: none;
   -webkit-user-select: none;
@@ -1102,11 +1122,11 @@ defineExpose({
   backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.1) !important; /* 改为白色半透明边框 */
   border-radius: 6px;
-  padding: 8px 12px;
+  padding: 10px 16px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important; /* 移除绿色发光效果 */
-  width: 176px; /* 固定宽度：200px (窗口宽度) - 12px*2 (padding) = 176px */
-  min-width: 176px;
-  min-height: 104px; /* 固定高度：120px (窗口高度) - 8px*2 (padding) = 104px */
+  width: 240px; /* 增加宽度 */
+  min-width: 200px;
+  min-height: 120px; /* 增加高度 */
   /* 确保可见性 */
   display: flex !important;
   flex-direction: column;
@@ -1115,7 +1135,6 @@ defineExpose({
   /* 确保可以接收鼠标事件 */
   pointer-events: auto !important;
   position: relative;
-  z-index: 1;
 }
 
 .keys-column {
@@ -1130,20 +1149,20 @@ defineExpose({
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 13px;
+  padding: 4px 10px;
+  font-size: 14px;
   font-weight: 500;
   color: #ffffff;
   text-align: center;
-  min-width: 24px;
+  min-width: 28px;
   font-family: 'Courier New', monospace;
 }
 
 .mouse-row {
   display: flex !important;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 6px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
   visibility: visible !important;
   opacity: 1 !important;
 }
@@ -1151,7 +1170,7 @@ defineExpose({
 .mouse-right {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
@@ -1160,14 +1179,14 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
 }
 
 .mouse-icon {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   stroke: rgba(255, 255, 255, 0.8);
   fill: none;
 }
@@ -1281,7 +1300,7 @@ defineExpose({
 }
 
 .mouse-action {
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.9);
   font-weight: 500;
 }
@@ -1346,9 +1365,10 @@ defineExpose({
 
 /* 右键菜单样式 */
 .context-menu {
-  position: fixed;
-  background: rgba(26, 26, 26, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  position: fixed !important;
+  background: rgba(26, 26, 26, 0.98) !important;
+  border: none !important;
+  outline: none !important;
   border-radius: 6px;
   padding: 4px;
   z-index: 1000000;
@@ -1379,40 +1399,43 @@ defineExpose({
 }
 
 .context-menu-checkbox input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: 14px !important;
+  height: 14px !important;
   cursor: pointer;
   accent-color: rgba(94, 106, 210, 0.8);
   /* 移除默认的白色背景 */
-  appearance: none;
-  -webkit-appearance: none;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background: transparent !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.3) !important;
   border-radius: 3px;
   position: relative;
   transition: all 0.2s;
+  margin: 0;
+  padding: 0;
 }
 
 .context-menu-checkbox input[type="checkbox"]:checked {
-  background: rgba(94, 106, 210, 0.9);
-  border-color: rgba(94, 106, 210, 1);
+  background: rgba(94, 106, 210, 0.9) !important;
+  border-color: rgba(94, 106, 210, 1) !important;
 }
 
 .context-menu-checkbox input[type="checkbox"]:checked::after {
-  content: '✓';
+  content: '✓' !important;
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  color: white;
+  color: white !important;
   font-size: 10px;
   font-weight: bold;
   line-height: 1;
 }
 
 .context-menu-checkbox input[type="checkbox"]:hover {
-  border-color: rgba(255, 255, 255, 0.5);
-  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  background: transparent !important;
 }
 
 .context-menu-checkbox span {
