@@ -283,72 +283,141 @@
         <div class="param-item">
           <label class="param-label">
             <span>显示时长</span>
-            <span class="param-value-inline">{{ displayDuration }}ms</span>
           </label>
-          <div class="param-control">
-            <input 
-              type="range" 
-              v-model.number="displayDuration" 
-              min="500" 
-              max="5000" 
-              step="100"
-              class="param-slider"
-            />
-            <div class="param-range-labels">
-              <span class="range-min">500ms</span>
-              <span class="range-max">5000ms</span>
+          <div class="param-input-wrapper">
+            <div class="param-input-group">
+              <input 
+                type="number" 
+                v-model.number="displayDuration" 
+                min="500" 
+                max="5000" 
+                step="100"
+                class="param-input"
+                @wheel.prevent="handleWheel('displayDuration', $event, 100, 500, 5000)"
+              />
+              <div class="param-spinner">
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-up"
+                  @click="incrementValue('displayDuration', 100, 500, 5000)"
+                  tabindex="-1"
+                >
+                  ▲
+                </button>
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-down"
+                  @click="decrementValue('displayDuration', 100, 500, 5000)"
+                  tabindex="-1"
+                >
+                  ▼
+                </button>
+              </div>
             </div>
+            <span class="param-unit">ms</span>
           </div>
         </div>
         <div class="param-item">
           <label class="param-label">
             <span>最大显示数量</span>
-            <span class="param-value-inline">{{ maxDisplayCount }} 个</span>
           </label>
-          <div class="param-control">
-            <input 
-              type="range" 
-              v-model.number="maxDisplayCount" 
-              min="1" 
-              max="8" 
-              step="1"
-              class="param-slider"
-            />
-            <div class="param-range-labels">
-              <span class="range-min">1</span>
-              <span class="range-max">8</span>
+          <div class="param-input-wrapper">
+            <div class="param-input-group">
+              <input 
+                type="number" 
+                v-model.number="maxDisplayCount" 
+                min="1" 
+                max="8" 
+                step="1"
+                class="param-input"
+                @wheel.prevent="handleWheel('maxDisplayCount', $event, 1, 1, 8)"
+              />
+              <div class="param-spinner">
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-up"
+                  @click="incrementValue('maxDisplayCount', 1, 1, 8)"
+                  tabindex="-1"
+                >
+                  ▲
+                </button>
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-down"
+                  @click="decrementValue('maxDisplayCount', 1, 1, 8)"
+                  tabindex="-1"
+                >
+                  ▼
+                </button>
+              </div>
             </div>
+            <span class="param-unit">个</span>
           </div>
         </div>
         <div class="param-item">
           <label class="param-label">
             <span>淡出时长</span>
-            <span class="param-value-inline">{{ fadeOutDuration }}ms</span>
           </label>
-          <div class="param-control">
-            <input 
-              type="range" 
-              v-model.number="fadeOutDuration" 
-              min="0" 
-              max="1000" 
-              step="50"
-              class="param-slider"
-            />
-            <div class="param-range-labels">
-              <span class="range-min">0ms</span>
-              <span class="range-max">1000ms</span>
+          <div class="param-input-wrapper">
+            <div class="param-input-group">
+              <input 
+                type="number" 
+                v-model.number="fadeOutDuration" 
+                min="0" 
+                max="1000" 
+                step="50"
+                class="param-input"
+                @wheel.prevent="handleWheel('fadeOutDuration', $event, 50, 0, 1000)"
+              />
+              <div class="param-spinner">
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-up"
+                  @click="incrementValue('fadeOutDuration', 50, 0, 1000)"
+                  tabindex="-1"
+                >
+                  ▲
+                </button>
+                <button 
+                  type="button" 
+                  class="param-spinner-btn param-spinner-down"
+                  @click="decrementValue('fadeOutDuration', 50, 0, 1000)"
+                  tabindex="-1"
+                >
+                  ▼
+                </button>
+              </div>
             </div>
+            <span class="param-unit">ms</span>
           </div>
         </div>
         <div class="param-item param-item-toggle">
           <label class="param-label-toggle">
             <span>显示鼠标操作提示（Screencast Keys）</span>
-            <span class="param-hint">在按键显示中同时显示鼠标点击、滚轮等操作</span>
+            <span class="param-hint">
+              在独立窗口中显示鼠标点击、滚轮等操作和快捷键提示
+            </span>
           </label>
           <label class="toggle">
             <input 
               type="checkbox" 
               v-model="showScreencastKeys"
+            />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="param-item param-item-toggle">
+          <label class="param-label-toggle">
+            <span>显示悬浮快捷键窗口</span>
+            <span class="param-hint">
+              在悬浮窗口中显示快捷键提示（适合不需要鼠标操作提示的场景）
+            </span>
+          </label>
+          <label class="toggle">
+            <input 
+              type="checkbox" 
+              :checked="showOverlayWindow"
+              @change="handleOverlayWindowChange"
             />
             <span class="slider"></span>
           </label>
@@ -396,7 +465,8 @@ const {
   keyDisplayStyle: selectedStyle,
   customHtml,
   customCss,
-  currentCustomStyleId: currentCustomStyleIdRef
+  currentCustomStyleId: currentCustomStyleIdRef,
+  showOverlayWindow
 } = storeToRefs(settingsStore)
 
 // 使用 ref 来存储 showScreencastKeys，并同步到 store
@@ -417,6 +487,29 @@ watch(showScreencastKeys, (newValue) => {
 watch(() => settingsStore.showScreencastKeys, (newValue) => {
   if (newValue !== undefined && showScreencastKeys.value !== newValue) {
     showScreencastKeys.value = newValue
+  }
+})
+
+// 处理 overlay 窗口开关变化
+const handleOverlayWindowChange = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const newValue = target.checked
+  const oldValue = showOverlayWindow?.value ?? false
+  console.log('[ShortcutSettings] handleOverlayWindowChange:', oldValue, '->', newValue)
+  if (settingsStore && typeof settingsStore.setShowOverlayWindow === 'function') {
+    settingsStore.setShowOverlayWindow(newValue)
+  }
+}
+
+// 监听 showOverlayWindow 变化并同步到 store（作为备用）
+watch(showOverlayWindow, (newValue, oldValue) => {
+  console.log('[ShortcutSettings] showOverlayWindow watch triggered:', oldValue, '->', newValue)
+}, { immediate: false })
+
+// 监听 store 的变化（如果从其他地方更新）
+watch(() => settingsStore.showOverlayWindow, (newValue) => {
+  if (newValue !== undefined && showOverlayWindow.value !== newValue) {
+    showOverlayWindow.value = newValue
   }
 })
 
@@ -443,6 +536,43 @@ watch(visualParams, () => {
   })
 })
 
+// 递增/递减值的方法
+const incrementValue = (key: 'displayDuration' | 'maxDisplayCount' | 'fadeOutDuration', step: number, min: number, max: number) => {
+  const refs = {
+    displayDuration,
+    maxDisplayCount,
+    fadeOutDuration
+  }
+  const currentValue = refs[key].value
+  const newValue = Math.min(max, currentValue + step)
+  if (newValue !== currentValue) {
+    refs[key].value = newValue
+  }
+}
+
+const decrementValue = (key: 'displayDuration' | 'maxDisplayCount' | 'fadeOutDuration', step: number, min: number, max: number) => {
+  const refs = {
+    displayDuration,
+    maxDisplayCount,
+    fadeOutDuration
+  }
+  const currentValue = refs[key].value
+  const newValue = Math.max(min, currentValue - step)
+  if (newValue !== currentValue) {
+    refs[key].value = newValue
+  }
+}
+
+// 处理滚轮事件
+const handleWheel = (key: 'displayDuration' | 'maxDisplayCount' | 'fadeOutDuration', event: WheelEvent, step: number, min: number, max: number) => {
+  // deltaY > 0 表示向下滚动（递减），deltaY < 0 表示向上滚动（递增）
+  if (event.deltaY > 0) {
+    decrementValue(key, step, min, max)
+  } else if (event.deltaY < 0) {
+    incrementValue(key, step, min, max)
+  }
+}
+
 
 // 注意：showScreencastKeys 的 setter 已经处理了设置和事件发送
 // 不需要额外的 watch 或 change 处理器
@@ -457,6 +587,7 @@ watch([customHtml, customCss], () => {
 
 const handleLayoutAdjustmentChange = async () => {
   if (layoutAdjustmentMode.value) {
+    // 调整位置模式需要显示 overlay 才能调整，临时显示
     await ipc.overlayShow()
     await ipc.overlaySetLocked(false)
     settingsStore.setOverlayLocked(false)
@@ -467,6 +598,10 @@ const handleLayoutAdjustmentChange = async () => {
     settingsStore.setOverlayLocked(true)
     await emitEvent('adjustment-mode-changed', { active: false })
     await emitEvent('clear-test-keys', {})
+    // 调整完成后，根据设置决定是否隐藏 overlay
+    if (!settingsStore.showOverlayWindow) {
+      await ipc.overlayHide()
+    }
   }
 }
 
@@ -598,7 +733,8 @@ const selectMouseStyle = (style: string) => {
 const handleStart = async () => {
   try {
     await sessionStore.start()
-    await ipc.overlayShow()
+    // 窗口的显示/隐藏由 settings store 的 watch 统一管理
+    // 不需要在这里手动调用，避免与用户设置冲突
   } catch (e: any) {
     console.error(e)
     const msg = e?.toString?.() || e?.message || '未知错误'
@@ -609,7 +745,10 @@ const handleStart = async () => {
 
 const handleStop = async () => {
   await sessionStore.stop()
-  await ipc.overlayHide()
+  // 根据设置决定是否隐藏 overlay
+  if (!settingsStore.showOverlayWindow) {
+    await ipc.overlayHide()
+  }
 }
 
 const handlePause = () => sessionStore.pause()
@@ -1427,22 +1566,15 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 .visual-params-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 1rem;
-  padding: 1rem;
-}
-
-@media (max-width: 768px) {
-  .visual-params-grid {
-    grid-template-columns: 1fr;
-    gap: 1rem;
-  }
+  gap: 0.75rem;
+  padding: 0.75rem;
 }
 
 .param-item {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem;
+  gap: 0.5rem;
+  padding: 0.75rem;
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1467,7 +1599,6 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   font-weight: 600;
   display: flex;
   align-items: center;
-  justify-content: space-between;
 }
 
 .param-label-toggle {
@@ -1488,6 +1619,10 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   color: var(--text-tertiary);
   font-weight: 400;
   line-height: 1.3;
+}
+
+.param-hint.hint-warning {
+  color: var(--warning);
 }
 
 .toggle {
@@ -1535,99 +1670,121 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   background: white;
 }
 
-.param-control {
+.param-input-wrapper {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 0.5rem;
 }
 
-.param-value {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--accent);
-  text-align: right;
-  min-width: 60px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.param-slider {
-  width: 100%;
-  height: 8px;
-  background: var(--bg-primary);
-  border-radius: 4px;
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
-  z-index: 10;
-  position: relative;
-  pointer-events: auto;
-  transition: all 0.2s;
-}
-
-.param-slider:hover {
-  height: 10px;
-}
-
-.param-range-labels {
+.param-input-group {
+  flex: 1;
   display: flex;
-  justify-content: space-between;
-  font-size: 0.7rem;
-  color: var(--text-tertiary);
-  margin-top: 0.25rem;
+  align-items: center;
+  position: relative;
 }
 
-.param-value-inline {
+.param-input {
+  flex: 1;
+  padding: 0.5rem 2.5rem 0.5rem 0.75rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
   font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: 500;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  outline: none;
+  transition: all 0.2s;
+  width: 100%;
 }
 
-.param-slider::-webkit-slider-thumb {
+.param-input:hover {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+}
+
+.param-input:focus {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.1);
+}
+
+.param-input::-webkit-inner-spin-button,
+.param-input::-webkit-outer-spin-button {
   -webkit-appearance: none;
-  appearance: none;
+  margin: 0;
+}
+
+.param-input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.param-spinner {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: calc(100% - 8px);
+  pointer-events: none;
+}
+
+.param-spinner-btn {
+  flex: 1;
   width: 20px;
-  height: 20px;
+  min-height: 0;
+  padding: 0;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.6rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.param-spinner-btn:first-child {
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
+  border-bottom: none;
+}
+
+.param-spinner-btn:last-child {
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
+}
+
+.param-spinner-btn:hover {
   background: var(--accent);
-  border-radius: 50%;
-  cursor: grab;
-  transition: all 0.2s;
-  box-shadow: 0 2px 6px rgba(94, 106, 210, 0.3), 0 0 0 3px rgba(94, 106, 210, 0.1);
-  border: 2px solid var(--bg-primary);
+  border-color: var(--accent);
+  color: white;
 }
 
-.param-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
-  box-shadow: 0 3px 8px rgba(94, 106, 210, 0.4), 0 0 0 4px rgba(94, 106, 210, 0.15);
-}
-
-.param-slider::-webkit-slider-thumb:active {
-  cursor: grabbing;
-  transform: scale(0.95);
+.param-spinner-btn:active {
   background: var(--accent-hover);
-}
-
-.param-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  background: var(--accent);
-  border-radius: 50%;
-  cursor: grab;
-  border: 2px solid var(--bg-primary);
-  transition: all 0.2s;
-  box-shadow: 0 2px 6px rgba(94, 106, 210, 0.3), 0 0 0 3px rgba(94, 106, 210, 0.1);
-}
-
-.param-slider::-moz-range-thumb:hover {
-  transform: scale(1.1);
-  box-shadow: 0 3px 8px rgba(94, 106, 210, 0.4), 0 0 0 4px rgba(94, 106, 210, 0.15);
-}
-
-.param-slider::-moz-range-thumb:active {
-  cursor: grabbing;
   transform: scale(0.95);
-  background: var(--accent-hover);
+}
+
+.param-spinner-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.param-unit {
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+  font-weight: 500;
+  min-width: 2rem;
+  flex-shrink: 0;
 }
 
 .param-value {

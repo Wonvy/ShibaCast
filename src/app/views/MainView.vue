@@ -40,6 +40,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
+import { useSettingsStore } from '@/shared/stores/settings'
 import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
 import type { ActiveAppInfo } from '@/shared/types'
@@ -58,6 +59,7 @@ import {
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
+const settingsStore = useSettingsStore()
 const currentApp = ref<ActiveAppInfo | null>(null)
 
 const activeTab = ref<'recording' | 'shortcuts' | 'presets' | 'playback'>('recording')
@@ -228,20 +230,19 @@ watch(activeTab, async (newTab, oldTab) => {
     }
   }
 
-  // 切换到快捷键选项卡时，自动显示悬浮窗以便测试
+  // 切换到快捷键选项卡时，根据设置智能显示窗口
   if (newTab === 'shortcuts') {
-    try {
-      await ipc.overlayShow()
-    } catch (error) {
-      console.error('Failed to show overlay on tab change:', error)
-    }
+    // 智能窗口显示逻辑：
+    // - 如果 Screencast Keys 开启，优先显示 Screencast Keys
+    // - 如果 Overlay 开启且 Screencast Keys 关闭，显示 Overlay
+    // - 如果两者都开启，两个都显示
+    // 注意：窗口的显示/隐藏由 settings store 的 watch 统一管理，这里只确保状态同步
+    // 不需要手动调用 overlayShow/overlayHide，避免与用户设置冲突
   } else if (oldTab === 'shortcuts' && !sessionStore.isActive) {
-    // 离开快捷键选项卡时，如果没有开启正式监听，则隐藏悬浮窗
-    try {
-      await ipc.overlayHide()
-    } catch (error) {
-      console.error('Failed to hide overlay on tab change:', error)
-    }
+    // 离开快捷键选项卡时，如果没有开启正式监听，根据设置决定是否隐藏悬浮窗
+    // 如果用户设置了显示悬浮窗，应该保持显示
+    // 注意：窗口的显示/隐藏由 settings store 的 watch 统一管理
+    // 这里不需要手动调用，避免与用户设置冲突
   }
 })
 
@@ -254,10 +255,8 @@ onMounted(async () => {
     currentApp.value = info
   })
 
-  // 如果初始选项卡是快捷键，显示悬浮窗
-  if (activeTab.value === 'shortcuts') {
-    ipc.overlayShow().catch(e => console.error('Failed to show overlay on mount:', e))
-  }
+  // 如果初始选项卡是快捷键，窗口的显示/隐藏由 settings store 的 watch 统一管理
+  // 不需要在这里手动调用 overlayShow/overlayHide，避免与用户设置冲突
   
   // 监听事件
   unlistenKey = await ipc.onKeyEvent(async (event) => {

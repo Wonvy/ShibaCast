@@ -38,6 +38,13 @@ export const useSettingsStore = defineStore('settings', () => {
       : true  // 默认开启
   )
 
+  // 悬浮快捷键窗口（overlay）显示设置
+  const showOverlayWindow = ref<boolean>(
+    localStorage.getItem('showOverlayWindow') !== null
+      ? localStorage.getItem('showOverlayWindow') === 'true'
+      : true  // 默认开启
+  )
+
   // 自定义样式默认值
   const DEFAULT_HTML = '<div class="custom-key-bubble">\n  <div class="keys">{{keys}}</div>\n  <div class="label">{{label}}</div>\n</div>'
   const DEFAULT_CSS = '.custom-key-bubble {\n  background: rgba(0,0,0,0.85);\n  color: white;\n  padding: 12px 20px;\n  border-radius: 12px;\n  border: 2px solid #5e6ad2;\n  box-shadow: 0 8px 24px rgba(0,0,0,0.2);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n.keys {\n  font-family: ui-monospace, monospace;\n  font-weight: 800;\n  font-size: 1.4rem;\n  color: #5e6ad2;\n}\n.label {\n  font-size: 0.9rem;\n  opacity: 0.8;\n}'
@@ -88,13 +95,18 @@ export const useSettingsStore = defineStore('settings', () => {
   const setShowScreencastKeys = (show: boolean) => {
     showScreencastKeys.value = show
     localStorage.setItem('showScreencastKeys', String(show))
-    // 同步独立窗口显示/隐藏（避免 overlay click-through 影响交互）
-    try {
-      if (show) ipc.screencastKeysShow()
-      else ipc.screencastKeysHide()
-    } catch (e) {
-      console.warn('[settings] Failed to toggle screencast-keys window:', e)
-    }
+    // 窗口的显示/隐藏由 watch 统一管理，这里只更新值
+    // watch 会自动响应变化并调用相应的 IPC 方法
+  }
+
+  const setShowOverlayWindow = (show: boolean) => {
+    console.log('[settings] setShowOverlayWindow called:', showOverlayWindow.value, '->', show)
+    const oldValue = showOverlayWindow.value
+    showOverlayWindow.value = show
+    localStorage.setItem('showOverlayWindow', String(show))
+    console.log('[settings] showOverlayWindow.value updated:', oldValue, '->', showOverlayWindow.value)
+    // 窗口的显示/隐藏由 watch 统一管理，这里只更新值
+    // watch 会自动响应变化并调用相应的 IPC 方法
   }
 
   // 初始化/跨窗口同步：根据当前开关立即显示/隐藏独立窗口
@@ -102,10 +114,66 @@ export const useSettingsStore = defineStore('settings', () => {
     showScreencastKeys,
     (show) => {
       try {
-        if (show) ipc.screencastKeysShow()
-        else ipc.screencastKeysHide()
+        if (show) {
+          // 延迟显示，确保窗口已创建完成
+          setTimeout(() => {
+            ipc.screencastKeysShow().catch((e) => {
+              console.warn('[settings] Failed to show screencast-keys window:', e)
+            })
+          }, 100)
+        } else {
+          ipc.screencastKeysHide()
+        }
       } catch (e) {
         console.warn('[settings] Failed to sync screencast-keys window visibility:', e)
+      }
+    },
+    { immediate: true }
+  )
+
+  // 初始化/跨窗口同步：根据当前开关立即显示/隐藏 overlay 窗口
+  watch(
+    showOverlayWindow,
+    (show, oldShow) => {
+      console.log('[settings] showOverlayWindow changed:', oldShow, '->', show)
+      try {
+        if (show) {
+          // 延迟显示，确保窗口已创建完成和后端已初始化
+          // 使用更长的延迟，确保应用完全启动
+          const attemptShow = (retryCount = 0) => {
+            setTimeout(() => {
+              console.log(`[settings] Attempting to show overlay window (attempt ${retryCount + 1})...`)
+              ipc.overlayShow()
+                .then(() => {
+                  console.log('[settings] Overlay window shown successfully')
+                })
+                .catch((e) => {
+                  const errorMsg = typeof e === 'string' ? e : e?.message || String(e)
+                  console.error(`[settings] Failed to show overlay window (attempt ${retryCount + 1}):`, errorMsg)
+                  
+                  // 如果是初始化错误，重试（最多3次）
+                  if (errorMsg.includes('not initialized') && retryCount < 3) {
+                    console.log(`[settings] Retrying in ${(retryCount + 1) * 500}ms...`)
+                    attemptShow(retryCount + 1)
+                  } else {
+                    console.error('[settings] Max retries reached or unknown error')
+                  }
+                })
+            }, retryCount === 0 ? 500 : (retryCount + 1) * 500)
+          }
+          attemptShow()
+        } else {
+          console.log('[settings] Hiding overlay window...')
+          ipc.overlayHide()
+            .then(() => {
+              console.log('[settings] Overlay window hidden successfully')
+            })
+            .catch((e) => {
+              console.error('[settings] Failed to hide overlay window:', e)
+            })
+        }
+      } catch (e) {
+        console.warn('[settings] Failed to sync overlay window visibility:', e)
       }
     },
     { immediate: true }
@@ -246,6 +314,7 @@ export const useSettingsStore = defineStore('settings', () => {
     customHtml: customHtml.value,
     customCss: customCss.value,
     showScreencastKeys: showScreencastKeys.value,
+    showOverlayWindow: showOverlayWindow.value,
   })
 
   return {
@@ -259,6 +328,7 @@ export const useSettingsStore = defineStore('settings', () => {
     customHtml,
     customCss,
     showScreencastKeys,
+    showOverlayWindow,
     setKeyDisplayStyle,
     setOverlayLocked,
     setDisplayDuration,
@@ -269,6 +339,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setCustomHtml,
     setCustomCss,
     setShowScreencastKeys,
+    setShowOverlayWindow,
     resetCustomStyle,
     customStyles,
     currentCustomStyleId,
