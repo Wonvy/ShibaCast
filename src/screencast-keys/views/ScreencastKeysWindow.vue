@@ -30,9 +30,9 @@ const sessionPaused = ref(false)
 
 const idleHint = computed(() => {
   if (!enabled.value) return ''
-  if (!sessionActive.value) return '未监听：去主窗口「快捷键」页点 ▶ 开始监听'
-  if (sessionPaused.value) return '已暂停：去主窗口点「继续」'
-  return '等待鼠标操作…（点击/右键/滚轮）'
+  if (!sessionActive.value) return '未监听'
+  if (sessionPaused.value) return '已暂停'
+  return '等待操作…'
 })
 
 onMounted(async () => {

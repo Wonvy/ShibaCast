@@ -268,9 +268,6 @@
               <StopIcon class="icon-xs" />
               <span>停止</span>
             </button>
-            <button @click="testMousePanelEvent('click')" class="btn-secondary-xs">
-              <span>测试鼠标</span>
-            </button>
           </div>
         </template>
       </div>
@@ -355,18 +352,6 @@
             />
             <span class="slider"></span>
           </label>
-        </div>
-        <div class="param-item">
-          <label class="param-label">
-            <span>鼠标面板窗口</span>
-            <span class="param-hint">看不到时可强制显示/重置位置</span>
-          </label>
-          <div class="param-control">
-            <div style="display:flex; gap: 8px;">
-              <button class="btn secondary small" @click="forceShowScreencastKeysWindow">显示</button>
-              <button class="btn secondary small" @click="resetScreencastKeysWindowPosition">重置位置</button>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -458,25 +443,6 @@ watch(visualParams, () => {
   })
 })
 
-const forceShowScreencastKeysWindow = async () => {
-  try {
-    settingsStore.setShowScreencastKeys(true)
-    await ipc.screencastKeysShow()
-  } catch (e) {
-    console.warn('[ShortcutSettings] Failed to show screencast-keys window:', e)
-  }
-}
-
-const resetScreencastKeysWindowPosition = async () => {
-  try {
-    settingsStore.setShowScreencastKeys(true)
-    // 默认位置与 `tauri.conf.json` 保持一致
-    await ipc.screencastKeysSetPosition(120, 120)
-    await ipc.screencastKeysShow()
-  } catch (e) {
-    console.warn('[ShortcutSettings] Failed to reset screencast-keys window position:', e)
-  }
-}
 
 // 注意：showScreencastKeys 的 setter 已经处理了设置和事件发送
 // 不需要额外的 watch 或 change 处理器
@@ -640,16 +606,6 @@ const handleStart = async () => {
   }
 }
 
-const testMousePanelEvent = async (kind: 'click' | 'right_click' | 'wheel') => {
-  try {
-    // 直接向 screencast-keys 窗口注入事件，用于验证前端链路是否正常
-    await ipc.screencastKeysDebugEmitMouseEvent(kind)
-  } catch (e: any) {
-    console.error(e)
-    const msg = e?.toString?.() || e?.message || '未知错误'
-    alert(`测试事件发送失败：${msg}`)
-  }
-}
 
 const handleStop = async () => {
   await sessionStore.stop()

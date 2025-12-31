@@ -145,10 +145,13 @@
     <Teleport to="body">
       <div 
         v-if="showContextMenu" 
+        ref="contextMenuRef"
         class="context-menu"
         :style="contextMenuStyle"
         @click.stop
         @contextmenu.stop.prevent
+        @blur="handleMenuBlur"
+        tabindex="-1"
       >
         <div class="context-menu-item">
           <label class="context-menu-checkbox">
@@ -176,7 +179,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, Teleport } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import * as ipc from '@/shared/ipc'
 import type { TimelineEvent } from '@/shared/types'
@@ -222,6 +225,7 @@ let mouseButtonPressTimer: number | null = null
 // 右键菜单
 const showContextMenu = ref(false)
 const contextMenuPosition = ref({ x: 0, y: 0 })
+const contextMenuRef = ref<HTMLElement | null>(null)
 
 // 设置项
 const showModifierKeys = ref(true) // 显示辅助键
@@ -621,6 +625,13 @@ const handleContextMenu = (e: MouseEvent) => {
   
   showContextMenu.value = true
   console.log('[ScreencastKeysDisplay] Context menu opened at:', contextMenuPosition.value)
+  
+  // 确保菜单获得焦点
+  nextTick(() => {
+    if (contextMenuRef.value) {
+      contextMenuRef.value.focus()
+    }
+  })
 }
 
 // 保存设置
@@ -763,7 +774,15 @@ const handleClickOutside = (e: MouseEvent) => {
     const isOutsideMenu = !target.closest('.context-menu')
     
     if (isOutsideMenu) {
+      // 点击菜单外部，立即关闭
       showContextMenu.value = false
+    } else {
+      // 点击菜单内部时，确保菜单保持焦点
+      nextTick(() => {
+        if (contextMenuRef.value) {
+          contextMenuRef.value.focus()
+        }
+      })
     }
   }
 }
@@ -775,15 +794,42 @@ const handleKeyDown = (e: KeyboardEvent) => {
   }
 }
 
+// 菜单失去焦点时关闭
+const handleMenuBlur = (e: FocusEvent) => {
+  // 延迟检查，避免点击菜单项时立即关闭
+  setTimeout(() => {
+    if (showContextMenu.value) {
+      const activeElement = document.activeElement
+      // 如果焦点不在菜单内，且不在菜单的输入框内，则关闭
+      if (contextMenuRef.value && !contextMenuRef.value.contains(activeElement)) {
+        // 检查是否点击了菜单项（checkbox）
+        const relatedTarget = e.relatedTarget as HTMLElement
+        if (!relatedTarget || !contextMenuRef.value.contains(relatedTarget)) {
+          showContextMenu.value = false
+        }
+      }
+    }
+  }, 150)
+}
+
 let unlistenKeyEvent: (() => void) | null = null
+
+// 窗口失去焦点时关闭菜单的处理函数（需要在外部定义，以便在 onUnmounted 中移除）
+const handleWindowBlur = () => {
+  if (showContextMenu.value) {
+    showContextMenu.value = false
+  }
+}
 
 onMounted(() => {
   loadSettings()
   
   // 注意：mousemove 和 mouseup 事件监听器在 handleMouseDown 中添加
   // 这样可以避免在不需要时监听全局事件
-  window.addEventListener('click', handleClickOutside)
+  // 使用捕获阶段，确保能捕获到所有点击事件
+  window.addEventListener('click', handleClickOutside, true)
   window.addEventListener('keydown', handleKeyDown)
+  window.addEventListener('blur', handleWindowBlur)
   
   // 监听键盘事件
   ipc.onKeyEvent((event: TimelineEvent) => {
@@ -800,8 +846,9 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('mousemove', handleMouseMove)
   window.removeEventListener('mouseup', handleMouseUp)
-  window.removeEventListener('click', handleClickOutside)
+  window.removeEventListener('click', handleClickOutside, true)
   window.removeEventListener('keydown', handleKeyDown)
+  window.removeEventListener('blur', handleWindowBlur)
   
   // 确保菜单关闭
   showContextMenu.value = false
@@ -1148,7 +1195,37 @@ defineExpose({
   width: 14px;
   height: 14px;
   cursor: pointer;
-  accent-color: rgba(255, 255, 255, 0.8);
+  accent-color: rgba(94, 106, 210, 0.8);
+  /* 移除默认的白色背景 */
+  appearance: none;
+  -webkit-appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  position: relative;
+  transition: all 0.2s;
+}
+
+.context-menu-checkbox input[type="checkbox"]:checked {
+  background: rgba(94, 106, 210, 0.9);
+  border-color: rgba(94, 106, 210, 1);
+}
+
+.context-menu-checkbox input[type="checkbox"]:checked::after {
+  content: '✓';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1;
+}
+
+.context-menu-checkbox input[type="checkbox"]:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .context-menu-checkbox span {
