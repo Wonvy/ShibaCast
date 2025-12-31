@@ -44,377 +44,46 @@
     <!-- 主体内容：左侧参数与窗口 / 右侧风格 -->
     <div class="shortcut-grid">
       <div class="shortcut-col">
-        <!-- 窗口显示 -->
-        <div class="config-card-full">
-          <div class="card-title">
-            <CursorArrowRaysIcon class="icon-xs" />
-            <span>窗口显示</span>
-          </div>
-          <div class="window-settings">
-            <div class="window-toggle-row">
-              <div class="window-toggle-left">
-                <div class="window-toggle-title">鼠标界面（Screencast Keys）</div>
-                <div class="window-toggle-desc">独立窗口显示鼠标点击、滚轮与快捷键提示</div>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="showScreencastKeys" />
+        <!-- 窗口选项卡 -->
+        <div class="config-card-full window-card-full">
+          <!-- 窗口选项卡导航 -->
+          <div class="window-tabs-header">
+            <button
+              class="window-tab-large"
+              :class="{ active: activeWindowTab === 'mouse' }"
+              @click="activeWindowTab = 'mouse'"
+              type="button"
+            >
+              <CursorArrowRaysIcon class="icon-sm" />
+              <span>鼠标窗口</span>
+              <label class="toggle toggle-inline" @click.stop>
+                <input type="checkbox" v-model="showScreencastKeys" @click.stop />
                 <span class="slider"></span>
               </label>
-            </div>
-            <div class="window-toggle-row">
-              <div class="window-toggle-left">
-                <div class="window-toggle-title">悬浮快捷键窗口（Overlay）</div>
-                <div class="window-toggle-desc">独立悬浮窗口显示快捷键提示</div>
-              </div>
-              <label class="toggle">
+            </button>
+            <button
+              class="window-tab-large"
+              :class="{ active: activeWindowTab === 'shortcut' }"
+              @click="activeWindowTab = 'shortcut'"
+              type="button"
+            >
+              <CommandLineIcon class="icon-sm" />
+              <span>快捷键窗口</span>
+              <label class="toggle toggle-inline" @click.stop>
                 <input
                   type="checkbox"
                   :checked="showOverlayWindow"
                   @change="handleOverlayWindowChange"
+                  @click.stop
                 />
                 <span class="slider"></span>
               </label>
-            </div>
-            <div class="window-toggle-row window-toggle-row-compact">
-              <div class="window-toggle-left">
-                <div class="window-toggle-title">调整 Overlay 位置</div>
-                <div class="window-toggle-desc">临时解锁 Overlay 以拖拽/调整布局</div>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
-                <span class="slider"></span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <!-- 按键视觉参数 -->
-        <div class="config-card-full">
-          <div class="card-title">
-            <SparklesIcon class="icon-xs" />
-            <span>按键视觉参数</span>
-          </div>
-          <div class="visual-params-grid">
-            <div class="param-item">
-              <label class="param-label">
-                <span>显示时长</span>
-              </label>
-              <div class="param-input-wrapper">
-                <div class="param-input-group">
-                  <input 
-                    type="number" 
-                    v-model.number="displayDuration" 
-                    min="500" 
-                    max="5000" 
-                    step="100"
-                    class="param-input"
-                    @wheel.prevent="handleWheel('displayDuration', $event, 100, 500, 5000)"
-                  />
-                  <div class="param-spinner">
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-up"
-                      @click="incrementValue('displayDuration', 100, 500, 5000)"
-                      tabindex="-1"
-                    >
-                      ▲
-                    </button>
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-down"
-                      @click="decrementValue('displayDuration', 100, 500, 5000)"
-                      tabindex="-1"
-                    >
-                      ▼
-                    </button>
-                  </div>
-                </div>
-                <span class="param-unit">ms</span>
-              </div>
-            </div>
-            <div class="param-item">
-              <label class="param-label">
-                <span>最大显示数量</span>
-              </label>
-              <div class="param-input-wrapper">
-                <div class="param-input-group">
-                  <input 
-                    type="number" 
-                    v-model.number="maxDisplayCount" 
-                    min="1" 
-                    max="8" 
-                    step="1"
-                    class="param-input"
-                    @wheel.prevent="handleWheel('maxDisplayCount', $event, 1, 1, 8)"
-                  />
-                  <div class="param-spinner">
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-up"
-                      @click="incrementValue('maxDisplayCount', 1, 1, 8)"
-                      tabindex="-1"
-                    >
-                      ▲
-                    </button>
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-down"
-                      @click="decrementValue('maxDisplayCount', 1, 1, 8)"
-                      tabindex="-1"
-                    >
-                      ▼
-                    </button>
-                  </div>
-                </div>
-                <span class="param-unit">个</span>
-              </div>
-            </div>
-            <div class="param-item">
-              <label class="param-label">
-                <span>淡出时长</span>
-              </label>
-              <div class="param-input-wrapper">
-                <div class="param-input-group">
-                  <input 
-                    type="number" 
-                    v-model.number="fadeOutDuration" 
-                    min="0" 
-                    max="1000" 
-                    step="50"
-                    class="param-input"
-                    @wheel.prevent="handleWheel('fadeOutDuration', $event, 50, 0, 1000)"
-                  />
-                  <div class="param-spinner">
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-up"
-                      @click="incrementValue('fadeOutDuration', 50, 0, 1000)"
-                      tabindex="-1"
-                    >
-                      ▲
-                    </button>
-                    <button 
-                      type="button" 
-                      class="param-spinner-btn param-spinner-down"
-                      @click="decrementValue('fadeOutDuration', 50, 0, 1000)"
-                      tabindex="-1"
-                    >
-                      ▼
-                    </button>
-                  </div>
-                </div>
-                <span class="param-unit">ms</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="shortcut-col">
-        <!-- 视觉风格选项卡 -->
-        <div class="config-card-full style-card-full">
-          <div class="card-title">
-            <SparklesIcon class="icon-xs" />
-            <span>视觉风格</span>
-          </div>
-          
-          <!-- 选项卡导航 -->
-          <div class="style-tabs">
-            <button 
-              class="style-tab"
-              :class="{ active: activeStyleTab === 'key' }"
-              @click="activeStyleTab = 'key'"
-            >
-              <CommandLineIcon class="icon-xs" />
-              <span>按键风格</span>
-            </button>
-            <button 
-              class="style-tab"
-              :class="{ active: activeStyleTab === 'mouse' }"
-              @click="activeStyleTab = 'mouse'"
-            >
-              <CursorArrowRaysIcon class="icon-xs" />
-              <span>鼠标风格</span>
             </button>
           </div>
 
-          <!-- 按键风格选项卡内容 -->
-          <div v-show="activeStyleTab === 'key'" class="style-tab-content">
-            <div class="style-layout-vertical">
-              <div class="style-selector-row">
-                <label class="style-label">选择风格：</label>
-                <select 
-                  v-model="selectedStyle" 
-                  @change="selectStyle(selectedStyle)"
-                  class="style-dropdown"
-                >
-                  <option 
-                    v-for="style in keyDisplayStyles" 
-                    :key="style.value"
-                    :value="style.value"
-                  >
-                    {{ style.label }}
-                  </option>
-                </select>
-              </div>
-
-            <!-- 自定义样式编辑器 -->
-            <div v-if="selectedStyle === 'custom' || isCustomStyle(selectedStyle)" class="custom-style-editors">
-              <div class="editor-header-full">
-                <div class="header-left">
-                  <CodeBracketIcon class="icon-xs" />
-                  <span>自定义渲染引擎 (HTML/CSS)</span>
-                </div>
-                <div class="header-actions">
-                  <select 
-                    v-model="currentCustomStyleId" 
-                    @change="handleCustomStyleChange"
-                    class="custom-style-selector"
-                    v-if="settingsStore.customStyles && settingsStore.customStyles.length > 0"
-                  >
-                    <option value="">新建风格...</option>
-                    <option 
-                      v-for="style in settingsStore.customStyles" 
-                      :key="style.id"
-                      :value="style.id"
-                    >
-                      {{ style.name }}
-                    </option>
-                  </select>
-                  <button @click="showSaveDialog = true" class="btn-ghost-xs">
-                    <BookmarkIcon class="icon-xs" />
-                    <span>{{ currentCustomStyleId ? '更新' : '保存' }}</span>
-                  </button>
-                  <button @click="showManageDialog = true" class="btn-ghost-xs">
-                    <Cog6ToothIcon class="icon-xs" />
-                    <span>管理</span>
-                  </button>
-                  <button @click="settingsStore.resetCustomStyle()" class="btn-ghost-xs">
-                    <ArrowPathIcon class="icon-xs" />
-                    <span>重置</span>
-                  </button>
-                </div>
-              </div>
-              <div class="editor-row">
-                <div class="editor-column">
-                  <label v-pre>HTML 模板 (可用 {{keys}}, {{label}})</label>
-                  <textarea v-model="customHtml" class="custom-textarea" placeholder="例如: <div class='my-key'>{{keys}}</div>"></textarea>
-                </div>
-                <div class="editor-column">
-                  <label>CSS 样式</label>
-                  <textarea v-model="customCss" class="custom-textarea" placeholder="例如: .my-key { color: red; }"></textarea>
-                </div>
-              </div>
-            </div>
-
-            <!-- 保存自定义风格对话框 -->
-            <div v-if="showSaveDialog" class="modal-overlay" @click.self="showSaveDialog = false">
-              <div class="modal-content">
-                <div class="modal-header">
-                  <h3>{{ currentCustomStyleId ? '更新自定义风格' : '保存自定义风格' }}</h3>
-                  <button @click="showSaveDialog = false" class="modal-close">×</button>
-                </div>
-                <div class="modal-body">
-                  <div class="form-group">
-                    <label>风格名称</label>
-                    <input 
-                      v-model="newStyleName" 
-                      type="text" 
-                      class="form-input"
-                      placeholder="例如：我的炫酷风格"
-                      @keyup.enter="handleSaveStyle"
-                    />
-                  </div>
-                </div>
-                <div class="modal-footer">
-                  <button @click="showSaveDialog = false" class="btn-secondary">取消</button>
-                  <button @click="handleSaveStyle" class="btn-primary">保存</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 管理自定义风格对话框 -->
-            <div v-if="showManageDialog" class="modal-overlay" @click.self="showManageDialog = false">
-              <div class="modal-content modal-large">
-                <div class="modal-header">
-                  <h3>管理自定义风格</h3>
-                  <button @click="showManageDialog = false" class="modal-close">×</button>
-                </div>
-                <div class="modal-body">
-                  <div v-if="!settingsStore.customStyles || settingsStore.customStyles.length === 0" class="empty-state">
-                    <p>还没有保存的自定义风格</p>
-                  </div>
-                  <div v-else class="style-list">
-                    <div 
-                      v-for="style in settingsStore.customStyles" 
-                      :key="style.id"
-                      class="style-item"
-                      :class="{ 'active': currentCustomStyleId === style.id }"
-                    >
-                      <div class="style-info">
-                        <div class="style-name">{{ style.name }}</div>
-                        <div class="style-meta">
-                          创建于 {{ formatDate(style.createdAt) }}
-                          <span v-if="style.updatedAt !== style.createdAt">
-                            · 更新于 {{ formatDate(style.updatedAt) }}
-                          </span>
-                        </div>
-                      </div>
-                      <div class="style-actions">
-                        <button @click="loadStyle(style.id)" class="btn-icon-sm">
-                          <ArrowDownTrayIcon class="icon-xs" />
-                        </button>
-                        <button @click="editStyle(style)" class="btn-icon-sm">
-                          <PencilIcon class="icon-xs" />
-                        </button>
-                        <button @click="deleteStyle(style.id)" class="btn-icon-sm danger">
-                          <TrashIcon class="icon-xs" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="modal-footer">
-                  <button @click="showManageDialog = false" class="btn-secondary">关闭</button>
-                </div>
-              </div>
-            </div>
-            
-            <div class="style-preview-box">
-              <div class="preview-stage" :class="selectedStyle ? `preview-${selectedStyle}` : ''">
-                <div class="key-preview-item" :class="selectedStyle ? `key-${selectedStyle}` : ''">
-                  <template v-if="selectedStyle && selectedStyle.startsWith('keyboard')">
-                    <div class="virtual-keyboard-mini" :class="selectedStyle">
-                      <div class="kb-row-mini">
-                        <div class="kb-key-mini">Q</div>
-                        <div class="kb-key-mini active">W</div>
-                        <div class="kb-key-mini">E</div>
-                        <div class="kb-key-mini">R</div>
-                      </div>
-                      <div class="kb-row-mini">
-                        <div class="kb-key-mini">A</div>
-                        <div class="kb-key-mini">S</div>
-                        <div class="kb-key-mini">D</div>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-else>
-                    <div class="preview-keys">
-                      <span class="pk">Ctrl</span>
-                      <span class="ps">+</span>
-                      <span class="pk">S</span>
-                    </div>
-                    <div class="preview-label">保存文件</div>
-                  </template>
-                </div>
-              </div>
-              <div class="preview-hint">实时风格预览</div>
-            </div>
-            </div>
-          </div>
-
-          <!-- 鼠标风格选项卡内容 -->
-          <div v-show="activeStyleTab === 'mouse'" class="style-tab-content">
+          <!-- 鼠标窗口选项卡内容 -->
+          <div v-show="activeWindowTab === 'mouse'" class="window-tab-content">
+            <!-- 鼠标风格设置 -->
             <div class="style-layout-vertical">
               <div class="style-selector-row">
                 <label class="style-label">鼠标操作显示风格：</label>
@@ -440,6 +109,297 @@
                 <div class="preview-hint">鼠标操作风格预览</div>
               </div>
             </div>
+          </div>
+
+          <!-- 快捷键窗口选项卡内容 -->
+          <div v-show="activeWindowTab === 'shortcut'" class="window-tab-content">
+            <!-- 按键视觉参数 -->
+            <div class="visual-params-grid">
+              <div class="param-item">
+                <label class="param-label">
+                  <span>显示时长</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="displayDuration" 
+                      min="500" 
+                      max="5000" 
+                      step="100"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('displayDuration', $event, 100, 500, 5000)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('displayDuration', 100, 500, 5000)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('displayDuration', 100, 500, 5000)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">ms</span>
+                </div>
+              </div>
+              <div class="param-item">
+                <label class="param-label">
+                  <span>最大显示数量</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="maxDisplayCount" 
+                      min="1" 
+                      max="8" 
+                      step="1"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('maxDisplayCount', $event, 1, 1, 8)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('maxDisplayCount', 1, 1, 8)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('maxDisplayCount', 1, 1, 8)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">个</span>
+                </div>
+              </div>
+              <div class="param-item">
+                <label class="param-label">
+                  <span>淡出时长</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="fadeOutDuration" 
+                      min="0" 
+                      max="1000" 
+                      step="50"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('fadeOutDuration', $event, 50, 0, 1000)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('fadeOutDuration', 50, 0, 1000)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('fadeOutDuration', 50, 0, 1000)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">ms</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 按键风格设置 -->
+            <div class="style-layout-vertical" style="margin-top: 1rem;">
+              <div class="style-selector-row">
+                <label class="style-label">选择风格：</label>
+                <select 
+                  v-model="selectedStyle" 
+                  @change="selectStyle(selectedStyle)"
+                  class="style-dropdown"
+                >
+                  <option 
+                    v-for="style in keyDisplayStyles" 
+                    :key="style.value"
+                    :value="style.value"
+                  >
+                    {{ style.label }}
+                  </option>
+                </select>
+              </div>
+
+              <!-- 自定义样式编辑器 -->
+              <div v-if="selectedStyle === 'custom' || isCustomStyle(selectedStyle)" class="custom-style-editors">
+                <div class="editor-header-full">
+                  <div class="header-left">
+                    <CodeBracketIcon class="icon-xs" />
+                    <span>自定义渲染引擎 (HTML/CSS)</span>
+                  </div>
+                  <div class="header-actions">
+                    <select 
+                      v-model="currentCustomStyleId" 
+                      @change="handleCustomStyleChange"
+                      class="custom-style-selector"
+                      v-if="settingsStore.customStyles && settingsStore.customStyles.length > 0"
+                    >
+                      <option value="">新建风格...</option>
+                      <option 
+                        v-for="style in settingsStore.customStyles" 
+                        :key="style.id"
+                        :value="style.id"
+                      >
+                        {{ style.name }}
+                      </option>
+                    </select>
+                    <button @click="showSaveDialog = true" class="btn-ghost-xs">
+                      <BookmarkIcon class="icon-xs" />
+                      <span>{{ currentCustomStyleId ? '更新' : '保存' }}</span>
+                    </button>
+                    <button @click="showManageDialog = true" class="btn-ghost-xs">
+                      <Cog6ToothIcon class="icon-xs" />
+                      <span>管理</span>
+                    </button>
+                    <button @click="settingsStore.resetCustomStyle()" class="btn-ghost-xs">
+                      <ArrowPathIcon class="icon-xs" />
+                      <span>重置</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="editor-row">
+                  <div class="editor-column">
+                    <label v-pre>HTML 模板 (可用 {{keys}}, {{label}})</label>
+                    <textarea v-model="customHtml" class="custom-textarea" placeholder="例如: <div class='my-key'>{{keys}}</div>"></textarea>
+                  </div>
+                  <div class="editor-column">
+                    <label>CSS 样式</label>
+                    <textarea v-model="customCss" class="custom-textarea" placeholder="例如: .my-key { color: red; }"></textarea>
+                  </div>
+                </div>
+              </div>
+              
+              <div class="style-preview-box">
+                <div class="preview-stage" :class="selectedStyle ? `preview-${selectedStyle}` : ''">
+                  <div class="key-preview-item" :class="selectedStyle ? `key-${selectedStyle}` : ''">
+                    <template v-if="selectedStyle && selectedStyle.startsWith('keyboard')">
+                      <div class="virtual-keyboard-mini" :class="selectedStyle">
+                        <div class="kb-row-mini">
+                          <div class="kb-key-mini">Q</div>
+                          <div class="kb-key-mini active">W</div>
+                          <div class="kb-key-mini">E</div>
+                          <div class="kb-key-mini">R</div>
+                        </div>
+                        <div class="kb-row-mini">
+                          <div class="kb-key-mini">A</div>
+                          <div class="kb-key-mini">S</div>
+                          <div class="kb-key-mini">D</div>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="preview-keys">
+                        <span class="pk">Ctrl</span>
+                        <span class="ps">+</span>
+                        <span class="pk">S</span>
+                      </div>
+                      <div class="preview-label">保存文件</div>
+                    </template>
+                  </div>
+                </div>
+                <div class="preview-hint">实时风格预览</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 保存自定义风格对话框 -->
+      <div v-if="showSaveDialog" class="modal-overlay" @click.self="showSaveDialog = false">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3>{{ currentCustomStyleId ? '更新自定义风格' : '保存自定义风格' }}</h3>
+            <button @click="showSaveDialog = false" class="modal-close">×</button>
+          </div>
+          <div class="modal-body">
+            <div class="form-group">
+              <label>风格名称</label>
+              <input 
+                v-model="newStyleName" 
+                type="text" 
+                class="form-input"
+                placeholder="例如：我的炫酷风格"
+                @keyup.enter="handleSaveStyle"
+              />
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button @click="showSaveDialog = false" class="btn-secondary">取消</button>
+            <button @click="handleSaveStyle" class="btn-primary">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 管理自定义风格对话框 -->
+      <div v-if="showManageDialog" class="modal-overlay" @click.self="showManageDialog = false">
+        <div class="modal-content modal-large">
+          <div class="modal-header">
+            <h3>管理自定义风格</h3>
+            <button @click="showManageDialog = false" class="modal-close">×</button>
+          </div>
+          <div class="modal-body">
+            <div v-if="!settingsStore.customStyles || settingsStore.customStyles.length === 0" class="empty-state">
+              <p>还没有保存的自定义风格</p>
+            </div>
+            <div v-else class="style-list">
+              <div 
+                v-for="style in settingsStore.customStyles" 
+                :key="style.id"
+                class="style-item"
+                :class="{ 'active': currentCustomStyleId === style.id }"
+              >
+                <div class="style-info">
+                  <div class="style-name">{{ style.name }}</div>
+                  <div class="style-meta">
+                    创建于 {{ formatDate(style.createdAt) }}
+                    <span v-if="style.updatedAt !== style.createdAt">
+                      · 更新于 {{ formatDate(style.updatedAt) }}
+                    </span>
+                  </div>
+                </div>
+                <div class="style-actions">
+                  <button @click="loadStyle(style.id)" class="btn-icon-sm">
+                    <ArrowDownTrayIcon class="icon-xs" />
+                  </button>
+                  <button @click="editStyle(style)" class="btn-icon-sm">
+                    <PencilIcon class="icon-xs" />
+                  </button>
+                  <button @click="deleteStyle(style.id)" class="btn-icon-sm danger">
+                    <TrashIcon class="icon-xs" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button @click="showManageDialog = false" class="btn-secondary">关闭</button>
           </div>
         </div>
       </div>
@@ -469,7 +429,9 @@ import {
   ArrowDownTrayIcon,
   PencilIcon,
   TrashIcon,
-  CursorArrowRaysIcon
+  CursorArrowRaysIcon,
+  ChevronDownIcon,
+  ChevronUpIcon
 } from '@heroicons/vue/24/outline'
 import { emit as emitEvent } from '@tauri-apps/api/event'
 
@@ -533,6 +495,12 @@ const layoutAdjustmentMode = ref(false)
 const currentApp = ref<ActiveAppInfo | null>(null)
 const recentEvents = ref<TimelineEvent[]>([])
 const activeStyleTab = ref<'key' | 'mouse'>('key')
+const activeWindowTab = ref<'mouse' | 'shortcut'>('mouse')
+
+// 折叠状态
+const windowSettingsCollapsed = ref(false)
+const visualParamsCollapsed = ref(false)
+const styleSettingsCollapsed = ref(false)
 
 // 自定义风格管理
 const showSaveDialog = ref(false)
@@ -954,6 +922,7 @@ onUnmounted(() => {
 }
 
 .icon-xs { width: 14px; height: 14px; }
+.icon-sm { width: 18px; height: 18px; }
 
 /* Full Width Cards */
 .config-card-full {
@@ -962,21 +931,55 @@ onUnmounted(() => {
   border-radius: 8px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible; /* 改为 visible，避免裁剪标签页 */
   flex-shrink: 0;
 }
 
+.style-card-full {
+  overflow: hidden; /* 视觉风格卡片保持 hidden，但内容区域需要可见 */
+}
+
 .card-title {
-  padding: 0.45rem 0.65rem;
+  padding: 0.5rem 0.65rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.68rem;
   font-weight: 700;
   color: var(--text-tertiary);
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.35rem;
   text-transform: uppercase;
   background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.2s ease;
+  min-height: 32px; /* 统一最小高度 */
+  box-sizing: border-box;
+}
+
+.card-title:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.card-title-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.collapse-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+  transition: transform 0.2s ease, color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.card-title:hover .collapse-icon {
+  color: var(--text-secondary);
 }
 
 /* Window settings */
@@ -1000,6 +1003,83 @@ onUnmounted(() => {
 
 .window-toggle-row-compact {
   padding: 0.6rem 0.75rem;
+}
+
+.window-card-full {
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+}
+
+.window-tabs-header {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.window-tab-large {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-tertiary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  white-space: nowrap;
+  flex: 1;
+  justify-content: space-between;
+}
+
+.window-tab-large:hover {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border-color: rgba(94, 106, 210, 0.4);
+  transform: translateY(-1px);
+}
+
+.window-tab-large.active {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px rgba(94, 106, 210, 0.3);
+}
+
+.window-tab-large.active:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.window-tab-large.active .toggle .slider {
+  background: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.window-tab-large.active .toggle input:checked + .slider {
+  background: white;
+  border-color: white;
+}
+
+.window-tab-large.active .toggle input:checked + .slider::before {
+  background: var(--accent);
+}
+
+.window-tab-content {
+  padding: 1rem;
+  position: relative;
+  min-height: 200px;
+}
+
+.toggle-inline {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .window-toggle-left {
@@ -1902,39 +1982,88 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 /* 风格选项卡样式 */
 .style-tabs {
   display: flex;
-  gap: 0.5rem;
-  padding: 0.6rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-tertiary);
+  gap: 0.25rem;
+  align-items: center;
+  height: 100%;
 }
 
 .style-tab {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.5rem 1rem;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
   color: var(--text-tertiary);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  position: relative;
+  white-space: nowrap;
+  z-index: 1;
+  height: 100%;
+  box-sizing: border-box;
+  margin-bottom: -1px; /* 与标题栏底部边框重叠，消除缝隙 */
 }
 
 .style-tab:hover {
   background: var(--bg-elevated);
   color: var(--text-secondary);
+  border-color: rgba(94, 106, 210, 0.35);
+  z-index: 2;
 }
 
 .style-tab.active {
-  background: var(--accent);
-  color: white;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--border);
+  border-bottom-color: var(--bg-secondary); /* 与内容区背景色一致，无缝衔接 */
+  z-index: 3;
+  margin-bottom: -1px; /* 确保与内容区无缝衔接 */
 }
 
 .style-tab-content {
   padding: 0.6rem;
+  position: relative;
+  z-index: 1;
+  min-height: 100px; /* 确保内容区域有最小高度 */
+  border-top: 1px solid var(--border); /* 确保顶部边框与激活标签无缝衔接 */
+  margin-top: -1px; /* 与激活标签的底部边框重叠 */
+}
+
+/* 视觉风格卡片标题栏：左标题 + 右侧标签 */
+.style-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  min-height: 32px; /* 统一最小高度 */
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+}
+
+.style-title-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.style-title-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 标签放在右上角（标题栏内），不再占用整行背景 */
+.style-tabs-top {
+  padding: 0;
+  background: transparent;
+  border: none;
 }
 
 .mouse-preview-item {
