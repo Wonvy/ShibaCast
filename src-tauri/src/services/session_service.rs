@@ -253,7 +253,9 @@ impl SessionService {
                                 | crate::platform::mouse_hook::MouseEventType::Wheel
                                 | crate::platform::mouse_hook::MouseEventType::WheelHorizontal
                                 | crate::platform::mouse_hook::MouseEventType::XButton1Click
-                                | crate::platform::mouse_hook::MouseEventType::XButton2Click => {
+                                | crate::platform::mouse_hook::MouseEventType::XButton2Click
+                                | crate::platform::mouse_hook::MouseEventType::DragEnd => {
+                                    // 发送所有操作事件，包括 DragEnd（用于鼠标弹起）
                                     if let Err(e) = event_bus.lock().unwrap().emit(AppEvent::MouseEvent {
                                         event: mouse_event.clone(),
                                     }) {

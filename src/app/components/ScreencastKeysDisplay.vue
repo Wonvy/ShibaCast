@@ -323,27 +323,30 @@ const processMouseEvent = (event: any) => {
     modifierKeys.value = []
   }
   
-  if (eventType === 'click' || eventType === 'double_click' || eventType === 'doubleclick') {
+  if (eventType === 'click') {
+    // 左键按下：显示并等待弹起
     activeMouseAction.value = 'left'
-    activeMouseActionLabel.value = eventType.includes('double') ? '双击' : '左键'
-    actionDescription.value = eventType.includes('double') ? '双击' : '点击'
+    activeMouseActionLabel.value = '左键'
+    actionDescription.value = '点击'
     
     // 显示按下状态
     isLeftButtonPressed.value = true
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
-    mouseButtonPressTimer = window.setTimeout(() => {
-      isLeftButtonPressed.value = false
-      mouseButtonPressTimer = null
-    }, 300) // 300ms 后恢复，模拟点击
+    mouseButtonPressTimer = null
     
-    clearTimeoutId = window.setTimeout(() => {
-      activeMouseAction.value = null
-      activeMouseActionLabel.value = ''
-      actionDescription.value = ''
-      modifierKeys.value = []
-      isLeftButtonPressed.value = false
-      clearTimeoutId = null
-    }, 2000)
+    // 不清除，等待 dragend 事件（弹起）时清除
+  } else if (eventType === 'double_click' || eventType === 'doubleclick') {
+    // 双击：显示并等待弹起
+    activeMouseAction.value = 'left'
+    activeMouseActionLabel.value = '双击'
+    actionDescription.value = '双击'
+    
+    // 显示按下状态
+    isLeftButtonPressed.value = true
+    if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
+    mouseButtonPressTimer = null
+    
+    // 不清除，等待 dragend 事件（弹起）时清除
   } else if (eventType === 'dragstart') {
     // 拖拽开始（长按）
     if (event.button === 'left' || !event.button) {
@@ -359,20 +362,45 @@ const processMouseEvent = (event: any) => {
     }
     // 不清除，直到 dragend
   } else if (eventType === 'dragend') {
-    // 拖拽结束
-    if (event.button === 'left' || !event.button) {
+    // 鼠标弹起
+    const button = (event.button || '').toLowerCase()
+    if (button === 'left' || !button) {
+      // 左键弹起：立即清除显示
       isLeftButtonPressed.value = false
-    } else if (event.button === 'right') {
-      isRightButtonPressed.value = false
-    }
-    clearTimeoutId = window.setTimeout(() => {
+      if (mouseButtonPressTimer) {
+        clearTimeout(mouseButtonPressTimer)
+        mouseButtonPressTimer = null
+      }
+      // 清除之前的定时器
+      if (clearTimeoutId !== null) {
+        clearTimeout(clearTimeoutId)
+        clearTimeoutId = null
+      }
+      // 立即清除显示
       activeMouseAction.value = null
       activeMouseActionLabel.value = ''
       actionDescription.value = ''
       modifierKeys.value = []
-      clearTimeoutId = null
-    }, 500)
+    } else if (button === 'right') {
+      // 右键弹起：立即清除显示
+      isRightButtonPressed.value = false
+      if (mouseButtonPressTimer) {
+        clearTimeout(mouseButtonPressTimer)
+        mouseButtonPressTimer = null
+      }
+      // 清除之前的定时器
+      if (clearTimeoutId !== null) {
+        clearTimeout(clearTimeoutId)
+        clearTimeoutId = null
+      }
+      // 立即清除显示
+      activeMouseAction.value = null
+      activeMouseActionLabel.value = ''
+      actionDescription.value = ''
+      modifierKeys.value = []
+    }
   } else if (eventType === 'right_click' || eventType === 'rightclick') {
+    // 右键按下：显示并等待弹起
     activeMouseAction.value = 'right'
     activeMouseActionLabel.value = '右键'
     actionDescription.value = '右键点击'
@@ -380,19 +408,9 @@ const processMouseEvent = (event: any) => {
     // 显示按下状态
     isRightButtonPressed.value = true
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
-    mouseButtonPressTimer = window.setTimeout(() => {
-      isRightButtonPressed.value = false
-      mouseButtonPressTimer = null
-    }, 300)
+    mouseButtonPressTimer = null
     
-    clearTimeoutId = window.setTimeout(() => {
-      activeMouseAction.value = null
-      activeMouseActionLabel.value = ''
-      actionDescription.value = ''
-      modifierKeys.value = []
-      isRightButtonPressed.value = false
-      clearTimeoutId = null
-    }, 2000)
+    // 不清除，等待 dragend 事件（弹起）时清除
   } else if (eventType === 'middleclick' || eventType === 'middle_click') {
     // 中键点击（滚轮按下）
     activeMouseAction.value = 'wheel'

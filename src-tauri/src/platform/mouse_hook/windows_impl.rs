@@ -158,6 +158,7 @@ unsafe extern "system" fn mouse_hook_proc(
             WM_LBUTTONDOWN => Some((MouseEventType::Click, Some(MouseButton::Left), None)),
             WM_LBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Left), None)),
             WM_RBUTTONDOWN => Some((MouseEventType::RightClick, Some(MouseButton::Right), None)),
+            WM_RBUTTONUP => Some((MouseEventType::DragEnd, Some(MouseButton::Right), None)),
             WM_MBUTTONDOWN => Some((MouseEventType::MiddleClick, Some(MouseButton::Middle), None)),
             WM_XBUTTONDOWN => {
                 // 侧键：XButton1 (0x0001) 或 XButton2 (0x0002)
