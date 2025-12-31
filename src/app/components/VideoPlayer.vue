@@ -44,172 +44,199 @@
 
       <!-- 控制栏 -->
       <div class="controls-bar">
-      <button @click="togglePlay" class="control-btn">
-        <PlayIcon v-if="!isPlaying" class="control-icon" />
-        <PauseIcon v-else class="control-icon" />
-      </button>
-      
-      <div class="progress-container">
-        <input
-          type="range"
-          v-model="currentTime"
-          :max="duration"
-          min="0"
-          step="0.1"
-          class="progress-slider"
-          @input="onSeek"
-        />
-        <div class="time-display">
-          <span>{{ formatTime(currentTime) }}</span>
-          <span>/</span>
-          <span>{{ formatTime(duration) }}</span>
+        <div class="controls-left">
+          <button @click="togglePlay" class="control-btn play-btn" :title="isPlaying ? '暂停' : '播放'">
+            <PlayIcon v-if="!isPlaying" class="control-icon" />
+            <PauseIcon v-else class="control-icon" />
+          </button>
+          
+          <div class="progress-container">
+            <div class="progress-wrapper">
+              <input
+                type="range"
+                v-model="currentTime"
+                :max="duration"
+                min="0"
+                step="0.1"
+                class="progress-slider"
+                @input="onSeek"
+              />
+              <!-- 键盘事件标记 -->
+              <div class="keyboard-markers" v-if="keyboardEventMarkers.length > 0 && duration > 0">
+                <div
+                  v-for="(event, index) in keyboardEventMarkers"
+                  :key="index"
+                  class="keyboard-marker"
+                  :style="{ left: duration > 0 ? `${(event.time / duration) * 100}%` : '0%' }"
+                  :title="`辅助键: ${event.key} (${formatTime(event.time)})`"
+                  @click.stop="seekToTime(event.time)"
+                ></div>
+              </div>
+            </div>
+            <div class="time-display">
+              <span>{{ formatTime(currentTime) }}</span>
+              <span class="time-separator">/</span>
+              <span>{{ formatTime(duration) }}</span>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <div class="view-controls">
-        <button 
-          @click="setViewMode('contain')" 
-          class="view-btn"
-          :class="{ active: viewMode === 'contain' }"
-          title="适应窗口"
-        >
-          适应
-        </button>
-        <button 
-          @click="setViewMode('cover')" 
-          class="view-btn"
-          :class="{ active: viewMode === 'cover' }"
-          title="填充窗口"
-        >
-          填充
-        </button>
-        <button 
-          @click="setViewMode('original')" 
-          class="view-btn"
-          :class="{ active: viewMode === 'original' }"
-          title="原始大小"
-        >
-          原始
-        </button>
-      </div>
+        <div class="controls-right">
+          <div class="view-controls">
+            <button 
+              @click="setViewMode('contain')" 
+              class="view-btn"
+              :class="{ active: viewMode === 'contain' }"
+              title="适应窗口"
+            >
+              适应
+            </button>
+            <button 
+              @click="setViewMode('cover')" 
+              class="view-btn"
+              :class="{ active: viewMode === 'cover' }"
+              title="填充窗口"
+            >
+              填充
+            </button>
+            <button 
+              @click="setViewMode('original')" 
+              class="view-btn"
+              :class="{ active: viewMode === 'original' }"
+              title="原始大小"
+            >
+              原始
+            </button>
+          </div>
 
-      <button @click="toggleFullscreen" class="control-btn">
-        <ArrowsPointingOutIcon class="control-icon" />
-      </button>
+          <button @click="toggleFullscreen" class="control-btn" title="全屏">
+            <ArrowsPointingOutIcon class="control-icon" />
+          </button>
+        </div>
       </div>
     </div>
 
     <!-- 右侧：设置面板 -->
     <div class="settings-section">
       <div class="settings-panel">
-        <h3 class="settings-title">鼠标设置</h3>
-        
-        <div class="setting-item">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="showMouse"
-              @change="onMouseVisibilityChange"
-            />
-            <span>显示鼠标指针</span>
-          </label>
-        </div>
-
-        <div class="setting-item" v-if="showMouse">
-          <label class="setting-label">鼠标大小</label>
-          <input 
-            type="range" 
-            v-model.number="mouseSize"
-            min="0.1"
-            max="5"
-            step="0.1"
-            class="setting-slider"
-          />
-          <span class="setting-value">{{ (mouseSize * 100).toFixed(0) }}%</span>
-        </div>
-
-        <div class="setting-item" v-if="showMouse">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="showScreencastKeys"
-            />
-            <span>显示键盘鼠标操作（Screencast Keys）</span>
-          </label>
-        </div>
-        
-        <div class="setting-item" v-if="showMouse && showScreencastKeys">
-          <label class="setting-label">位置调整</label>
-          <div class="position-controls">
-            <button @click="resetScreencastKeysPosition" class="position-btn">重置位置</button>
-            <span class="position-hint">（可在视频上拖拽移动）</span>
+        <!-- 鼠标设置 -->
+        <div class="settings-group">
+          <h3 class="settings-title">鼠标设置</h3>
+          
+          <div class="setting-item">
+            <label class="setting-label">
+              <input 
+                type="checkbox" 
+                v-model="showMouse"
+                @change="onMouseVisibilityChange"
+              />
+              <span>显示鼠标指针</span>
+            </label>
           </div>
-        </div>
 
-        <div class="setting-item" v-if="showMouse">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="showClickEffects"
-            />
-            <span>显示点击效果</span>
-          </label>
-        </div>
-
-        <div class="setting-item" v-if="showMouse && showClickEffects">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="showLeftClickEffect"
-            />
-            <span>左键点击效果</span>
-          </label>
-          <div class="effect-preview">
-            <canvas ref="leftClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
-          </div>
-        </div>
-
-        <div class="setting-item" v-if="showMouse && showClickEffects">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="showRightClickEffect"
-            />
-            <span>右键点击效果</span>
-          </label>
-          <div class="effect-preview">
-            <canvas ref="rightClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
-          </div>
-        </div>
-
-        <div class="setting-item">
-          <label class="setting-label">
-            <input 
-              type="checkbox" 
-              v-model="autoLoadJson"
-              @change="onAutoLoadJsonChange"
-            />
-            <span>自动加载 JSON</span>
-          </label>
-        </div>
-
-        <div class="setting-item" v-if="overlayFiles.length > 0">
-          <div class="setting-label">已加载 JSON</div>
-          <div class="json-files-list">
-            <div 
-              v-for="(file, idx) in overlayFiles" 
-              :key="idx"
-              class="json-file-item"
-            >
-              {{ file.split(/[/\\]/).pop() }}
+          <div class="setting-item" v-if="showMouse">
+            <label class="setting-label">鼠标大小</label>
+            <div class="slider-container">
+              <input 
+                type="range" 
+                v-model.number="mouseSize"
+                min="0.1"
+                max="5"
+                step="0.1"
+                class="setting-slider"
+              />
+              <span class="setting-value">{{ (mouseSize * 100).toFixed(0) }}%</span>
             </div>
           </div>
-          <button 
-            class="setting-btn"
-            @click="clearActionOverlay"
-          >
-            清除所有
-          </button>
+
+          <div class="setting-item" v-if="showMouse">
+            <label class="setting-label">
+              <input 
+                type="checkbox" 
+                v-model="showScreencastKeys"
+              />
+              <span>显示键盘鼠标操作</span>
+            </label>
+          </div>
+          
+          <div class="setting-item" v-if="showMouse && showScreencastKeys">
+            <div class="position-controls">
+              <button @click="resetScreencastKeysPosition" class="position-btn">重置位置</button>
+              <span class="position-hint">可在视频上拖拽移动</span>
+            </div>
+          </div>
+
+          <div class="setting-item" v-if="showMouse">
+            <label class="setting-label">
+              <input 
+                type="checkbox" 
+                v-model="showClickEffects"
+              />
+              <span>显示点击效果</span>
+            </label>
+          </div>
+
+          <div class="setting-item" v-if="showMouse && showClickEffects">
+            <div class="click-effects-group">
+              <label class="setting-label">
+                <input 
+                  type="checkbox" 
+                  v-model="showLeftClickEffect"
+                />
+                <span>左键</span>
+              </label>
+              <div class="effect-preview">
+                <canvas ref="leftClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
+              </div>
+            </div>
+            <div class="click-effects-group">
+              <label class="setting-label">
+                <input 
+                  type="checkbox" 
+                  v-model="showRightClickEffect"
+                />
+                <span>右键</span>
+              </label>
+              <div class="effect-preview">
+                <canvas ref="rightClickPreviewCanvas" class="preview-canvas" width="60" height="60"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 叠加设置 -->
+        <div class="settings-group">
+          <h3 class="settings-title">叠加设置</h3>
+          
+          <div class="setting-item">
+            <label class="setting-label">
+              <input 
+                type="checkbox" 
+                v-model="autoLoadJson"
+                @change="onAutoLoadJsonChange"
+              />
+              <span>自动加载 JSON</span>
+            </label>
+          </div>
+
+          <div class="setting-item" v-if="overlayFiles.length > 0">
+            <div class="setting-label">已加载 JSON</div>
+            <div class="json-files-list">
+              <div 
+                v-for="(file, idx) in overlayFiles" 
+                :key="idx"
+                class="json-file-item"
+              >
+                {{ file.split(/[/\\]/).pop() }}
+              </div>
+            </div>
+            <button 
+              class="setting-btn"
+              @click="clearActionOverlay"
+            >
+              清除所有
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -236,6 +263,12 @@ interface MouseEvent {
   timestamp: number
   button?: string
   delta?: number
+}
+
+interface KeyboardEvent {
+  key: string
+  is_down: boolean
+  timestamp_ms: number
 }
 
 const props = defineProps<{
@@ -276,6 +309,64 @@ let extraMouseEvents: MouseEvent[] = []
 let mouseEvents: MouseEvent[] = []
 let moveEvents: MouseEvent[] = []
 let animationFrameId: number | null = null
+
+// 键盘事件
+const keyboardEvents = ref<KeyboardEvent[]>([])
+
+// 计算键盘事件标记（只显示按下事件，并转换为秒）
+const keyboardEventMarkers = computed(() => {
+  if (!duration.value || duration.value === 0 || !keyboardEvents.value || keyboardEvents.value.length === 0) {
+    return []
+  }
+  
+  // 只显示按下事件，并转换为秒
+  return keyboardEvents.value
+    .filter(event => event && event.is_down && typeof event.timestamp_ms === 'number')
+    .map(event => ({
+      key: event.key || 'Unknown',
+      time: event.timestamp_ms / 1000 // 转换为秒
+    }))
+    .filter(event => event.time >= 0 && event.time <= duration.value)
+})
+
+const loadKeyboardData = async (path: string) => {
+  try {
+    if (!path) {
+      keyboardEvents.value = []
+      return
+    }
+    
+    const keyboardDataText = await invoke<string>('read_file', { path })
+    const parsed = JSON.parse(keyboardDataText)
+    if (!Array.isArray(parsed)) {
+      console.warn('键盘数据 JSON 格式不正确（期望数组）:', parsed)
+      keyboardEvents.value = []
+      return
+    }
+    
+    const allEvents = parsed as KeyboardEvent[]
+    console.log('加载键盘事件:', allEvents.length, '个事件')
+    
+    // 只保留辅助键事件（Ctrl、Alt、Shift、Win）用于标记
+    const modifierKeys = ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 
+                          'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight',
+                          'WinLeft', 'WinRight']
+    keyboardEvents.value = allEvents.filter(e => 
+      e && e.key && typeof e.is_down === 'boolean' && typeof e.timestamp_ms === 'number' &&
+      modifierKeys.some(mk => e.key.startsWith(mk)) && e.is_down
+    )
+    console.log('过滤后的辅助键事件:', keyboardEvents.value.length, '个')
+  } catch (e: any) {
+    console.warn('加载键盘数据失败:', e)
+    keyboardEvents.value = []
+  }
+}
+
+const seekToTime = (timeInSeconds: number) => {
+  if (videoElement.value) {
+    videoElement.value.currentTime = Math.max(0, Math.min(timeInSeconds, duration.value))
+  }
+}
 
 const placeholderHint = computed(() => {
   if (!props.videoPath) return '等待主窗口传入视频路径…'
@@ -389,8 +480,8 @@ const autoLoadActionJson = async (videoPath: string) => {
     // 尝试加载每个可能的 JSON 文件
     for (const jsonName of possibleJsonNames) {
       const jsonPath = videoDir ? `${videoDir}${separator}${jsonName}` : jsonName
-      // 跳过鼠标数据文件（已经自动加载了）
-      if (jsonPath.endsWith('.mouse.json')) continue
+      // 跳过鼠标数据文件和键盘数据文件（已经单独处理）
+      if (jsonPath.endsWith('.mouse.json') || jsonPath.endsWith('.keyboard.json')) continue
       
       try {
         // 检查文件是否存在（通过尝试读取）
@@ -401,6 +492,14 @@ const autoLoadActionJson = async (videoPath: string) => {
         // 文件不存在或读取失败，跳过
         continue
       }
+    }
+    
+    // 尝试加载键盘数据文件
+    const keyboardJsonPath = videoDir ? `${videoDir}${separator}${videoBaseName}.keyboard.json` : `${videoBaseName}.keyboard.json`
+    try {
+      await loadKeyboardData(keyboardJsonPath)
+    } catch {
+      // 键盘数据文件不存在，忽略
     }
   } catch (e: any) {
     console.warn('自动查找 JSON 文件失败:', e)
@@ -967,6 +1066,9 @@ watch(() => props.videoPath, async (newPath, oldPath) => {
       // 清空叠加的动作 JSON（保留原始鼠标数据）
       clearActionOverlay()
       
+      // 清空键盘事件
+      keyboardEvents.value = []
+      
       // 如果开启了自动叠加，查找并加载同目录下的 JSON 文件
       if (autoLoadJson.value) {
         await autoLoadActionJson(newPath)
@@ -1080,73 +1182,109 @@ onUnmounted(() => {
 }
 
 .settings-section {
-  width: 280px;
-  min-width: 280px;
-  background: rgba(20, 20, 20, 0.95);
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  width: 300px;
+  min-width: 300px;
+  background: rgba(18, 18, 18, 0.98);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  backdrop-filter: blur(10px);
 }
 
 .settings-panel {
-  padding: 1.5rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
 .settings-title {
-  font-size: 1.1rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin: 0 0 1.5rem 0;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.7);
+  margin: 0;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .setting-item {
-  margin-bottom: 1.5rem;
+  margin-bottom: 0;
 }
 
 .setting-label {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.875rem;
   margin-bottom: 0.5rem;
   cursor: pointer;
+  user-select: none;
+}
+
+.setting-label:hover {
+  color: rgba(255, 255, 255, 0.95);
 }
 
 .setting-label input[type="checkbox"] {
   width: 16px;
   height: 16px;
   cursor: pointer;
+  accent-color: #4caf50;
+}
+
+.slider-container {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
 }
 
 .setting-slider {
-  width: 100%;
+  flex: 1;
   height: 6px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.15);
   border-radius: 3px;
   outline: none;
   cursor: pointer;
-  margin: 0.5rem 0;
+  transition: background 0.2s;
+}
+
+.setting-slider:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .setting-slider::-webkit-slider-thumb {
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   background: #4caf50;
   border-radius: 50%;
   cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.setting-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(76, 175, 80, 0.4);
 }
 
 .setting-value {
-  display: block;
   color: rgba(255, 255, 255, 0.6);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
+  min-width: 45px;
   text-align: right;
-  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
 }
 
 
@@ -1268,10 +1406,40 @@ onUnmounted(() => {
 .controls-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 1rem;
-  padding: 1rem;
-  background: rgba(0, 0, 0, 0.8);
+  padding: 0.875rem 1.25rem;
+  background: rgba(0, 0, 0, 0.85);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+.controls-left {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.controls-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.play-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: all 0.2s ease;
+}
+
+.play-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  transform: scale(1.05);
 }
 
 .view-controls {
@@ -1330,6 +1498,11 @@ onUnmounted(() => {
   gap: 0.25rem;
 }
 
+.progress-wrapper {
+  position: relative;
+  width: 100%;
+}
+
 .progress-slider {
   width: 100%;
   height: 6px;
@@ -1337,6 +1510,39 @@ onUnmounted(() => {
   border-radius: 3px;
   outline: none;
   cursor: pointer;
+  position: relative;
+  z-index: 1;
+}
+
+.keyboard-markers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.keyboard-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 4px;
+  height: 12px;
+  background: #4caf50;
+  border-radius: 2px;
+  cursor: pointer;
+  pointer-events: all;
+  transition: all 0.2s ease;
+  box-shadow: 0 0 4px rgba(76, 175, 80, 0.6);
+}
+
+.keyboard-marker:hover {
+  width: 6px;
+  height: 16px;
+  background: #66bb6a;
+  box-shadow: 0 0 8px rgba(76, 175, 80, 0.8);
 }
 
 .progress-slider::-webkit-slider-thumb {
@@ -1359,19 +1565,39 @@ onUnmounted(() => {
 
 .time-display {
   display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.7);
+  font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  margin-top: 0.25rem;
+}
+
+.time-separator {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.click-effects-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 0.5rem;
-  font-size: 0.875rem;
-  color: rgba(255, 255, 255, 0.8);
-  font-family: monospace;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.click-effects-group .setting-label {
+  margin-bottom: 0;
+  font-size: 0.8125rem;
 }
 
 .effect-preview {
-  margin-top: 0.5rem;
   display: flex;
   justify-content: center;
   padding: 0.5rem;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 4px;
 }
 
 .preview-canvas {
@@ -1384,7 +1610,7 @@ onUnmounted(() => {
 
 .position-controls {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
@@ -1407,8 +1633,9 @@ onUnmounted(() => {
 
 .position-hint {
   font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.5);
   font-style: italic;
+  line-height: 1.4;
 }
 </style>
 

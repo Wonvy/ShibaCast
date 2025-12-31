@@ -253,6 +253,9 @@ pub struct StartRecordingRequest {
     pub quality: Option<String>, 
     pub screen_id: Option<u32>, 
     pub record_mouse: Option<bool>,
+    pub record_keyboard: Option<bool>, // 是否记录键盘事件
+    pub record_all_keys: Option<bool>, // 记录所有按键
+    pub record_modifier_keys_only: Option<bool>, // 仅记录组合键（如 Ctrl+C、Alt+Tab）
     pub framerate: Option<String>, // 帧率：30, 60, 24 等
     pub encoder: Option<String>, // 编码器：libx264, libx265, vp9 等
     pub bitrate: Option<String>, // 比特率：high, medium, low
@@ -309,6 +312,9 @@ pub async fn start_recording(
             request.quality.as_deref(),
             request.screen_id,
             request.record_mouse.unwrap_or(false),
+            request.record_keyboard.unwrap_or(false),
+            request.record_all_keys.unwrap_or(false),
+            request.record_modifier_keys_only.unwrap_or(false),
             request.framerate.as_deref(),
             request.encoder.as_deref(),
             request.bitrate.as_deref(),

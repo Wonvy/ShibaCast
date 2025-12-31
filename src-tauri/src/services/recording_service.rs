@@ -1,5 +1,6 @@
 use crate::core::app_state::AppState;
 use crate::platform::mouse_hook::{create_mouse_hook, MouseEvent, MouseEventType, MouseHook};
+use crate::platform::keyboard_hook::{create_keyboard_hook, KeyEvent, KeyboardHook};
 use serde::{Deserialize, Serialize};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,9 @@ pub struct RecordingService {
     ffmpeg_path: PathBuf,
     mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
     mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
+    keyboard_hook: Arc<Mutex<Option<Box<dyn KeyboardHook>>>>,
+    keyboard_events: Arc<Mutex<Vec<KeyEvent>>>, // 键盘事件列表
+    recording_start_time: Arc<Mutex<Option<std::time::Instant>>>, // 录制开始时间（用于计算相对时间戳）
     current_output_path: Arc<Mutex<Option<String>>>, // 当前录制的输出路径
     current_recording_rect: Arc<Mutex<Option<RecordingRect>>>, // 当前录制的区域（用于坐标转换）
 }
@@ -50,6 +54,9 @@ impl RecordingService {
             ffmpeg_path,
             mouse_hook: Arc::new(Mutex::new(None)),
             mouse_events: Arc::new(Mutex::new(Vec::new())),
+            keyboard_hook: Arc::new(Mutex::new(None)),
+            keyboard_events: Arc::new(Mutex::new(Vec::new())),
+            recording_start_time: Arc::new(Mutex::new(None)),
             current_output_path: Arc::new(Mutex::new(None)),
             current_recording_rect: Arc::new(Mutex::new(None)),
         }
@@ -116,6 +123,9 @@ impl RecordingService {
         quality: Option<&str>,
         screen_id: Option<u32>, // 多显示器支持：屏幕 ID
         record_mouse: bool, // 是否记录鼠标事件
+        record_keyboard: bool, // 是否记录键盘事件
+        record_all_keys: bool, // 记录所有按键
+        record_modifier_keys_only: bool, // 仅记录组合键（如 Ctrl+C、Alt+Tab）
         framerate: Option<&str>, // 帧率：30, 60, 24 等
         encoder: Option<&str>, // 编码器：libx264, libx265, vp9 等
         bitrate: Option<&str>, // 比特率：high, medium, low
@@ -538,6 +548,11 @@ impl RecordingService {
             self.start_mouse_recording(&final_output_path_for_save)?;
         }
         
+        // 如果启用键盘记录，启动键盘钩子
+        if record_keyboard {
+            self.start_keyboard_recording(&final_output_path_for_save, record_all_keys, record_modifier_keys_only)?;
+        }
+        
         Ok(())
     }
 
@@ -676,6 +691,185 @@ impl RecordingService {
         Ok(())
     }
 
+    fn start_keyboard_recording(
+        &self,
+        output_path: &str,
+        record_all_keys: bool,
+        record_modifier_keys_only: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("启动键盘事件记录... (所有按键: {}, 仅组合键: {})", record_all_keys, record_modifier_keys_only);
+        
+        // 清空之前的事件
+        {
+            let mut events_guard = self.keyboard_events.lock()
+                .map_err(|e| format!("Failed to lock keyboard events: {}", e))?;
+            events_guard.clear();
+        }
+        
+        // 创建并启动键盘钩子
+        let mut keyboard_hook = create_keyboard_hook();
+        keyboard_hook.start()
+            .map_err(|e| format!("Failed to start keyboard hook: {}", e))?;
+        
+        {
+            let mut hook_guard = self.keyboard_hook.lock()
+                .map_err(|e| format!("Failed to lock keyboard hook: {}", e))?;
+            *hook_guard = Some(keyboard_hook);
+        }
+        
+        // 获取录制开始时间
+        let start_time = {
+            let start_time_guard = self.recording_start_time.lock()
+                .map_err(|e| format!("Failed to lock recording start time: {}", e))?;
+            start_time_guard.unwrap_or_else(|| std::time::Instant::now())
+        };
+        
+        // 启动事件收集线程
+        let events = self.keyboard_events.clone();
+        let hook = self.keyboard_hook.clone();
+        let output_path = output_path.to_string();
+        let record_all_keys = record_all_keys;
+        let record_modifier_keys_only = record_modifier_keys_only;
+        
+        // 辅助键列表（移动到线程中）
+        let modifier_keys: Vec<&'static str> = vec!["ControlLeft", "ControlRight", "AltLeft", "AltRight", 
+                                  "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight",
+                                  "WinLeft", "WinRight"];
+        
+        thread::spawn(move || {
+            // 在线程内部定义闭包，使用 move 关键字捕获 modifier_keys
+            let is_modifier_key = move |key: &str| -> bool {
+                modifier_keys.iter().any(|&m| key.starts_with(m))
+            };
+            
+            // 跟踪当前按下的键（用于检测组合键）
+            let mut pressed_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+            
+            loop {
+                let event_opt = {
+                    let hook_guard = match hook.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    
+                    if let Some(ref h) = *hook_guard {
+                        match h.receiver().try_recv() {
+                            Ok(event) => Some(event),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                break;
+                            }
+                        }
+                    } else {
+                        break;
+                    }
+                };
+                
+                if let Some(event) = event_opt {
+                    // 根据设置过滤事件（在更新集合之前检查，以便正确判断组合键）
+                    let should_record = if record_modifier_keys_only {
+                        // 记录组合键：只记录包含辅助键的组合键（如 Ctrl+C, Alt+Tab）
+                        // 不记录单独的辅助键按下（如单独按 Ctrl）
+                        if event.is_down {
+                            let is_mod = is_modifier_key(&event.key);
+                            if is_mod {
+                                // 辅助键按下：检查是否有其他非辅助键已经按下（形成组合键）
+                                // 如果有非辅助键按下，则记录（组合键）
+                                // 如果只有辅助键，则不记录（单独按辅助键）
+                                pressed_keys.iter().any(|k| k != &event.key && !is_modifier_key(k))
+                            } else {
+                                // 非辅助键按下：检查是否有辅助键已经按下
+                                // 如果有辅助键按下，则记录（组合键）
+                                pressed_keys.iter().any(|k| is_modifier_key(k))
+                            }
+                        } else {
+                            // 释放键：如果释放前是组合键的一部分，记录释放事件
+                            // 检查释放前是否同时有辅助键和非辅助键按下（形成组合键）
+                            let has_modifier = pressed_keys.iter().any(|k| is_modifier_key(k));
+                            let has_non_modifier = pressed_keys.iter().any(|k| !is_modifier_key(k));
+                            has_modifier && has_non_modifier
+                        }
+                    } else if record_all_keys {
+                        true
+                    } else {
+                        // 默认：记录所有按键（如果两个选项都未选中，默认记录所有）
+                        true
+                    };
+                    
+                    // 更新按下的键集合
+                    if event.is_down {
+                        pressed_keys.insert(event.key.clone());
+                    } else {
+                        pressed_keys.remove(&event.key);
+                    }
+                    
+                    if should_record {
+                        if let Ok(mut events_guard) = events.lock() {
+                            events_guard.push(event);
+                        }
+                    }
+                } else {
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+            
+            // 保存事件到文件
+            if let Ok(events_guard) = events.lock() {
+                let keyboard_events_path = format!("{}.keyboard.json", output_path);
+                
+                // 转换为可序列化的格式
+                #[derive(Serialize)]
+                struct KeyboardEventJson {
+                    key: String,
+                    is_down: bool,
+                    timestamp_ms: u64,
+                }
+                
+                let converted_events: Vec<KeyboardEventJson> = events_guard.iter().map(|event| {
+                    let relative_time = event.timestamp.duration_since(start_time).as_millis() as u64;
+                    KeyboardEventJson {
+                        key: event.key.clone(),
+                        is_down: event.is_down,
+                        timestamp_ms: relative_time,
+                    }
+                }).collect();
+                
+                if let Ok(mut file) = File::create(&keyboard_events_path) {
+                    let json = serde_json::to_string_pretty(&converted_events)
+                        .unwrap_or_else(|_| "[]".to_string());
+                    let _ = file.write_all(json.as_bytes());
+                    log::info!("键盘事件已保存到: {}", keyboard_events_path);
+                }
+            }
+        });
+        
+        Ok(())
+    }
+
+    fn stop_keyboard_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+        log::info!("停止键盘事件记录...");
+        
+        let mut hook_guard = self.keyboard_hook.lock()
+            .map_err(|e| format!("Failed to lock keyboard hook: {}", e))?;
+        
+        if let Some(mut hook) = hook_guard.take() {
+            hook.stop()
+                .map_err(|e| format!("Failed to stop keyboard hook: {}", e))?;
+            log::info!("键盘钩子已停止");
+            
+            // 等待一下让事件收集线程有时间保存文件
+            thread::sleep(std::time::Duration::from_millis(500));
+            
+            let events_guard = self.keyboard_events.lock()
+                .map_err(|e| format!("Failed to lock keyboard events: {}", e))?;
+            if !events_guard.is_empty() {
+                log::info!("键盘事件记录已停止，共记录 {} 个事件", events_guard.len());
+            }
+        }
+        
+        Ok(())
+    }
+
     pub fn stop_recording(&self) -> Result<String, Box<dyn std::error::Error>> {
         use std::io::Write;
         
@@ -690,6 +884,7 @@ impl RecordingService {
         
         // 停止鼠标记录
         self.stop_mouse_recording()?;
+        self.stop_keyboard_recording()?;
         
         // 先尝试通过 stdin 发送 'q' 命令让 FFmpeg 优雅退出
         {

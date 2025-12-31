@@ -189,12 +189,52 @@
               <span class="checkmark"></span>
               <span class="checkbox-text">录制鼠标指针</span>
             </label>
-            
-            <label class="custom-checkbox">
-              <input type="checkbox" v-model="recordingOptions.recordMouse" />
-              <span class="checkmark"></span>
-              <span class="checkbox-text">记录鼠标轨迹 (用于后期处理)</span>
-            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 操作记录设置 -->
+      <div class="options-group">
+        <h3 class="group-title">操作记录</h3>
+        <div class="options-grid">
+          <div class="option-field full-width">
+            <div class="recording-options-module">
+              <!-- 鼠标记录 -->
+              <div class="recording-option-group">
+                <label class="recording-option-main">
+                  <input type="checkbox" v-model="recordingOptions.recordMouse" />
+                  <span class="option-main-text">鼠标记录</span>
+                </label>
+              </div>
+
+              <!-- 键盘记录 -->
+              <div class="recording-option-group">
+                <label class="recording-option-main">
+                  <input type="checkbox" v-model="recordingOptions.recordKeyboard" />
+                  <span class="option-main-text">键盘记录</span>
+                </label>
+                <div v-if="recordingOptions.recordKeyboard" class="recording-option-sub">
+                  <label class="recording-option-sub-item">
+                    <input 
+                      type="radio" 
+                      name="keyboard-record-mode"
+                      :checked="recordingOptions.recordAllKeys && !recordingOptions.recordModifierKeysOnly"
+                      @change="recordingOptions.recordAllKeys = true; recordingOptions.recordModifierKeysOnly = false"
+                    />
+                    <span>所有按键</span>
+                  </label>
+                  <label class="recording-option-sub-item">
+                    <input 
+                      type="radio" 
+                      name="keyboard-record-mode"
+                      :checked="recordingOptions.recordModifierKeysOnly && !recordingOptions.recordAllKeys"
+                      @change="recordingOptions.recordModifierKeysOnly = true; recordingOptions.recordAllKeys = false"
+                    />
+                    <span>组合键（如 Ctrl+C、Alt+Tab）</span>
+                  </label>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -289,7 +329,11 @@ const recordingOptions = ref({
   bitrate: 'medium',
   format: 'mp4',
   showCursor: true,
-  recordMouse: false // 是否记录鼠标事件
+  // 操作记录设置
+  recordMouse: false, // 是否记录鼠标事件
+  recordKeyboard: true, // 是否记录键盘事件（默认开启）
+  recordAllKeys: false, // 记录所有按键
+  recordModifierKeysOnly: true // 仅记录组合键（如 Ctrl+C、Alt+Tab）（默认开启）
 })
 
 // 保存之前的编码器和格式（用于从无损模式恢复）
@@ -318,7 +362,10 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_quality', newOptions.quality)
   localStorage.setItem('recording_format', newOptions.format)
   localStorage.setItem('recording_show_cursor', String(newOptions.showCursor))
-  localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
+    localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
+    localStorage.setItem('recording_record_keyboard', String(newOptions.recordKeyboard))
+    localStorage.setItem('recording_record_all_keys', String(newOptions.recordAllKeys))
+    localStorage.setItem('recording_record_modifier_keys_only', String(newOptions.recordModifierKeysOnly))
   localStorage.setItem('recording_framerate', String(newOptions.framerate))
   localStorage.setItem('recording_encoder', newOptions.encoder)
   localStorage.setItem('recording_bitrate', newOptions.bitrate)
@@ -468,6 +515,9 @@ const startRecording = async () => {
         show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
         quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
         record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
+      record_keyboard: recordingOptions.value.recordKeyboard || false, // 是否记录键盘事件
+      record_all_keys: recordingOptions.value.recordAllKeys || false, // 记录所有按键
+      record_modifier_keys_only: recordingOptions.value.recordModifierKeysOnly || false, // 仅记录组合键
         framerate: String(recordingOptions.value.framerate || '30'), // 帧率
         encoder: recordingOptions.value.encoder || 'libx264', // 编码器
         bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
@@ -519,6 +569,9 @@ const startRecording = async () => {
       quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
       screen_id: finalMode === 'fullscreen' ? (selectedScreenId.value ?? undefined) : undefined,
       record_mouse: recordingOptions.value.recordMouse || false, // 是否记录鼠标事件
+      record_keyboard: recordingOptions.value.recordKeyboard || false, // 是否记录键盘事件
+      record_all_keys: recordingOptions.value.recordAllKeys || false, // 记录所有按键
+      record_modifier_keys_only: recordingOptions.value.recordModifierKeysOnly || false, // 仅记录组合键
       framerate: String(recordingOptions.value.framerate || '30'), // 帧率
       encoder: recordingOptions.value.encoder || 'libx264', // 编码器
       bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
@@ -668,6 +721,27 @@ onMounted(async () => {
     recordingOptions.value.recordMouse = savedRecordMouse === 'true'
   } else {
     localStorage.setItem('recording_record_mouse', String(recordingOptions.value.recordMouse))
+  }
+
+  const savedRecordKeyboard = localStorage.getItem('recording_record_keyboard')
+  if (savedRecordKeyboard !== null) {
+    recordingOptions.value.recordKeyboard = savedRecordKeyboard === 'true'
+  } else {
+    localStorage.setItem('recording_record_keyboard', String(recordingOptions.value.recordKeyboard))
+  }
+
+  const savedRecordAllKeys = localStorage.getItem('recording_record_all_keys')
+  if (savedRecordAllKeys !== null) {
+    recordingOptions.value.recordAllKeys = savedRecordAllKeys === 'true'
+  } else {
+    localStorage.setItem('recording_record_all_keys', String(recordingOptions.value.recordAllKeys))
+  }
+
+  const savedRecordModifierKeysOnly = localStorage.getItem('recording_record_modifier_keys_only')
+  if (savedRecordModifierKeysOnly !== null) {
+    recordingOptions.value.recordModifierKeysOnly = savedRecordModifierKeysOnly === 'true'
+  } else {
+    localStorage.setItem('recording_record_modifier_keys_only', String(recordingOptions.value.recordModifierKeysOnly))
   }
   
   const savedFramerate = localStorage.getItem('recording_framerate')
@@ -1201,6 +1275,82 @@ watch(recordingMode, async (newMode) => {
 .refresh-icon {
   width: 16px;
   height: 16px;
+}
+
+/* 操作记录设置模块 */
+.recording-options-module {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--bg-tertiary);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.recording-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.recording-option-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.recording-option-main input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.option-main-text {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.recording-option-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-left: 1.75rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.recording-option-sub-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.recording-option-sub-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.recording-option-sub-item span {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.recording-option-sub-item input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.recording-option-sub-item input[type="checkbox"]:disabled + span {
+  opacity: 0.5;
 }
 
 /* Checkboxes */
