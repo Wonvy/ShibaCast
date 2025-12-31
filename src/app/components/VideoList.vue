@@ -480,9 +480,53 @@ const playVideo = async (video: VideoInfo) => {
         await refreshVideos()
         await new Promise(resolve => setTimeout(resolve, 300))
         await ipc.openVideoPlayer(outputPath, video.mouseDataPath || null)
-      } catch (error) {
+      } catch (error: any) {
         console.error('自动转码失败:', error)
-        alert('自动转码失败: ' + (error as Error).message)
+        const errorMsg = error?.toString() || error?.message || String(error)
+        
+        // 检查是否是文件损坏错误（moov atom not found 或 Invalid data）
+        if (errorMsg.includes('moov atom not found') || 
+            errorMsg.includes('Invalid data') || 
+            errorMsg.includes('文件大小为 0') ||
+            errorMsg.includes('文件已损坏')) {
+          console.log('检测到损坏的 MP4 文件，尝试从 MKV 重新转换')
+          
+          // 删除损坏的 MP4 文件
+          try {
+            await ipc.deleteVideo(video.path, video.mouseDataPath || null)
+            console.log('已删除损坏的 MP4 文件')
+          } catch (deleteError) {
+            console.warn('删除损坏文件失败:', deleteError)
+          }
+          
+          // 查找对应的 MKV 文件
+          const mkvPath = video.path.replace(/\.mp4$/i, '.mkv')
+          const mkvVideo = videos.value.find(v => v.path === mkvPath || v.path.toLowerCase() === mkvPath.toLowerCase())
+          
+          if (mkvVideo) {
+            console.log('找到对应的 MKV 文件，重新转换:', mkvVideo.name)
+            try {
+              const convertedPath = await ipc.convertMkvToMp4(mkvVideo.path)
+              await new Promise(resolve => setTimeout(resolve, 1000))
+              await refreshVideos()
+              await new Promise(resolve => setTimeout(resolve, 500))
+              const convertedVideo = videos.value.find(v => v.path === convertedPath)
+              if (convertedVideo) {
+                await ipc.openVideoPlayer(convertedVideo.path, convertedVideo.mouseDataPath || null)
+              } else {
+                await ipc.openVideoPlayer(convertedPath, `${convertedPath}.mouse.json`)
+              }
+              return
+            } catch (convertError) {
+              alert('从 MKV 重新转换失败: ' + (convertError as Error).message)
+              return
+            }
+          } else {
+            alert('MP4 文件已损坏，且未找到对应的 MKV 文件。\n\n文件路径: ' + video.path)
+          }
+        } else {
+          alert('自动转码失败: ' + errorMsg)
+        }
       }
       return
     }

@@ -42,7 +42,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const showOverlayWindow = ref<boolean>(
     localStorage.getItem('showOverlayWindow') !== null
       ? localStorage.getItem('showOverlayWindow') === 'true'
-      : true  // 默认开启
+      : false  // 默认关闭
   )
 
   // 自定义样式默认值

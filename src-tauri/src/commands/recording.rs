@@ -924,9 +924,12 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
     
     // 构建 ffmpeg 命令（重新编码为 WebView 兼容格式）
     // -movflags +faststart: 把 moov 移到文件头，WebView/流式播放更稳定
+    // -vf scale: 确保宽度和高度都是偶数（libx264 要求）
     let mut cmd = Command::new(&ffmpeg_path);
     cmd.arg("-i")
         .arg(&input_path)
+        .arg("-vf")
+        .arg("scale='trunc(iw/2)*2:trunc(ih/2)*2'")  // 确保尺寸是偶数
         .arg("-c:v")
         .arg("libx264")
         .arg("-preset")
@@ -961,12 +964,22 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         log::error!("ffmpeg 转换失败: {}", stderr);
+        // 删除可能不完整的输出文件
+        if output_path.exists() {
+            if let Err(e) = std::fs::remove_file(&output_path) {
+                log::warn!("删除不完整的输出文件失败: {}: {}", output_path.display(), e);
+            } else {
+                log::info!("已删除不完整的输出文件: {}", output_path.display());
+            }
+        }
         return Err(format!("转换失败: {}", stderr));
     }
     
     // 验证输出文件是否存在且大小合理
     if let Ok(metadata) = std::fs::metadata(&output_path) {
         if metadata.len() == 0 {
+            // 删除大小为 0 的文件
+            let _ = std::fs::remove_file(&output_path);
             return Err("转换后的文件大小为 0，转换可能失败".to_string());
         }
         log::info!("转换完成，文件大小: {} bytes", metadata.len());
@@ -1005,6 +1018,18 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
 
     let ffmpeg_path = find_ffmpeg_path(&app);
     let input = Path::new(&input_path);
+    
+    // 检查输入文件是否存在
+    if !input.exists() {
+        return Err(format!("输入文件不存在: {}", input_path));
+    }
+    
+    // 检查输入文件大小（如果为 0 或太小，可能是损坏的文件）
+    if let Ok(metadata) = std::fs::metadata(&input_path) {
+        if metadata.len() == 0 {
+            return Err(format!("输入文件大小为 0，文件可能已损坏: {}", input_path));
+        }
+    }
 
     let ext = input
         .extension()
@@ -1027,6 +1052,8 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
     let mut cmd = Command::new(&ffmpeg_path);
     cmd.arg("-i")
         .arg(&input_path)
+        .arg("-vf")
+        .arg("scale='trunc(iw/2)*2:trunc(ih/2)*2'")  // 确保尺寸是偶数
         .arg("-c:v")
         .arg("libx264")
         .arg("-preset")
@@ -1056,11 +1083,21 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         log::error!("ffmpeg 转码失败: {}", stderr);
+        // 删除可能不完整的输出文件
+        if output_path.exists() {
+            if let Err(e) = std::fs::remove_file(&output_path) {
+                log::warn!("删除不完整的输出文件失败: {}: {}", output_path.display(), e);
+            } else {
+                log::info!("已删除不完整的输出文件: {}", output_path.display());
+            }
+        }
         return Err(format!("转码失败: {}", stderr));
     }
 
     if let Ok(metadata) = std::fs::metadata(&output_path) {
         if metadata.len() == 0 {
+            // 删除大小为 0 的文件
+            let _ = std::fs::remove_file(&output_path);
             return Err("转码后的文件大小为 0，转码可能失败".to_string());
         }
         log::info!("转码完成，文件大小: {} bytes", metadata.len());

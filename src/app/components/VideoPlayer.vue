@@ -65,10 +65,10 @@
               <div class="keyboard-markers" v-if="keyboardEventMarkers.length > 0 && duration > 0">
                 <div
                   v-for="(event, index) in keyboardEventMarkers"
-                  :key="index"
+                  :key="`marker-${index}-${event.time}`"
                   class="keyboard-marker"
                   :style="{ left: duration > 0 ? `${(event.time / duration) * 100}%` : '0%' }"
-                  :title="`辅助键: ${event.key} (${formatTime(event.time)})`"
+                  :title="`按键: ${event.key} (${formatTime(event.time)})`"
                   @click.stop="seekToTime(event.time)"
                 ></div>
               </div>
@@ -320,13 +320,20 @@ const keyboardEventMarkers = computed(() => {
   }
   
   // 只显示按下事件，并转换为秒
-  return keyboardEvents.value
+  const markers = keyboardEvents.value
     .filter(event => event && event.is_down && typeof event.timestamp_ms === 'number')
     .map(event => ({
       key: event.key || 'Unknown',
       time: event.timestamp_ms / 1000 // 转换为秒
     }))
     .filter(event => event.time >= 0 && event.time <= duration.value)
+  
+  // 调试：显示标记信息
+  if (markers.length > 0) {
+    console.log(`[键盘标记] 视频时长: ${duration.value}秒, 标记数量: ${markers.length}, 前3个标记:`, markers.slice(0, 3))
+  }
+  
+  return markers
 })
 
 const loadKeyboardData = async (path: string) => {
@@ -347,15 +354,21 @@ const loadKeyboardData = async (path: string) => {
     const allEvents = parsed as KeyboardEvent[]
     console.log('加载键盘事件:', allEvents.length, '个事件')
     
-    // 只保留辅助键事件（Ctrl、Alt、Shift、Win）用于标记
-    const modifierKeys = ['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 
-                          'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight',
-                          'WinLeft', 'WinRight']
+    // 保留所有按下事件用于标记（包括组合键中的所有按键）
     keyboardEvents.value = allEvents.filter(e => 
       e && e.key && typeof e.is_down === 'boolean' && typeof e.timestamp_ms === 'number' &&
-      modifierKeys.some(mk => e.key.startsWith(mk)) && e.is_down
+      e.is_down
     )
-    console.log('过滤后的辅助键事件:', keyboardEvents.value.length, '个')
+    console.log('过滤后的按键事件（用于标记）:', keyboardEvents.value.length, '个')
+    
+    // 调试：显示前几个事件的时间戳
+    if (keyboardEvents.value.length > 0) {
+      console.log('前5个按键事件:', keyboardEvents.value.slice(0, 5).map(e => ({
+        key: e.key,
+        timestamp_ms: e.timestamp_ms,
+        time_seconds: e.timestamp_ms / 1000
+      })))
+    }
   } catch (e: any) {
     console.warn('加载键盘数据失败:', e)
     keyboardEvents.value = []
@@ -540,6 +553,86 @@ const loadVideo = async () => {
   }
 }
 
+// 计算视频在容器中的实际显示区域
+const getVideoDisplayRect = () => {
+  if (!videoElement.value) return null
+  
+  const video = videoElement.value
+  const container = video.parentElement
+  if (!container) return null
+  
+  const containerRect = container.getBoundingClientRect()
+  const videoRect = video.getBoundingClientRect()
+  
+  // 获取视频的原始尺寸
+  const videoWidth = video.videoWidth
+  const videoHeight = video.videoHeight
+  if (videoWidth === 0 || videoHeight === 0) return null
+  
+  // 计算视频的实际显示尺寸（考虑 object-fit）
+  let displayWidth = videoRect.width
+  let displayHeight = videoRect.height
+  let displayX = videoRect.left - containerRect.left
+  let displayY = videoRect.top - containerRect.top
+  
+  // 根据 object-fit 计算实际显示区域
+  const containerAspect = containerRect.width / containerRect.height
+  const videoAspect = videoWidth / videoHeight
+  
+  if (viewMode.value === 'contain') {
+    // contain: 保持宽高比，完整显示视频
+    if (videoAspect > containerAspect) {
+      // 视频更宽，以宽度为准
+      displayHeight = containerRect.width / videoAspect
+      displayY = (containerRect.height - displayHeight) / 2
+    } else {
+      // 视频更高，以高度为准
+      displayWidth = containerRect.height * videoAspect
+      displayX = (containerRect.width - displayWidth) / 2
+    }
+  } else if (viewMode.value === 'cover') {
+    // cover: 保持宽高比，填充容器
+    if (videoAspect > containerAspect) {
+      displayHeight = containerRect.height
+      displayWidth = displayHeight * videoAspect
+      displayX = (containerRect.width - displayWidth) / 2
+    } else {
+      displayWidth = containerRect.width
+      displayHeight = displayWidth / videoAspect
+      displayY = (containerRect.height - displayHeight) / 2
+    }
+  }
+  // original 模式：使用实际尺寸
+  
+  return {
+    x: displayX,
+    y: displayY,
+    width: displayWidth,
+    height: displayHeight,
+    videoWidth,
+    videoHeight
+  }
+}
+
+// 将视频坐标（相对于录制区域）转换为 Canvas 显示坐标
+const convertMouseCoordinate = (x: number, y: number) => {
+  const rect = getVideoDisplayRect()
+  if (!rect || rect.videoWidth === 0 || rect.videoHeight === 0) return { x: 0, y: 0 }
+  
+  // 鼠标坐标已经是相对于录制区域（视频）的坐标（0 到 videoWidth/videoHeight）
+  // 需要转换为 Canvas 显示坐标
+  
+  // 将视频坐标转换为相对坐标（0-1）
+  const relativeX = Math.max(0, Math.min(1, x / rect.videoWidth))
+  const relativeY = Math.max(0, Math.min(1, y / rect.videoHeight))
+  
+  // 转换为 Canvas 显示坐标（考虑视频在容器中的实际显示位置和尺寸）
+  const canvasX = rect.x + relativeX * rect.width
+  const canvasY = rect.y + relativeY * rect.height
+  
+  return { x: canvasX, y: canvasY }
+}
+
 const onVideoLoaded = () => {
   if (videoElement.value) {
     duration.value = videoElement.value.duration
@@ -550,9 +643,17 @@ const onVideoLoaded = () => {
     console.log('鼠标事件数量:', mouseEvents.length)
     
     if (overlayCanvas.value) {
-      overlayCanvas.value.width = canvasWidth.value
-      overlayCanvas.value.height = canvasHeight.value
-      console.log('Canvas 尺寸已设置:', overlayCanvas.value.width, 'x', overlayCanvas.value.height)
+      // Canvas 应该使用容器的显示尺寸，而不是视频原始尺寸
+      const container = videoElement.value.parentElement
+      if (container) {
+        const rect = container.getBoundingClientRect()
+        overlayCanvas.value.width = rect.width
+        overlayCanvas.value.height = rect.height
+        console.log('Canvas 尺寸已设置（容器尺寸）:', overlayCanvas.value.width, 'x', overlayCanvas.value.height)
+      } else {
+        overlayCanvas.value.width = canvasWidth.value
+        overlayCanvas.value.height = canvasHeight.value
+      }
       
       // 确保 canvas 样式匹配 video
       overlayCanvas.value.style.width = '100%'
@@ -613,10 +714,20 @@ const drawMouseOverlay = () => {
   const ctx = overlayCanvas.value.getContext('2d')
   if (!ctx) return
   
+  // 更新 Canvas 尺寸以匹配容器
+  const container = videoElement.value.parentElement
+  if (container) {
+    const rect = container.getBoundingClientRect()
+    if (overlayCanvas.value.width !== rect.width || overlayCanvas.value.height !== rect.height) {
+      overlayCanvas.value.width = rect.width
+      overlayCanvas.value.height = rect.height
+    }
+  }
+  
   const currentVideoTime = videoElement.value.currentTime * 1000 // 转换为毫秒
   
-  // 清空画布
-  ctx.clearRect(0, 0, canvasWidth.value, canvasHeight.value)
+  // 清空画布（使用 Canvas 的实际尺寸）
+  ctx.clearRect(0, 0, overlayCanvas.value.width, overlayCanvas.value.height)
   
   // 只绘制鼠标指针和点击效果（不绘制轨迹）
   drawMouseEvents(ctx, currentVideoTime)
@@ -674,8 +785,10 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
   const currentEvent = findCurrentMoveEvent(currentTime)
   
   if (currentEvent) {
+    // 转换鼠标坐标从录制坐标到显示坐标
+    const coords = convertMouseCoordinate(currentEvent.x, currentEvent.y)
     // 绘制鼠标指针
-    drawMouseCursor(ctx, currentEvent.x, currentEvent.y)
+    drawMouseCursor(ctx, coords.x, coords.y)
   }
   
   // 绘制点击效果（在点击时间附近显示）
@@ -738,7 +851,10 @@ const drawMouseEvents = (ctx: CanvasRenderingContext2D, currentTime: number) => 
   }
   
   clickEvents.forEach(event => {
-    drawClickEffect(ctx, event)
+    // 转换点击坐标
+    const coords = convertMouseCoordinate(event.x, event.y)
+    const convertedEvent = { ...event, x: coords.x, y: coords.y }
+    drawClickEffect(ctx, convertedEvent)
   })
 }
 
@@ -963,12 +1079,65 @@ watch(() => showMouse.value, (visible) => {
 
 watch(() => currentTime.value, () => {
   if (!isPlaying.value && overlayCanvas.value) {
+    // 更新 Canvas 尺寸
+    const container = videoElement.value?.parentElement
+    if (container) {
+      const rect = container.getBoundingClientRect()
+      if (overlayCanvas.value.width !== rect.width || overlayCanvas.value.height !== rect.height) {
+        overlayCanvas.value.width = rect.width
+        overlayCanvas.value.height = rect.height
+      }
+    }
+    
     const ctx = overlayCanvas.value.getContext('2d')
     if (ctx) {
+      ctx.clearRect(0, 0, overlayCanvas.value.width, overlayCanvas.value.height)
       drawMouseEvents(ctx, currentTime.value * 1000)
     }
   }
 })
+
+// 监听窗口大小变化和视图模式变化
+watch(() => viewMode.value, () => {
+  // 视图模式改变时，重新绘制
+  if (overlayCanvas.value && videoElement.value) {
+    const container = videoElement.value.parentElement
+    if (container) {
+      const rect = container.getBoundingClientRect()
+      overlayCanvas.value.width = rect.width
+      overlayCanvas.value.height = rect.height
+    }
+    if (isPlaying.value && showMouse.value) {
+      // 如果正在播放，drawMouseOverlay 会自动更新
+    } else if (!isPlaying.value && showMouse.value) {
+      const ctx = overlayCanvas.value.getContext('2d')
+      if (ctx) {
+        ctx.clearRect(0, 0, overlayCanvas.value.width, overlayCanvas.value.height)
+        drawMouseEvents(ctx, currentTime.value * 1000)
+      }
+    }
+  }
+})
+
+// 窗口大小变化处理函数
+const handleResize = () => {
+  if (overlayCanvas.value && videoElement.value) {
+    const container = videoElement.value.parentElement
+    if (container) {
+      const rect = container.getBoundingClientRect()
+      overlayCanvas.value.width = rect.width
+      overlayCanvas.value.height = rect.height
+      // 如果不在播放，立即重绘
+      if (!isPlaying.value && showMouse.value) {
+        const ctx = overlayCanvas.value.getContext('2d')
+        if (ctx) {
+          ctx.clearRect(0, 0, overlayCanvas.value.width, overlayCanvas.value.height)
+          drawMouseEvents(ctx, currentTime.value * 1000)
+        }
+      }
+    }
+  }
+}
 
 // 绘制点击效果预览图
 const drawClickEffectPreview = (canvas: HTMLCanvasElement | null, isRightClick: boolean) => {
@@ -1145,10 +1314,12 @@ onMounted(async () => {
   })
 
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('resize', handleResize)
   if (animationFrameId !== null) {
     cancelAnimationFrame(animationFrameId)
     animationFrameId = null
@@ -1519,9 +1690,9 @@ onUnmounted(() => {
   top: 0;
   left: 0;
   right: 0;
-  height: 6px;
+  height: 100%;
   pointer-events: none;
-  z-index: 2;
+  z-index: 3;
 }
 
 .keyboard-marker {
@@ -1529,20 +1700,22 @@ onUnmounted(() => {
   top: 50%;
   transform: translate(-50%, -50%);
   width: 4px;
-  height: 12px;
+  height: 14px;
   background: #4caf50;
   border-radius: 2px;
   cursor: pointer;
   pointer-events: all;
   transition: all 0.2s ease;
-  box-shadow: 0 0 4px rgba(76, 175, 80, 0.6);
+  box-shadow: 0 0 4px rgba(76, 175, 80, 0.8);
+  z-index: 4;
 }
 
 .keyboard-marker:hover {
   width: 6px;
-  height: 16px;
+  height: 18px;
   background: #66bb6a;
-  box-shadow: 0 0 8px rgba(76, 175, 80, 0.8);
+  box-shadow: 0 0 8px rgba(76, 175, 80, 1);
+  z-index: 5;
 }
 
 .progress-slider::-webkit-slider-thumb {
