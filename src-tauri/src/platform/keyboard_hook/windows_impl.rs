@@ -235,6 +235,18 @@ unsafe extern "system" fn hook_proc(
             0x28 => "ArrowDown".to_string(),
             0x25 => "ArrowLeft".to_string(),
             0x27 => "ArrowRight".to_string(),
+            // 符号键（OEM 键）
+            0xDB => "BracketLeft".to_string(),  // VK_OEM_4: [ 或 {
+            0xDD => "BracketRight".to_string(), // VK_OEM_6: ] 或 }
+            0xBA => "Semicolon".to_string(),    // VK_OEM_1: ; 或 :
+            0xDE => "Quote".to_string(),        // VK_OEM_7: ' 或 "
+            0xBF => "Slash".to_string(),        // VK_OEM_2: / 或 ?
+            0xC0 => "Backquote".to_string(),    // VK_OEM_3: ` 或 ~
+            0xDC => "Backslash".to_string(),    // VK_OEM_5: \ 或 |
+            0xBD => "Minus".to_string(),        // VK_OEM_MINUS: - 或 _
+            0xBB => "Equal".to_string(),        // VK_OEM_PLUS: = 或 +
+            0xBC => "Comma".to_string(),        // VK_OEM_COMMA: , 或 <
+            0xBE => "Period".to_string(),        // VK_OEM_PERIOD: . 或 >
             // 其他未映射的键，使用 VK 代码
             _ => format!("VK{}", vk_code),
         };
