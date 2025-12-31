@@ -268,6 +268,9 @@
               <StopIcon class="icon-xs" />
               <span>停止</span>
             </button>
+            <button @click="testMousePanelEvent('click')" class="btn-secondary-xs">
+              <span>测试鼠标</span>
+            </button>
           </div>
         </template>
       </div>
@@ -352,6 +355,18 @@
             />
             <span class="slider"></span>
           </label>
+        </div>
+        <div class="param-item">
+          <label class="param-label">
+            <span>鼠标面板窗口</span>
+            <span class="param-hint">看不到时可强制显示/重置位置</span>
+          </label>
+          <div class="param-control">
+            <div style="display:flex; gap: 8px;">
+              <button class="btn secondary small" @click="forceShowScreencastKeysWindow">显示</button>
+              <button class="btn secondary small" @click="resetScreencastKeysWindowPosition">重置位置</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -442,6 +457,26 @@ watch(visualParams, () => {
     fadeOutDuration: fadeOutDuration.value
   })
 })
+
+const forceShowScreencastKeysWindow = async () => {
+  try {
+    settingsStore.setShowScreencastKeys(true)
+    await ipc.screencastKeysShow()
+  } catch (e) {
+    console.warn('[ShortcutSettings] Failed to show screencast-keys window:', e)
+  }
+}
+
+const resetScreencastKeysWindowPosition = async () => {
+  try {
+    settingsStore.setShowScreencastKeys(true)
+    // 默认位置与 `tauri.conf.json` 保持一致
+    await ipc.screencastKeysSetPosition(120, 120)
+    await ipc.screencastKeysShow()
+  } catch (e) {
+    console.warn('[ShortcutSettings] Failed to reset screencast-keys window position:', e)
+  }
+}
 
 // 注意：showScreencastKeys 的 setter 已经处理了设置和事件发送
 // 不需要额外的 watch 或 change 处理器
@@ -598,7 +633,22 @@ const handleStart = async () => {
   try {
     await sessionStore.start()
     await ipc.overlayShow()
-  } catch (e) { console.error(e) }
+  } catch (e: any) {
+    console.error(e)
+    const msg = e?.toString?.() || e?.message || '未知错误'
+    alert(`开启监听失败：${msg}`)
+  }
+}
+
+const testMousePanelEvent = async (kind: 'click' | 'right_click' | 'wheel') => {
+  try {
+    // 直接向 screencast-keys 窗口注入事件，用于验证前端链路是否正常
+    await ipc.screencastKeysDebugEmitMouseEvent(kind)
+  } catch (e: any) {
+    console.error(e)
+    const msg = e?.toString?.() || e?.message || '未知错误'
+    alert(`测试事件发送失败：${msg}`)
+  }
 }
 
 const handleStop = async () => {
@@ -736,7 +786,7 @@ onUnmounted(() => {
   background: var(--border);
 }
 
-.btn-primary-xs, .btn-danger-xs {
+.btn-primary-xs, .btn-danger-xs, .btn-secondary-xs {
   border: none;
   padding: 0.35rem 0.75rem;
   border-radius: 6px;
@@ -754,6 +804,9 @@ onUnmounted(() => {
 
 .btn-danger-xs { background: rgba(255, 82, 82, 0.1); color: #ff5252; border: 1px solid rgba(255, 82, 82, 0.2); }
 .btn-danger-xs:hover { background: rgba(255, 82, 82, 0.2); }
+
+.btn-secondary-xs { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); border: 1px solid rgba(255, 255, 255, 0.12); }
+.btn-secondary-xs:hover { background: rgba(255, 255, 255, 0.10); transform: translateY(-1px); }
 
 .compact-btn-group { display: flex; align-items: center; gap: 0.4rem; }
 

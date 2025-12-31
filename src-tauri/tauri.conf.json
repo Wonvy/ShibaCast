@@ -37,6 +37,23 @@
         "url": "overlay.html"
       },
       {
+        "title": "Screencast Keys",
+        "width": 260,
+        "height": 170,
+        "x": 120,
+        "y": 120,
+        "resizable": false,
+        "fullscreen": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false,
+        "label": "screencast-keys",
+        "url": "screencast-keys.html"
+      },
+      {
         "title": "",
         "width": 1920,
         "height": 1080,

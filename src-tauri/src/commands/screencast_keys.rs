@@ -1,0 +1,103 @@
+use tauri::{AppHandle, Emitter, Manager};
+use crate::platform::mouse_hook::{MouseButton, MouseEvent, MouseEventType};
+
+#[tauri::command]
+pub fn screencast_keys_show(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        // 鼠标面板窗口：默认不穿透，便于拖拽/右键
+        window
+            .set_ignore_cursor_events(false)
+            .map_err(|e| e.to_string())?;
+        window.show().map_err(|e| e.to_string())?;
+        
+        // 开发模式下自动打开开发者工具
+        #[cfg(debug_assertions)]
+        {
+            window.open_devtools();
+            log::debug!("Devtools opened for screencast-keys window (dev mode)");
+        }
+        
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn screencast_keys_hide(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        window.hide().map_err(|e| e.to_string())?;
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn screencast_keys_set_click_through(ignore: bool, app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        window
+            .set_ignore_cursor_events(ignore)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn screencast_keys_set_position(x: f64, y: f64, app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        window
+            .set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: x as i32,
+                y: y as i32,
+            }))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+/// 调试：向前端注入一个 mouse-event，用来验证“事件 -> UI”链路是否正常。
+/// - kind: "click" | "right_click" | "wheel"
+#[tauri::command]
+pub fn screencast_keys_debug_emit_mouse_event(kind: String, app: AppHandle) -> Result<(), String> {
+    let kind = kind.to_lowercase();
+    let (event_type, button, delta) = match kind.as_str() {
+        "click" | "left" | "left_click" => (MouseEventType::Click, Some(MouseButton::Left), None),
+        "right_click" | "right" => (MouseEventType::RightClick, Some(MouseButton::Right), None),
+        "wheel" | "scroll" => (MouseEventType::Wheel, None, Some(120)),
+        other => return Err(format!("Unsupported kind: {}", other)),
+    };
+
+    let event = MouseEvent {
+        event_type,
+        x: 0,
+        y: 0,
+        timestamp: 0,
+        button,
+        delta,
+    };
+
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        window.emit("mouse-event", event).map_err(|e| e.to_string())?;
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+/// 切换 screencast-keys 窗口的开发者工具（F12 功能）
+#[tauri::command]
+pub fn screencast_keys_toggle_devtools(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("screencast-keys") {
+        window.open_devtools();
+        Ok(())
+    } else {
+        Err("screencast-keys window not found".to_string())
+    }
+}
+
+

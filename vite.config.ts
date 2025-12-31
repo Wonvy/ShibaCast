@@ -23,6 +23,7 @@ export default defineConfig({
         main: path.resolve(__dirname, 'index.html'),
         'region-selector': path.resolve(__dirname, 'region-selector.html'),
         overlay: path.resolve(__dirname, 'overlay.html'),
+        'screencast-keys': path.resolve(__dirname, 'screencast-keys.html'),
         'video-player': path.resolve(__dirname, 'video-player.html'),
       },
     },

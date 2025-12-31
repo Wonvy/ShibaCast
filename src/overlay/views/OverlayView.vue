@@ -26,19 +26,11 @@
       <KeyDisplay />
     </div>
     
-    <!-- Screencast Keys 显示（鼠标操作提示） -->
-    <ScreencastKeysDisplay
-      ref="screencastKeysRef"
-      :enabled="showScreencastKeys"
-      :position="screencastKeysPosition"
-      @position-change="onScreencastKeysPositionChange"
-    />
+    <!-- Screencast Keys（鼠标面板）已迁移到独立窗口 `screencast-keys`，避免 overlay click-through 导致无法交互 -->
     
     <!-- 调试信息：显示组件状态 -->
     <div v-if="false" class="debug-overlay-info" style="position: fixed; top: 10px; right: 10px; background: rgba(0,0,0,0.8); color: #00ff00; padding: 10px; font-family: monospace; font-size: 12px; z-index: 100000; border: 1px solid #00ff00;">
       <div>showScreencastKeys: {{ showScreencastKeys }}</div>
-      <div>screencastKeysPosition: {{ JSON.stringify(screencastKeysPosition) }}</div>
-      <div>screencastKeysRef: {{ screencastKeysRef ? 'ready' : 'null' }}</div>
     </div>
     
     <CameraFrame v-if="cameraEnabled" />
@@ -49,7 +41,6 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import KeyDisplay from '../components/KeyDisplay.vue'
 import CameraFrame from '../components/CameraFrame.vue'
-import ScreencastKeysDisplay from '@/app/components/ScreencastKeysDisplay.vue'
 import * as ipc from '@/shared/ipc'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -62,81 +53,9 @@ const isAdjustmentMode = ref(false)
 
 const canDrag = computed(() => !settingsStore.overlayLocked)
 
-// Screencast Keys 显示
-const screencastKeysRef = ref<InstanceType<typeof ScreencastKeysDisplay> | null>(null)
 const showScreencastKeys = computed(() => settingsStore.showScreencastKeys ?? true)
-const screencastKeysPosition = ref({ x: 20, y: 20 })
 
-// 加载保存的位置
-const loadScreencastKeysPosition = () => {
-  const saved = localStorage.getItem('screencast_keys_position')
-  if (saved) {
-    try {
-      screencastKeysPosition.value = JSON.parse(saved)
-    } catch (e) {
-      console.warn('Failed to load screencast keys position:', e)
-    }
-  }
-}
-
-const onScreencastKeysPositionChange = (position: { x: number; y: number }) => {
-  screencastKeysPosition.value = position
-  localStorage.setItem('screencast_keys_position', JSON.stringify(position))
-}
-
-// 处理鼠标事件（转换为 ScreencastKeysDisplay 需要的格式）
-const handleGlobalMouseEvent = (event: MouseEvent | WheelEvent) => {
-  console.log('[OverlayView] handleGlobalMouseEvent called')
-  console.log('[OverlayView] showScreencastKeys:', showScreencastKeys.value)
-  console.log('[OverlayView] screencastKeysRef:', screencastKeysRef.value)
-  
-  if (!showScreencastKeys.value) {
-    console.warn('[OverlayView] Screencast Keys is disabled')
-    return
-  }
-  
-  if (!screencastKeysRef.value) {
-    console.warn('[OverlayView] Screencast Keys ref is not ready')
-    return
-  }
-  
-  let eventType = ''
-  let delta: number | undefined = undefined
-  
-  if (event instanceof WheelEvent) {
-    eventType = event.deltaX !== 0 ? 'wheel_horizontal' : 'wheel'
-    delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
-    console.log('Wheel event captured:', eventType, delta)
-  } else if (event.type === 'mousedown') {
-    if (event.button === 0) {
-      eventType = 'click'
-    } else if (event.button === 2) {
-      eventType = 'right_click'
-    } else if (event.button === 1) {
-      eventType = 'middle_click'
-    } else if (event.button === 3) {
-      eventType = 'x_button1_click'
-    } else if (event.button === 4) {
-      eventType = 'x_button2_click'
-    }
-    console.log('Mouse down event captured:', eventType, event.button)
-  } else if (event.type === 'dblclick') {
-    eventType = 'double_click'
-    console.log('Double click event captured')
-  }
-  
-  if (eventType) {
-    const mouseEvent = {
-      event_type: eventType,
-      x: (event as MouseEvent).clientX || 0,
-      y: (event as MouseEvent).clientY || 0,
-      timestamp: Date.now(),
-      delta: delta
-    }
-    console.log('Processing mouse event:', mouseEvent)
-    screencastKeysRef.value?.processMouseEvent(mouseEvent)
-  }
-}
+// Screencast Keys（鼠标面板）已迁移到独立窗口，不在 overlay 内处理鼠标 DOM 事件
 
 const isManualDragging = ref(false)
 let dragStartScreenX = 0
@@ -207,107 +126,14 @@ const handleDragStart = async (e: PointerEvent) => {
   }
 }
 
-// 全局鼠标事件处理器（需要在组件外部定义以便在 onUnmounted 中移除）
-let globalMouseDownHandler: ((e: MouseEvent) => void) | null = null
-let globalDoubleClickHandler: ((e: MouseEvent) => void) | null = null
-let globalWheelHandler: ((e: WheelEvent) => void) | null = null
-let globalContextMenuHandler: ((e: MouseEvent) => void) | null = null
-
 onMounted(() => {
   console.log('[OverlayView] Component mounted')
-  
-  // 加载 Screencast Keys 位置
-  loadScreencastKeysPosition()
-  console.log('[OverlayView] Screencast Keys position loaded:', screencastKeysPosition.value)
-  
-  // 延迟检查 ref 状态
-  setTimeout(() => {
-    console.log('[OverlayView] Delayed check - screencastKeysRef:', screencastKeysRef.value)
-    console.log('[OverlayView] Delayed check - showScreencastKeys:', showScreencastKeys.value)
-    if (screencastKeysRef.value) {
-      const rect = screencastKeysRef.value.$el?.getBoundingClientRect()
-      console.log('[OverlayView] ScreencastKeysDisplay element bounds:', rect)
-    }
-  }, 500)
-  
-  // 监听全局鼠标事件（用于 Screencast Keys 显示）
-  // 注意：由于 overlay 窗口是穿透的，我们需要在 document 上监听
-  globalMouseDownHandler = (e: MouseEvent) => {
-    console.log('[OverlayView] Global mousedown event captured')
-    handleGlobalMouseEvent(e)
-  }
-  globalDoubleClickHandler = (e: MouseEvent) => {
-    console.log('[OverlayView] Global dblclick event captured')
-    handleGlobalMouseEvent(e)
-  }
-  globalWheelHandler = (e: WheelEvent) => {
-    console.log('[OverlayView] Global wheel event captured')
-    handleGlobalMouseEvent(e)
-  }
-  
-  // 使用 capture 模式确保能捕获到事件（即使窗口是穿透的）
-  // 注意：由于 overlay 窗口是穿透的，我们尝试在 window 和 document 上都监听
-  window.addEventListener('mousedown', globalMouseDownHandler, true)
-  window.addEventListener('dblclick', globalDoubleClickHandler, true)
-  window.addEventListener('wheel', globalWheelHandler, true)
-  document.addEventListener('mousedown', globalMouseDownHandler, true)
-  document.addEventListener('dblclick', globalDoubleClickHandler, true)
-  document.addEventListener('wheel', globalWheelHandler, true)
-  
-  console.log('[OverlayView] Mouse event listeners attached')
-  
-  // 监听右键菜单（需要特殊处理）
-  globalContextMenuHandler = (e: MouseEvent) => {
-    console.log('[OverlayView] Context menu event captured')
-    if (showScreencastKeys.value && screencastKeysRef.value) {
-      const mouseEvent = {
-        event_type: 'right_click',
-        x: e.clientX,
-        y: e.clientY,
-        timestamp: Date.now()
-      }
-      console.log('[OverlayView] Processing context menu as right_click:', mouseEvent)
-      screencastKeysRef.value?.processMouseEvent(mouseEvent)
-    }
-  }
-  window.addEventListener('contextmenu', globalContextMenuHandler, true)
-  document.addEventListener('contextmenu', globalContextMenuHandler, true)
-  
-  console.log('[OverlayView] Screencast Keys 监听器已设置，showScreencastKeys:', showScreencastKeys.value)
+  // Screencast Keys（鼠标面板）已迁移到独立窗口，不在 overlay 内处理鼠标 DOM 事件
   
   ;(async () => {
     // 监听键盘事件
-    unlistenKey = await ipc.onKeyEvent((_event) => {
-      // 事件由 KeyDisplay 组件处理
-    })
-
-    // 监听鼠标事件（用于 Screencast Keys 显示）
-    const unlistenMouse = await ipc.onMouseEvent((event) => {
-      console.log('[OverlayView] Mouse event received from backend:', event)
-      if (showScreencastKeys.value && screencastKeysRef.value) {
-        // 后端已经使用 snake_case 格式（double_click, right_click 等）
-        // 直接使用即可，processMouseEvent 会处理这些格式
-        const mouseEvent = {
-          event_type: event.event_type, // 已经是 snake_case 格式
-          x: event.x,
-          y: event.y,
-          timestamp: event.timestamp,
-          button: event.button ? (typeof event.button === 'string' ? event.button : event.button.toLowerCase()) : undefined,
-          delta: event.delta
-        }
-        console.log('[OverlayView] Processed mouse event:', mouseEvent)
-        screencastKeysRef.value?.processMouseEvent(mouseEvent)
-      }
-    })
-    
-    // 保存取消监听函数
-    onUnmounted(() => {
-      if (unlistenMouse) {
-        try {
-          unlistenMouse()
-        } catch (_) {}
-      }
-    })
+    // overlay 内不处理 key/mouse（鼠标面板已迁移）；KeyDisplay 自行监听 key-event
+    unlistenKey = await ipc.onKeyEvent((_event) => {})
 
     // 监听风格变化事件
     unlistenStyle = await listen<{ style: KeyDisplayStyle }>('style-changed', (event) => {
@@ -334,25 +160,7 @@ onMounted(() => {
     })
   })().catch((e) => console.error('OverlayView init failed:', e))
   
-  // 监听 showScreencastKeys 变化
-  watch(showScreencastKeys, (enabled) => {
-    console.log('[OverlayView] showScreencastKeys changed:', enabled)
-    setTimeout(() => {
-      if (enabled && screencastKeysRef.value) {
-        const el = screencastKeysRef.value.$el
-        if (el) {
-          const rect = el.getBoundingClientRect()
-          const style = window.getComputedStyle(el)
-          console.log('[OverlayView] ScreencastKeysDisplay element after enable:')
-          console.log('  - bounds:', rect)
-          console.log('  - display:', style.display)
-          console.log('  - visibility:', style.visibility)
-          console.log('  - opacity:', style.opacity)
-          console.log('  - z-index:', style.zIndex)
-        }
-      }
-    }, 100)
-  }, { immediate: true })
+  // showScreencastKeys 由 settings store 控制独立窗口显示/隐藏；overlay 内无需处理
 })
 
 onUnmounted(() => {
@@ -360,24 +168,6 @@ onUnmounted(() => {
   try { unlistenStyle?.() } catch (_) {}
   try { unlistenAdjustment?.() } catch (_) {}
   handleDragEnd()
-  
-  // 移除全局鼠标事件监听器
-  if (globalMouseDownHandler) {
-    window.removeEventListener('mousedown', globalMouseDownHandler, true)
-    document.removeEventListener('mousedown', globalMouseDownHandler, true)
-  }
-  if (globalDoubleClickHandler) {
-    window.removeEventListener('dblclick', globalDoubleClickHandler, true)
-    document.removeEventListener('dblclick', globalDoubleClickHandler, true)
-  }
-  if (globalWheelHandler) {
-    window.removeEventListener('wheel', globalWheelHandler, true)
-    document.removeEventListener('wheel', globalWheelHandler, true)
-  }
-  if (globalContextMenuHandler) {
-    window.removeEventListener('contextmenu', globalContextMenuHandler, true)
-    document.removeEventListener('contextmenu', globalContextMenuHandler, true)
-  }
 })
 </script>
 

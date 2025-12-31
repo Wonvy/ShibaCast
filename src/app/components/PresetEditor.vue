@@ -424,16 +424,19 @@ const initEditor = async () => {
       padding: { top: 10, bottom: 10 },
     })
 
-    editorInstance.onDidChangeModelContent(() => {
+    const editor = editorInstance
+    if (!editor) return
+
+    editor.onDidChangeModelContent(() => {
       try {
-        JSON.parse(editorInstance!.getValue())
+        JSON.parse(editor.getValue())
         isValid.value = true
       } catch {
         isValid.value = false
       }
     })
 
-    editorInstance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       if (isValid.value) handleSave()
     })
 

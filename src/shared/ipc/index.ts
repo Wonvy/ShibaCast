@@ -28,6 +28,18 @@ export const overlaySetLocked = (locked: boolean) => invoke<void>('overlay_set_l
 export const overlayUpdateLayout = (layout: OverlayLayout) => invoke<void>('overlay_update_layout', { layout })
 export const overlaySetPosition = (x: number, y: number) => invoke<void>('overlay_set_position', { x, y })
 
+// Screencast Keys window commands (independent interactive window)
+export const screencastKeysShow = () => invoke<void>('screencast_keys_show')
+export const screencastKeysHide = () => invoke<void>('screencast_keys_hide')
+export const screencastKeysSetClickThrough = (ignore: boolean) =>
+  invoke<void>('screencast_keys_set_click_through', { ignore })
+export const screencastKeysSetPosition = (x: number, y: number) =>
+  invoke<void>('screencast_keys_set_position', { x, y })
+export const screencastKeysDebugEmitMouseEvent = (kind: 'click' | 'right_click' | 'wheel') =>
+  invoke<void>('screencast_keys_debug_emit_mouse_event', { kind })
+export const screencastKeysToggleDevtools = () =>
+  invoke<void>('screencast_keys_toggle_devtools')
+
 // Debug commands
 export const getActiveApp = (): Promise<ActiveAppInfo> => invoke('get_active_app')
 export const testKeyEvent = (keys: string[], label?: string): Promise<void> => 

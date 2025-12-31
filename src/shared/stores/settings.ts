@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { KeyDisplayStyle, KeyDisplaySettings, CustomStyle } from '../types'
+import * as ipc from '../ipc'
 
 export const useSettingsStore = defineStore('settings', () => {
   const keyDisplayStyle = ref<KeyDisplayStyle>(
@@ -87,7 +88,28 @@ export const useSettingsStore = defineStore('settings', () => {
   const setShowScreencastKeys = (show: boolean) => {
     showScreencastKeys.value = show
     localStorage.setItem('showScreencastKeys', String(show))
+    // 同步独立窗口显示/隐藏（避免 overlay click-through 影响交互）
+    try {
+      if (show) ipc.screencastKeysShow()
+      else ipc.screencastKeysHide()
+    } catch (e) {
+      console.warn('[settings] Failed to toggle screencast-keys window:', e)
+    }
   }
+
+  // 初始化/跨窗口同步：根据当前开关立即显示/隐藏独立窗口
+  watch(
+    showScreencastKeys,
+    (show) => {
+      try {
+        if (show) ipc.screencastKeysShow()
+        else ipc.screencastKeysHide()
+      } catch (e) {
+        console.warn('[settings] Failed to sync screencast-keys window visibility:', e)
+      }
+    },
+    { immediate: true }
+  )
 
   const setCustomHtml = (html: string) => {
     customHtml.value = html

@@ -282,7 +282,7 @@ const outputFolder = ref('recordings')
 const recordingOptions = ref({
   quality: 'high',  // 清晰度：highest, high, medium, low, lowest
   encoder: 'libx264',
-  framerate: 30,
+  framerate: '30',
   audio: 'system',
   bitrate: 'medium',
   format: 'mp4',
@@ -317,14 +317,14 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_format', newOptions.format)
   localStorage.setItem('recording_show_cursor', String(newOptions.showCursor))
   localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
-  localStorage.setItem('recording_framerate', newOptions.framerate)
+  localStorage.setItem('recording_framerate', String(newOptions.framerate))
   localStorage.setItem('recording_encoder', newOptions.encoder)
   localStorage.setItem('recording_bitrate', newOptions.bitrate)
   localStorage.setItem('recording_audio', newOptions.audio)
 }, { deep: true })
 
 const handleCustomFramerate = () => {
-  const custom = prompt('请输入自定义帧率 (1-144):', recordingOptions.value.framerate)
+  const custom = prompt('请输入自定义帧率 (1-144):', String(recordingOptions.value.framerate))
   if (custom !== null) {
     const val = parseInt(custom)
     if (!isNaN(val) && val >= 1 && val <= 144) {
@@ -670,7 +670,7 @@ onMounted(async () => {
   
   const savedFramerate = localStorage.getItem('recording_framerate')
   if (savedFramerate) {
-    recordingOptions.value.framerate = parseInt(savedFramerate, 10) || 30
+    recordingOptions.value.framerate = savedFramerate
   } else {
     localStorage.setItem('recording_framerate', String(recordingOptions.value.framerate))
   }

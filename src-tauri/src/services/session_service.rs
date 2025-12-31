@@ -244,6 +244,7 @@ impl SessionService {
                 if let Ok(mouse_hook_guard) = mouse_hook.lock() {
                     if let Some(mouse_hook_ref) = mouse_hook_guard.as_ref() {
                         while let Ok(mouse_event) = mouse_hook_ref.receiver().try_recv() {
+                            log::debug!("[SessionService] Mouse event received: {:?}", mouse_event.event_type);
                             // 只发送点击、滚轮等操作事件，不发送移动事件
                             match mouse_event.event_type {
                                 crate::platform::mouse_hook::MouseEventType::Click
@@ -254,14 +255,25 @@ impl SessionService {
                                 | crate::platform::mouse_hook::MouseEventType::WheelHorizontal
                                 | crate::platform::mouse_hook::MouseEventType::XButton1Click
                                 | crate::platform::mouse_hook::MouseEventType::XButton2Click => {
-                                    let _ = event_bus.lock().unwrap().emit(AppEvent::MouseEvent {
-                                        event: mouse_event,
-                                    });
+                                    log::info!("[SessionService] Emitting mouse event to UI: {:?}", mouse_event.event_type);
+                                    if let Err(e) = event_bus.lock().unwrap().emit(AppEvent::MouseEvent {
+                                        event: mouse_event.clone(),
+                                    }) {
+                                        log::error!("[SessionService] Failed to emit mouse event: {}", e);
+                                    } else {
+                                        log::debug!("[SessionService] Mouse event emitted successfully");
+                                    }
                                 }
-                                _ => {}
+                                _ => {
+                                    log::debug!("[SessionService] Ignoring mouse event type: {:?}", mouse_event.event_type);
+                                }
                             }
                         }
+                    } else {
+                        log::warn!("[SessionService] Mouse hook is None");
                     }
+                } else {
+                    log::warn!("[SessionService] Failed to lock mouse hook");
                 }
 
                 std::thread::sleep(Duration::from_millis(10));

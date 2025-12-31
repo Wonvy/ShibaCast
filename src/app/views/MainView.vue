@@ -42,6 +42,7 @@ import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
+import type { ActiveAppInfo } from '@/shared/types'
 import { emit } from '@tauri-apps/api/event'
 import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
@@ -57,6 +58,7 @@ import {
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
+const currentApp = ref<ActiveAppInfo | null>(null)
 
 const activeTab = ref<'recording' | 'shortcuts' | 'presets' | 'playback'>('recording')
 
@@ -70,6 +72,7 @@ const tabs = [
 let unlistenKey: (() => void) | null = null
 let unlistenState: (() => void) | null = null
 let unlistenDomKeydown: (() => void) | null = null
+let unlistenActiveApp: (() => void) | null = null
 
 const normalizeDomCode = (code: string): string => {
   // 将 DOM code 映射为后端统一的按键名
@@ -245,6 +248,12 @@ watch(activeTab, async (newTab, oldTab) => {
 onMounted(async () => {
   await presetStore.loadPresets()
 
+  // 当前激活应用（用于在快捷键测试页匹配对应应用的预设）
+  currentApp.value = await ipc.getActiveApp().catch(() => null)
+  unlistenActiveApp = await ipc.onActiveAppChanged((info) => {
+    currentApp.value = info
+  })
+
   // 如果初始选项卡是快捷键，显示悬浮窗
   if (activeTab.value === 'shortcuts') {
     ipc.overlayShow().catch(e => console.error('Failed to show overlay on mount:', e))
@@ -272,6 +281,7 @@ onUnmounted(() => {
   if (unlistenKey) unlistenKey()
   if (unlistenState) unlistenState()
   if (unlistenDomKeydown) unlistenDomKeydown()
+  if (unlistenActiveApp) unlistenActiveApp()
   
   // 组件卸载时隐藏区域选择器
   ipc.closeRegionSelector().catch(err => console.error('Failed to close region selector on unmount:', err))
