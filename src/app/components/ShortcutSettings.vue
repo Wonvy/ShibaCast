@@ -13,14 +13,6 @@
       </div>
 
       <div class="control-actions">
-        <div class="adjustment-toggle-compact" :class="{ 'adjustment-active': layoutAdjustmentMode }">
-          <span class="toggle-label-xs">调整位置</span>
-          <label class="toggle-sm">
-            <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="vertical-divider"></div>
         <template v-if="!sessionStore.isActive">
           <button @click="handleStart" class="btn-primary-xs">
             <PlayIcon class="icon-xs" />
@@ -102,8 +94,79 @@
               <div class="style-preview-box">
                 <div class="preview-stage preview-mouse-default">
                   <div class="mouse-preview-item">
-                    <div class="mouse-preview-icon">🖱️</div>
-                    <div class="mouse-preview-action">左键</div>
+                    <div class="mouse-icon-wrapper-preview">
+                      <svg
+                        class="mouse-icon-preview"
+                        viewBox="-12 0 60 60"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <!-- 鼠标主体轮廓：圆角矩形 -->
+                        <rect 
+                          x="0" 
+                          y="0" 
+                          width="48" 
+                          height="60" 
+                          rx="12" 
+                          ry="12"
+                          fill="none"
+                          stroke="currentColor"
+                        />
+                        
+                        <!-- 水平分割线：将鼠标分成上下两部分 -->
+                        <line 
+                          x1="0" 
+                          y1="30" 
+                          x2="48" 
+                          y2="30" 
+                          stroke="currentColor"
+                        />
+                        
+                        <!-- 左键区域（上半部分左侧） -->
+                        <path 
+                          d="M 12 2 Q 0 2 0 14 L 0 30 L 16 30 L 16 2 Z"
+                          fill="rgba(94, 106, 210, 0.3)"
+                          stroke="none"
+                        />
+                        
+                        <!-- 中键/滚轮区域（上半部分中间） -->
+                        <rect 
+                          x="16" 
+                          y="0" 
+                          width="16" 
+                          height="30" 
+                          fill="rgba(94, 106, 210, 0.2)"
+                          stroke="none"
+                        />
+                        
+                        <!-- 右键区域（上半部分右侧） -->
+                        <path 
+                          d="M 32 0 L 36 0 Q 48 0 48 12 L 48 30 L 32 30 L 32 0 Z"
+                          fill="rgba(94, 106, 210, 0.3)"
+                          stroke="none"
+                        />
+                        
+                        <!-- 按键之间的垂直分割线 -->
+                        <line 
+                          x1="16" 
+                          y1="0" 
+                          x2="16" 
+                          y2="30" 
+                          stroke="currentColor"
+                        />
+                        <line 
+                          x1="32" 
+                          y1="0" 
+                          x2="32" 
+                          y2="30" 
+                          stroke="currentColor"
+                        />
+                      </svg>
+                    </div>
+                    <div class="mouse-preview-label">鼠标操作预览</div>
                   </div>
                 </div>
                 <div class="preview-hint">鼠标操作风格预览</div>
@@ -113,123 +176,8 @@
 
           <!-- 快捷键窗口选项卡内容 -->
           <div v-show="activeWindowTab === 'shortcut'" class="window-tab-content">
-            <!-- 按键视觉参数 -->
-            <div class="visual-params-grid">
-              <div class="param-item">
-                <label class="param-label">
-                  <span>显示时长</span>
-                </label>
-                <div class="param-input-wrapper">
-                  <div class="param-input-group">
-                    <input 
-                      type="number" 
-                      v-model.number="displayDuration" 
-                      min="500" 
-                      max="5000" 
-                      step="100"
-                      class="param-input"
-                      @wheel.prevent="handleWheel('displayDuration', $event, 100, 500, 5000)"
-                    />
-                    <div class="param-spinner">
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-up"
-                        @click="incrementValue('displayDuration', 100, 500, 5000)"
-                        tabindex="-1"
-                      >
-                        ▲
-                      </button>
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-down"
-                        @click="decrementValue('displayDuration', 100, 500, 5000)"
-                        tabindex="-1"
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                  <span class="param-unit">ms</span>
-                </div>
-              </div>
-              <div class="param-item">
-                <label class="param-label">
-                  <span>最大显示数量</span>
-                </label>
-                <div class="param-input-wrapper">
-                  <div class="param-input-group">
-                    <input 
-                      type="number" 
-                      v-model.number="maxDisplayCount" 
-                      min="1" 
-                      max="8" 
-                      step="1"
-                      class="param-input"
-                      @wheel.prevent="handleWheel('maxDisplayCount', $event, 1, 1, 8)"
-                    />
-                    <div class="param-spinner">
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-up"
-                        @click="incrementValue('maxDisplayCount', 1, 1, 8)"
-                        tabindex="-1"
-                      >
-                        ▲
-                      </button>
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-down"
-                        @click="decrementValue('maxDisplayCount', 1, 1, 8)"
-                        tabindex="-1"
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                  <span class="param-unit">个</span>
-                </div>
-              </div>
-              <div class="param-item">
-                <label class="param-label">
-                  <span>淡出时长</span>
-                </label>
-                <div class="param-input-wrapper">
-                  <div class="param-input-group">
-                    <input 
-                      type="number" 
-                      v-model.number="fadeOutDuration" 
-                      min="0" 
-                      max="1000" 
-                      step="50"
-                      class="param-input"
-                      @wheel.prevent="handleWheel('fadeOutDuration', $event, 50, 0, 1000)"
-                    />
-                    <div class="param-spinner">
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-up"
-                        @click="incrementValue('fadeOutDuration', 50, 0, 1000)"
-                        tabindex="-1"
-                      >
-                        ▲
-                      </button>
-                      <button 
-                        type="button" 
-                        class="param-spinner-btn param-spinner-down"
-                        @click="decrementValue('fadeOutDuration', 50, 0, 1000)"
-                        tabindex="-1"
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                  <span class="param-unit">ms</span>
-                </div>
-              </div>
-            </div>
-
             <!-- 按键风格设置 -->
-            <div class="style-layout-vertical" style="margin-top: 1rem;">
+            <div class="style-layout-vertical">
               <div class="style-selector-row">
                 <label class="style-label">选择风格：</label>
                 <select 
@@ -325,6 +273,130 @@
                   </div>
                 </div>
                 <div class="preview-hint">实时风格预览</div>
+              </div>
+            </div>
+
+            <!-- 按键视觉参数 -->
+            <div class="visual-params-grid" style="margin-top: 1rem;">
+              <div class="param-item">
+                <label class="param-label">
+                  <span>显示时长</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="displayDuration" 
+                      min="500" 
+                      max="5000" 
+                      step="100"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('displayDuration', $event, 100, 500, 5000)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('displayDuration', 100, 500, 5000)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('displayDuration', 100, 500, 5000)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">ms</span>
+                </div>
+              </div>
+              <div class="param-item param-item-toggle">
+                <div class="param-label-toggle">
+                  <span>调整位置</span>
+                </div>
+                <label class="toggle">
+                  <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="param-item">
+                <label class="param-label">
+                  <span>最大显示数量</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="maxDisplayCount" 
+                      min="1" 
+                      max="8" 
+                      step="1"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('maxDisplayCount', $event, 1, 1, 8)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('maxDisplayCount', 1, 1, 8)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('maxDisplayCount', 1, 1, 8)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">个</span>
+                </div>
+              </div>
+              <div class="param-item">
+                <label class="param-label">
+                  <span>淡出时长</span>
+                </label>
+                <div class="param-input-wrapper">
+                  <div class="param-input-group">
+                    <input 
+                      type="number" 
+                      v-model.number="fadeOutDuration" 
+                      min="0" 
+                      max="1000" 
+                      step="50"
+                      class="param-input"
+                      @wheel.prevent="handleWheel('fadeOutDuration', $event, 50, 0, 1000)"
+                    />
+                    <div class="param-spinner">
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-up"
+                        @click="incrementValue('fadeOutDuration', 50, 0, 1000)"
+                        tabindex="-1"
+                      >
+                        ▲
+                      </button>
+                      <button 
+                        type="button" 
+                        class="param-spinner-btn param-spinner-down"
+                        @click="decrementValue('fadeOutDuration', 50, 0, 1000)"
+                        tabindex="-1"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </div>
+                  <span class="param-unit">ms</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1751,6 +1823,13 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   gap: 1rem;
 }
 
+.adjustment-setting {
+  padding: 0.75rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
 .param-label {
   font-size: 0.8rem;
   color: var(--text-primary);
@@ -2070,17 +2149,36 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-  padding: 1rem;
+  gap: 0.75rem;
+  padding: 1.5rem;
 }
 
-.mouse-preview-icon {
-  font-size: 2rem;
-}
-
-.mouse-preview-action {
-  font-size: 0.9rem;
+.mouse-icon-wrapper-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 150px;
   color: var(--text-primary);
+}
+
+.mouse-icon-preview {
+  width: 100%;
+  height: 100%;
+  max-width: 96px;
+  max-height: 120px;
+}
+
+.mouse-preview-label {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
   font-weight: 500;
+  text-align: center;
+}
+
+.preview-mouse-default {
+  background: var(--bg-tertiary);
+  border-radius: 8px;
+  border: 1px solid var(--border);
 }
 </style>
