@@ -1,6 +1,6 @@
 <template>
   <div 
-    v-if="enabled && (dragMode === 'window' || hasMouseAction)"
+    v-if="enabled"
     ref="containerRef"
     class="screencast-keys-display"
     :style="containerStyle"
@@ -10,10 +10,6 @@
     @click.stop
   >
     <div class="keys-container">
-      <!-- 独立窗口模式：即使没有鼠标/键盘事件，也保持可见，避免透明窗口“看起来没显示” -->
-      <div v-if="dragMode === 'window' && !hasMouseAction" class="idle-hint">
-        {{ idleHint }}
-      </div>
       <!-- 键盘按键（垂直排列，类似 Blender） -->
       <div v-if="activeKeys.length > 0" class="keys-column">
         <div 
@@ -25,101 +21,105 @@
         </div>
       </div>
       
-      <!-- 鼠标操作 -->
-      <div v-if="activeMouseAction" class="mouse-row">
+      <!-- 鼠标操作 - 始终显示 -->
+      <div class="mouse-row">
         <div class="mouse-icon-wrapper">
-          <!-- Blender 风格的鼠标图标，带颜色反馈 -->
-          <svg class="mouse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <!-- 鼠标主体轮廓 -->
-            <rect x="6" y="4" width="12" height="16" rx="2" ry="2" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.3)" />
+          <!-- 简约鼠标图标（俯视图），带颜色反馈 -->
+          <svg class="mouse-icon" viewBox="0 0 48 60" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <!-- 渐变定义 -->
+            <defs>
+              <!-- 滚轮向上渐变：白色到不透明 -->
+              <linearGradient id="wheelGradientUp" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" style="stop-color:#ffffff;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0" />
+              </linearGradient>
+              <!-- 滚轮向下渐变：透明到白色 -->
+              <linearGradient id="wheelGradientDown" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" style="stop-color:#ffffff;stop-opacity:0" />
+                <stop offset="100%" style="stop-color:#ffffff;stop-opacity:1" />
+              </linearGradient>
+            </defs>
             
-            <!-- 左键区域 -->
+            <!-- 鼠标主体轮廓：圆角矩形，圆角更大 -->
             <rect 
-              x="6" 
-              y="4" 
-              width="6" 
-              height="16" 
-              :fill="mouseButtonColors.left.fill"
-              :stroke="mouseButtonColors.left.stroke"
-              stroke-width="1.5"
-              rx="2"
-              class="mouse-button-left"
-              :class="{ 'pulsing': isLeftButtonPressed }"
+              x="0" 
+              y="0" 
+              width="48" 
+              height="60" 
+              rx="12" 
+              ry="12"
+              fill="none"
+              stroke="#ffffff"
             />
             
-            <!-- 右键区域 -->
-            <rect 
-              x="12" 
-              y="4" 
-              width="6" 
-              height="16" 
-              :fill="mouseButtonColors.right.fill"
-              :stroke="mouseButtonColors.right.stroke"
-              stroke-width="1.5"
-              rx="2"
-              class="mouse-button-right"
-              :class="{ 'pulsing': isRightButtonPressed }"
-            />
-            
-            <!-- 分割线（仅在非激活状态显示） -->
+            <!-- 水平分割线：将鼠标分成上下两部分（上半部分占一半） -->
             <line 
-              v-if="!activeMouseAction || activeMouseAction === 'wheel'"
-              x1="12" 
-              y1="4" 
-              x2="12" 
-              y2="20" 
-              stroke="rgba(255,255,255,0.2)" 
-              stroke-width="0.5"
+              x1="0" 
+              y1="30" 
+              x2="48" 
+              y2="30" 
+              stroke="#ffffff" 
             />
             
-            <!-- 滚轮区域 -->
+            <!-- 左键区域（上半部分左侧，占一半高度，只有左上角有圆角） -->
+            <path 
+              d="M 12 2 Q 0 2 0 14 L 0 30 L 16 30 L 16 2 Z"
+              :fill="mouseButtonColors.left.fill"
+              stroke="none"
+            />
+            
+            <!-- 中键/滚轮区域（上半部分中间，占一半高度） -->
             <rect 
-              x="8" 
-              y="8" 
-              width="8" 
-              height="3" 
-              :fill="mouseButtonColors.wheel.fill"
-              :stroke="mouseButtonColors.wheel.stroke"
-              stroke-width="1"
-              rx="1"
-              class="mouse-wheel"
-              :class="{ 'pulsing': isWheelPressed }"
+              x="16" 
+              y="0" 
+              width="16" 
+              height="30" 
+              rx="0" 
+              ry="0"
+              :fill="wheelFill"
+              stroke="none"
             />
             
-            <!-- 中键区域（滚轮按下时显示） -->
-            <circle 
-              v-if="isWheelPressed"
-              cx="12" 
-              cy="9.5" 
-              r="2.5" 
-              :fill="mouseButtonColors.middle.fill"
-              :stroke="mouseButtonColors.middle.stroke"
-              stroke-width="1.5"
-              class="mouse-middle-button"
+            <!-- 右键区域（上半部分右侧，占一半高度，只有右上角是圆角） -->
+            <path 
+              d="M 32 0 L 36 0 Q 48 0 48 12 L 48 30 L 32 30 L 32 0 Z"
+              :fill="mouseButtonColors.right.fill"
+              stroke="none"
             />
             
-            <!-- 滚轮上滑指示 -->
-            <g v-if="wheelDirection === 'up' && !isWheelPressed" class="wheel-indicator wheel-up">
-              <path d="M12 6.5 L10.5 8.5 L12 10.5 L13.5 8.5 Z" :fill="mouseButtonColors.wheel.stroke" />
-            </g>
+            <!-- 按键之间的垂直分割线 -->
+            <line 
+              x1="16" 
+              y1="0" 
+              x2="16" 
+              y2="30" 
+              stroke="#ffffff" 
+  
+            />
+            <line 
+              x1="32" 
+              y1="0" 
+              x2="32" 
+              y2="30" 
+              stroke="#ffffff" 
+         
+            />
             
-            <!-- 滚轮下滑指示 -->
-            <g v-if="wheelDirection === 'down' && !isWheelPressed" class="wheel-indicator wheel-down">
-              <path d="M12 12.5 L10.5 10.5 L12 8.5 L13.5 10.5 Z" :fill="mouseButtonColors.wheel.stroke" />
-            </g>
           </svg>
         </div>
-        <div class="mouse-action">{{ activeMouseActionLabel }}</div>
-      </div>
-      
-      <!-- 修饰键（如 Shift） -->
-      <div v-if="showModifierKeys && modifierKeys.length > 0" class="modifier-row">
-        <div 
-          v-for="(mod, index) in modifierKeys" 
-          :key="`mod-${index}`"
-          class="modifier-item"
-        >
-          {{ mod }}
+        <div class="mouse-right">
+          <!-- 修饰键（如 Shift）- 放在鼠标文本上方 -->
+          <div v-if="showModifierKeys && modifierKeys.length > 0" class="modifier-row">
+            <div 
+              v-for="(mod, index) in modifierKeys" 
+              :key="`mod-${index}`"
+              class="modifier-item"
+            >
+              {{ mod }}
+            </div>
+          </div>
+          <!-- 鼠标操作文本 -->
+          <div v-if="activeMouseAction" class="mouse-action">{{ activeMouseActionLabel }}</div>
         </div>
       </div>
       
@@ -221,6 +221,13 @@ const isRightButtonPressed = ref(false)
 const isWheelPressed = ref(false)
 const wheelDirection = ref<'up' | 'down' | null>(null)
 let mouseButtonPressTimer: number | null = null
+let longPressTimer: number | null = null // 长按检测定时器
+
+// 鼠标操作状态：'press' | 'release' | 'click' | 'double_click'
+const mouseActionState = ref<'press' | 'release' | 'click' | 'double_click' | null>(null)
+const lastClickTime = ref(0)
+const clickCount = ref(0)
+const isLongPress = ref(false) // 是否正在长按
 
 // 右键菜单
 const showContextMenu = ref(false)
@@ -237,34 +244,83 @@ const currentModifiers = ref<Set<string>>(new Set())
 const currentKeyCombination = ref<{ keys: string[], label?: string } | null>(null)
 let keyCombinationTimer: number | null = null
 
-// 鼠标按钮颜色配置（参考 Blender 风格）
+// 鼠标按钮颜色配置（轮廓单色白色，按下时显示不同颜色）
 const mouseButtonColors = computed(() => {
-  const baseOpacity = isLeftButtonPressed.value || isRightButtonPressed.value || isWheelPressed.value ? 0.8 : 0.4
+  // 如果没有激活的鼠标操作，所有按钮都应该是默认状态
+  if (!activeMouseAction.value) {
+    return {
+      left: {
+        fill: 'none',
+        stroke: '#ffffff'
+      },
+      right: {
+        fill: 'none',
+        stroke: '#ffffff'
+      },
+      wheel: {
+        fill: 'none',
+        stroke: '#ffffff'
+      },
+      middle: {
+        fill: '#ffffff',
+        stroke: '#ffffff'
+      }
+    }
+  }
+  
+  // 如果按钮状态为 release，也显示默认状态
+  const isRelease = mouseActionState.value === 'release'
   
   return {
     left: {
-      fill: activeMouseAction.value === 'left' 
-        ? (isLeftButtonPressed.value ? 'rgba(74, 158, 255, 0.9)' : 'rgba(74, 158, 255, 0.6)')
-        : 'rgba(255,255,255,0.05)',
-      stroke: activeMouseAction.value === 'left' ? 'rgba(74, 158, 255, 1)' : 'rgba(255,255,255,0.2)'
+      fill: (activeMouseAction.value === 'left' && !isRelease && isLeftButtonPressed.value)
+        ? 'rgba(74, 158, 255, 0.8)' // 左键按下：蓝色填充
+        : (activeMouseAction.value === 'left' && !isRelease)
+        ? 'rgba(74, 158, 255, 0.4)' // 左键激活但未按下：浅蓝色填充
+        : 'none',
+      stroke: '#ffffff' // 轮廓始终白色
     },
     right: {
-      fill: activeMouseAction.value === 'right' 
-        ? (isRightButtonPressed.value ? 'rgba(255, 82, 82, 0.9)' : 'rgba(255, 82, 82, 0.6)')
-        : 'rgba(255,255,255,0.05)',
-      stroke: activeMouseAction.value === 'right' ? 'rgba(255, 82, 82, 1)' : 'rgba(255,255,255,0.2)'
+      fill: (activeMouseAction.value === 'right' && !isRelease && (isRightButtonPressed.value || isLongPress.value))
+        ? 'rgba(255, 82, 82, 0.8)' // 右键按下或长按：红色填充
+        : (activeMouseAction.value === 'right' && !isRelease)
+        ? 'rgba(255, 82, 82, 0.4)' // 右键激活但未按下：浅红色填充
+        : 'none',
+      stroke: '#ffffff' // 轮廓始终白色
     },
     wheel: {
-      fill: activeMouseAction.value === 'wheel' 
-        ? (isWheelPressed.value ? 'rgba(168, 85, 247, 0.9)' : 'rgba(168, 85, 247, 0.6)')
-        : 'rgba(255,255,255,0.05)',
-      stroke: activeMouseAction.value === 'wheel' ? 'rgba(168, 85, 247, 1)' : 'rgba(255,255,255,0.2)'
+      fill: (activeMouseAction.value === 'wheel' && isWheelPressed.value)
+        ? 'rgba(168, 85, 247, 0.8)' // 滚轮按下：紫色填充
+        : (activeMouseAction.value === 'wheel')
+        ? 'rgba(168, 85, 247, 0.4)' // 滚轮激活但未按下：浅紫色填充
+        : 'none',
+      stroke: '#ffffff' // 轮廓始终白色
     },
     middle: {
-      fill: 'rgba(168, 85, 247, 0.8)',
-      stroke: 'rgba(168, 85, 247, 1)'
+      fill: 'rgba(168, 85, 247, 0.8)', // 中键：紫色填充
+      stroke: '#ffffff' // 轮廓始终白色
     }
   }
+})
+
+// 滚轮填充颜色（根据方向显示渐变）
+const wheelFill = computed(() => {
+  // 如果滚轮按下，使用紫色填充
+  if (activeMouseAction.value === 'wheel' && isWheelPressed.value) {
+    return 'rgba(168, 85, 247, 0.8)'
+  }
+  // 如果滚轮激活但未按下，根据方向显示渐变
+  if (activeMouseAction.value === 'wheel' && wheelDirection.value === 'up') {
+    return 'url(#wheelGradientUp)' // 向上：白色到透明
+  }
+  if (activeMouseAction.value === 'wheel' && wheelDirection.value === 'down') {
+    return 'url(#wheelGradientDown)' // 向下：透明到白色
+  }
+  // 默认状态
+  if (activeMouseAction.value === 'wheel') {
+    return 'rgba(168, 85, 247, 0.4)' // 浅紫色填充
+  }
+  return 'none'
 })
 
 // 计算是否有鼠标操作（用于控制显示/隐藏）
@@ -324,25 +380,48 @@ const processMouseEvent = (event: any) => {
   }
   
   if (eventType === 'click') {
-    // 左键按下：显示并等待弹起
+    // 左键按下：显示"左键按下"
     activeMouseAction.value = 'left'
-    activeMouseActionLabel.value = '左键'
-    actionDescription.value = '点击'
-    
-    // 显示按下状态
+    mouseActionState.value = 'press'
     isLeftButtonPressed.value = true
+    isLongPress.value = false
+    activeMouseActionLabel.value = '左键按下'
+    actionDescription.value = ''
+    
+    // 检测是否可能是双击
+    const now = Date.now()
+    if (now - lastClickTime.value < 300) {
+      clickCount.value++
+    } else {
+      clickCount.value = 1
+    }
+    lastClickTime.value = now
+    
+    // 清除之前的定时器
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
+    if (longPressTimer) clearTimeout(longPressTimer)
     mouseButtonPressTimer = null
+    longPressTimer = null
+    
+    // 检测长按：如果按下后 300ms 内没有弹起，认为是长按
+    longPressTimer = window.setTimeout(() => {
+      if (isLeftButtonPressed.value && activeMouseAction.value === 'left') {
+        isLongPress.value = true
+        activeMouseActionLabel.value = '左键长按'
+        actionDescription.value = '拖拽'
+      }
+      longPressTimer = null
+    }, 300) // 300ms 后检测长按
     
     // 不清除，等待 dragend 事件（弹起）时清除
   } else if (eventType === 'double_click' || eventType === 'doubleclick') {
-    // 双击：显示并等待弹起
+    // 双击：显示"左键双击"
     activeMouseAction.value = 'left'
-    activeMouseActionLabel.value = '双击'
-    actionDescription.value = '双击'
-    
-    // 显示按下状态
+    mouseActionState.value = 'double_click'
     isLeftButtonPressed.value = true
+    activeMouseActionLabel.value = '左键双击'
+    actionDescription.value = ''
+    
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
     mouseButtonPressTimer = null
     
@@ -351,78 +430,183 @@ const processMouseEvent = (event: any) => {
     // 拖拽开始（长按）
     if (event.button === 'left' || !event.button) {
       activeMouseAction.value = 'left'
+      mouseActionState.value = 'press'
+      isLongPress.value = true
       activeMouseActionLabel.value = '左键长按'
       actionDescription.value = '拖拽'
       isLeftButtonPressed.value = true
+      // 清除之前的定时器
+      if (longPressTimer) {
+        clearTimeout(longPressTimer)
+        longPressTimer = null
+      }
     } else if (event.button === 'right') {
       activeMouseAction.value = 'right'
+      mouseActionState.value = 'press'
+      isLongPress.value = true
       activeMouseActionLabel.value = '右键长按'
       actionDescription.value = '拖拽'
       isRightButtonPressed.value = true
+      // 清除之前的定时器
+      if (longPressTimer) {
+        clearTimeout(longPressTimer)
+        longPressTimer = null
+      }
     }
     // 不清除，直到 dragend
   } else if (eventType === 'dragend') {
     // 鼠标弹起
     const button = (event.button || '').toLowerCase()
     if (button === 'left' || !button) {
-      // 左键弹起：立即清除显示
+      // 清除长按定时器
+      if (longPressTimer) {
+        clearTimeout(longPressTimer)
+        longPressTimer = null
+      }
+      
+      // 左键弹起：立即清除按下状态，让图标立即更新
       isLeftButtonPressed.value = false
+      isLongPress.value = false
+      
+      // 判断是单击还是双击
+      if (mouseActionState.value === 'double_click') {
+        activeMouseActionLabel.value = '左键双击'
+        mouseActionState.value = 'double_click'
+      } else if (clickCount.value >= 2) {
+        activeMouseActionLabel.value = '左键双击'
+        mouseActionState.value = 'double_click'
+      } else if (isLongPress.value) {
+        activeMouseActionLabel.value = '左键长按'
+        mouseActionState.value = 'press'
+      } else {
+        activeMouseActionLabel.value = '左键单击'
+        mouseActionState.value = 'click'
+      }
+      
+      // 短暂显示"松开"状态，然后清除
+      activeMouseActionLabel.value = '左键松开'
+      // 立即清除 activeMouseAction，让图标立即恢复默认状态
+      activeMouseAction.value = null
+      mouseActionState.value = null
+      
       if (mouseButtonPressTimer) {
         clearTimeout(mouseButtonPressTimer)
-        mouseButtonPressTimer = null
       }
+      mouseButtonPressTimer = window.setTimeout(() => {
+        // 清除显示和所有状态
+        activeMouseAction.value = null
+        activeMouseActionLabel.value = ''
+        actionDescription.value = ''
+        modifierKeys.value = []
+        mouseActionState.value = null
+        clickCount.value = 0
+        isLeftButtonPressed.value = false
+        isRightButtonPressed.value = false
+        isWheelPressed.value = false
+        wheelDirection.value = null
+        isLongPress.value = false
+        mouseButtonPressTimer = null
+      }, 200) // 200ms 后清除
+      
       // 清除之前的定时器
       if (clearTimeoutId !== null) {
         clearTimeout(clearTimeoutId)
         clearTimeoutId = null
       }
-      // 立即清除显示
-      activeMouseAction.value = null
-      activeMouseActionLabel.value = ''
-      actionDescription.value = ''
-      modifierKeys.value = []
     } else if (button === 'right') {
-      // 右键弹起：立即清除显示
+      // 清除长按定时器
+      if (longPressTimer) {
+        clearTimeout(longPressTimer)
+        longPressTimer = null
+      }
+      
+      // 右键弹起：立即清除所有状态，让图标立即恢复
+      // 先清除按钮状态
       isRightButtonPressed.value = false
+      isLongPress.value = false
+      // 然后立即清除 activeMouseAction，让图标立即恢复默认状态
+      activeMouseAction.value = null
+      mouseActionState.value = null
+      activeMouseActionLabel.value = ''
+      actionDescription.value = ''
+      modifierKeys.value = []
+      
+      // 强制触发响应式更新
+      nextTick(() => {
+        // 确保状态已清除
+        if (activeMouseAction.value === null) {
+          isRightButtonPressed.value = false
+          isLeftButtonPressed.value = false
+          isWheelPressed.value = false
+        }
+      })
+      
+      // 清除所有定时器
       if (mouseButtonPressTimer) {
         clearTimeout(mouseButtonPressTimer)
         mouseButtonPressTimer = null
       }
-      // 清除之前的定时器
       if (clearTimeoutId !== null) {
         clearTimeout(clearTimeoutId)
         clearTimeoutId = null
       }
-      // 立即清除显示
-      activeMouseAction.value = null
-      activeMouseActionLabel.value = ''
-      actionDescription.value = ''
-      modifierKeys.value = []
     }
   } else if (eventType === 'right_click' || eventType === 'rightclick') {
-    // 右键按下：显示并等待弹起
+    // 右键按下：显示"右键按下"
     activeMouseAction.value = 'right'
-    activeMouseActionLabel.value = '右键'
-    actionDescription.value = '右键点击'
-    
-    // 显示按下状态
+    mouseActionState.value = 'press'
     isRightButtonPressed.value = true
+    isLongPress.value = false
+    activeMouseActionLabel.value = '右键按下'
+    actionDescription.value = ''
+    
+    // 清除之前的定时器
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
+    if (longPressTimer) clearTimeout(longPressTimer)
     mouseButtonPressTimer = null
+    longPressTimer = null
+    
+    // 检测长按：如果按下后 300ms 内没有弹起，认为是长按
+    longPressTimer = window.setTimeout(() => {
+      // 确保按钮仍然按下且操作仍然激活
+      if (isRightButtonPressed.value && activeMouseAction.value === 'right') {
+        isLongPress.value = true
+        activeMouseActionLabel.value = '右键长按'
+        actionDescription.value = '拖拽'
+        // 确保按钮状态保持
+        isRightButtonPressed.value = true
+      }
+      longPressTimer = null
+    }, 300) // 300ms 后检测长按
     
     // 不清除，等待 dragend 事件（弹起）时清除
   } else if (eventType === 'middleclick' || eventType === 'middle_click') {
-    // 中键点击（滚轮按下）
+    // 中键按下（滚轮按下）
     activeMouseAction.value = 'wheel'
-    activeMouseActionLabel.value = '中键'
-    actionDescription.value = '滚轮按下'
+    mouseActionState.value = 'press'
     isWheelPressed.value = true
+    activeMouseActionLabel.value = '中键按下'
+    actionDescription.value = ''
     wheelDirection.value = null // 清除方向指示
     
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
     mouseButtonPressTimer = window.setTimeout(() => {
       isWheelPressed.value = false
-      mouseButtonPressTimer = null
+      activeMouseActionLabel.value = '中键松开'
+      mouseActionState.value = 'release'
+      mouseButtonPressTimer = window.setTimeout(() => {
+        // 清除显示和所有状态
+        activeMouseAction.value = null
+        activeMouseActionLabel.value = ''
+        actionDescription.value = ''
+        modifierKeys.value = []
+        mouseActionState.value = null
+        isLeftButtonPressed.value = false
+        isRightButtonPressed.value = false
+        isWheelPressed.value = false
+        wheelDirection.value = null
+        mouseButtonPressTimer = null
+      }, 200)
     }, 300)
     
     clearTimeoutId = window.setTimeout(() => {
@@ -436,15 +620,18 @@ const processMouseEvent = (event: any) => {
     }, 1500)
   } else if (eventType === 'wheel' || eventType === 'wheel_horizontal' || eventType === 'wheelhorizontal') {
     activeMouseAction.value = 'wheel'
-    activeMouseActionLabel.value = '滚轮'
+    mouseActionState.value = null
+    isWheelPressed.value = false
     
     // 判断滚轮方向
     if (event.delta) {
       wheelDirection.value = event.delta > 0 ? 'up' : 'down'
-      actionDescription.value = event.delta > 0 ? '向上滚动' : '向下滚动'
+      activeMouseActionLabel.value = event.delta > 0 ? '滚轮向上' : '滚轮向下'
+      actionDescription.value = ''
     } else {
       wheelDirection.value = null
-      actionDescription.value = '滚轮'
+      activeMouseActionLabel.value = '滚轮'
+      actionDescription.value = ''
     }
     
     // 如果启用了"显示辅助键"且有修饰键，保持显示
@@ -840,6 +1027,12 @@ onUnmounted(() => {
   if (keyCombinationTimer) {
     clearTimeout(keyCombinationTimer)
   }
+  if (mouseButtonPressTimer) {
+    clearTimeout(mouseButtonPressTimer)
+  }
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+  }
 })
 
 defineExpose({
@@ -948,24 +1141,33 @@ defineExpose({
 
 .mouse-row {
   display: flex !important;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 6px;
   visibility: visible !important;
   opacity: 1 !important;
 }
 
+.mouse-right {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
 .mouse-icon-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
 }
 
 .mouse-icon {
-  width: 32px;
-  height: 32px;
+  width: 48px;
+  height: 48px;
   stroke: rgba(255, 255, 255, 0.8);
   fill: none;
 }
@@ -1061,7 +1263,8 @@ defineExpose({
 .modifier-row {
   display: flex;
   gap: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 0;
+  flex-wrap: wrap;
 }
 
 .modifier-item {
