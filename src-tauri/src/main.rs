@@ -203,6 +203,18 @@ fn main() {
                 log::warn!("视频播放器窗口未找到，但配置文件中已定义，窗口将在首次使用时创建");
             }
             
+            // 预加载指针缓存
+            #[cfg(target_os = "windows")]
+            {
+                let app_handle = app.handle().clone();
+                // 在后台异步预加载，不阻塞启动
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = commands::cursor::preload_cursor_cache(app_handle) {
+                        log::warn!("预加载指针缓存失败: {}", e);
+                    }
+                });
+            }
+            
             log::info!("应用初始化完成");
             
             Ok(())
@@ -238,6 +250,9 @@ fn main() {
             commands::recording::stop_recording,
             commands::recording::toggle_recording_pause,
             commands::cursor::get_system_cursor_image,
+            commands::cursor::preload_cursor_cache,
+            commands::cursor::get_cursor_cache_directory,
+            commands::cursor::open_cursor_cache_directory,
             commands::recording::set_recording_ui_state,
             commands::recording::set_region_selector_rect,
             commands::recording::get_windows,
