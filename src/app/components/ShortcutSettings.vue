@@ -77,32 +77,38 @@
           <div v-show="activeWindowTab === 'mouse'" class="window-tab-content">
             <!-- 鼠标风格设置 -->
             <div class="style-layout-vertical">
-              <div class="style-selector-row">
-                <label class="style-label">鼠标操作显示风格：</label>
-                <select 
-                  v-model="mouseDisplayStyle" 
-                  @change="selectMouseStyle(mouseDisplayStyle)"
-                  class="style-dropdown"
+              <div class="mouse-style-selector">
+                <button
+                  class="mouse-style-option"
+                  :class="{ active: mouseDisplayStyle === 'dark' }"
+                  @click="mouseDisplayStyle = 'dark'; selectMouseStyle('dark')"
+                  type="button"
                 >
-                  <option value="default">默认</option>
-                  <option value="minimal">简约</option>
-                  <option value="detailed">详细</option>
-                  <option value="icon">图标</option>
-                </select>
+                  <span>暗色</span>
+                </button>
+                <button
+                  class="mouse-style-option"
+                  :class="{ active: mouseDisplayStyle === 'light' }"
+                  @click="mouseDisplayStyle = 'light'; selectMouseStyle('light')"
+                  type="button"
+                >
+                  <span>亮色</span>
+                </button>
               </div>
               
               <div class="style-preview-box">
-                <div class="preview-stage preview-mouse-default">
+                <div class="preview-stage" :class="`preview-mouse-${mouseDisplayStyle}`">
                   <div class="mouse-preview-item">
                     <div class="mouse-icon-wrapper-preview">
                       <svg
                         class="mouse-icon-preview"
-                        viewBox="-12 0 60 60"
+                        viewBox="0 0 48 60"
                         fill="none"
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
+                        preserveAspectRatio="xMidYMid meet"
                       >
                         <!-- 鼠标主体轮廓：圆角矩形 -->
                         <rect 
@@ -128,7 +134,7 @@
                         <!-- 左键区域（上半部分左侧） -->
                         <path 
                           d="M 12 2 Q 0 2 0 14 L 0 30 L 16 30 L 16 2 Z"
-                          fill="rgba(94, 106, 210, 0.3)"
+                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.15)' : 'rgba(94, 106, 210, 0.3)'"
                           stroke="none"
                         />
                         
@@ -138,14 +144,14 @@
                           y="0" 
                           width="16" 
                           height="30" 
-                          fill="rgba(94, 106, 210, 0.2)"
+                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.1)' : 'rgba(94, 106, 210, 0.2)'"
                           stroke="none"
                         />
                         
                         <!-- 右键区域（上半部分右侧） -->
                         <path 
                           d="M 32 0 L 36 0 Q 48 0 48 12 L 48 30 L 32 30 L 32 0 Z"
-                          fill="rgba(94, 106, 210, 0.3)"
+                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.15)' : 'rgba(94, 106, 210, 0.3)'"
                           stroke="none"
                         />
                         
@@ -759,7 +765,7 @@ const formatDate = (timestamp: number) => {
 }
 
 
-const mouseDisplayStyle = ref('default')
+const mouseDisplayStyle = ref('dark')
 
 const selectStyle = async (style: KeyDisplayStyle) => {
   selectedStyle.value = style
@@ -781,7 +787,8 @@ const selectStyle = async (style: KeyDisplayStyle) => {
 
 const selectMouseStyle = (style: string) => {
   console.log('Mouse style selected:', style)
-  // TODO: 实现鼠标风格设置
+  // 发送事件通知其他组件
+  emitEvent('mouse-style-changed', { style })
 }
 
 const handleStart = async () => {
@@ -2153,20 +2160,59 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   padding: 1.5rem;
 }
 
+.mouse-style-selector {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.mouse-style-option {
+  flex: 1;
+  padding: 0.6rem 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mouse-style-option:hover {
+  background: var(--bg-elevated);
+  border-color: rgba(94, 106, 210, 0.4);
+  color: var(--text-primary);
+}
+
+.mouse-style-option.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.mouse-style-option.active:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 .mouse-icon-wrapper-preview {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 120px;
-  height: 150px;
+  width: 100%;
+  min-height: 180px;
+  padding: 1rem;
   color: var(--text-primary);
+  overflow: visible;
 }
 
 .mouse-icon-preview {
   width: 100%;
-  height: 100%;
-  max-width: 96px;
-  max-height: 120px;
+  height: auto;
+  max-width: 120px;
+  max-height: 150px;
+  overflow: visible;
 }
 
 .mouse-preview-label {
@@ -2176,9 +2222,27 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   text-align: center;
 }
 
-.preview-mouse-default {
+.preview-mouse-dark {
   background: var(--bg-tertiary);
   border-radius: 8px;
   border: 1px solid var(--border);
+}
+
+.preview-mouse-dark .mouse-icon-wrapper-preview {
+  color: #ffffff;
+}
+
+.preview-mouse-light {
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.preview-mouse-light .mouse-icon-wrapper-preview {
+  color: #1d1d1f;
+}
+
+.preview-mouse-light .mouse-preview-label {
+  color: #6e6e73;
 }
 </style>

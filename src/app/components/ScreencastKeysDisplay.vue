@@ -4,11 +4,11 @@
     ref="containerRef"
     class="screencast-keys-display"
     :style="containerStyle"
-    :class="{ 'dragging': isDragging }"
+    :class="{ 'dragging': isDragging, 'light-theme': mouseStyle === 'light' }"
     @mousedown.stop="handleMouseDown"
     @click.stop
   >
-    <div class="keys-container">
+    <div class="keys-container" :class="{ 'light-theme': mouseStyle === 'light' }">
       <!-- 键盘按键（垂直排列，类似 Blender） -->
       <div v-if="activeKeys.length > 0" class="keys-column">
         <div 
@@ -25,8 +25,9 @@
         <div class="mouse-icon-wrapper">
           <!-- 简约鼠标图标（俯视图），带颜色反馈 -->
           <!-- 扩展 viewBox 左侧空间，用于绘制“侧键凸出矩形” -->
-          <svg
+            <svg
             class="mouse-icon"
+            :class="{ 'light-theme': mouseStyle === 'light' }"
             viewBox="-12 0 60 60"
             fill="none"
             stroke="currentColor"
@@ -37,15 +38,25 @@
           >
             <!-- 渐变定义 -->
             <defs>
-              <!-- 滚轮向上渐变：白色到不透明 -->
+              <!-- 滚轮向上渐变：白色到不透明（暗色主题） -->
               <linearGradient id="wheelGradientUp" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" style="stop-color:#ffffff;stop-opacity:1" />
                 <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0" />
               </linearGradient>
-              <!-- 滚轮向下渐变：透明到白色 -->
+              <!-- 滚轮向下渐变：透明到白色（暗色主题） -->
               <linearGradient id="wheelGradientDown" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" style="stop-color:#ffffff;stop-opacity:0" />
                 <stop offset="100%" style="stop-color:#ffffff;stop-opacity:1" />
+              </linearGradient>
+              <!-- 滚轮向上渐变：深色到不透明（亮色主题） -->
+              <linearGradient id="wheelGradientUpDark" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" style="stop-color:#1d1d1f;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#1d1d1f;stop-opacity:0" />
+              </linearGradient>
+              <!-- 滚轮向下渐变：透明到深色（亮色主题） -->
+              <linearGradient id="wheelGradientDownDark" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" style="stop-color:#1d1d1f;stop-opacity:0" />
+                <stop offset="100%" style="stop-color:#1d1d1f;stop-opacity:1" />
               </linearGradient>
             </defs>
 
@@ -65,7 +76,7 @@
                 rx="2"
                 ry="2"
                 :fill="sideButtonColors.x1.fill"
-                stroke="#ffffff"
+                :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'"
                 stroke-width="2"
               />
             </g>
@@ -85,7 +96,7 @@
                 rx="2"
                 ry="2"
                 :fill="sideButtonColors.x2.fill"
-                stroke="#ffffff"
+                :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'"
                 stroke-width="2"
               />
             </g>
@@ -99,7 +110,7 @@
               rx="12" 
               ry="12"
               fill="none"
-              stroke="#ffffff"
+              :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'"
             />
             
             <!-- 水平分割线：将鼠标分成上下两部分（上半部分占一半） -->
@@ -108,7 +119,7 @@
               y1="30" 
               x2="48" 
               y2="30" 
-              stroke="#ffffff" 
+              :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'" 
             />
             
             <!-- 左键区域（上半部分左侧，占一半高度，只有左上角有圆角） -->
@@ -155,7 +166,7 @@
               y1="0" 
               x2="16" 
               y2="30" 
-              stroke="#ffffff" 
+              :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'"
   
             />
             <line 
@@ -163,7 +174,7 @@
               y1="0" 
               x2="32" 
               y2="30" 
-              stroke="#ffffff" 
+              :stroke="mouseStyle === 'light' ? '#1d1d1f' : '#ffffff'" 
          
             />
             
@@ -243,6 +254,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listen } from '@tauri-apps/api/event'
 import * as ipc from '@/shared/ipc'
 import type { TimelineEvent } from '@/shared/types'
 
@@ -302,6 +314,7 @@ const contextMenuRef = ref<HTMLElement | null>(null)
 // 设置项
 const showModifierKeys = ref(true) // 显示辅助键
 const showKeyCombinations = ref(true) // 显示快捷键组合
+const mouseStyle = ref<'dark' | 'light'>('dark') // 鼠标风格：暗色/亮色
 
 // 当前按下的修饰键
 const currentModifiers = ref<Set<string>>(new Set())
@@ -311,40 +324,54 @@ let keyCombinationTimer: number | null = null
 
 // 鼠标按钮颜色配置（轮廓单色白色，按下时显示不同颜色）
 const mouseButtonColors = computed(() => {
-  // 目标：允许多个按钮同时按住（左/右/中独立状态驱动 UI），不再依赖 activeMouseAction 单一状态。
+  const isLight = mouseStyle.value === 'light'
+  const strokeColor = isLight ? '#1d1d1f' : '#ffffff'
+  
   return {
     left: {
-      fill: isLeftButtonPressed.value ? 'rgba(74, 158, 255, 0.8)' : 'none',
-      stroke: '#ffffff'
+      fill: isLeftButtonPressed.value 
+        ? (isLight ? 'rgba(0, 122, 255, 0.3)' : 'rgba(74, 158, 255, 0.8)')
+        : 'none',
+      stroke: strokeColor
     },
     right: {
-      fill: (isRightButtonPressed.value || isLongPress.value) ? 'rgba(255, 82, 82, 0.8)' : 'none',
-      stroke: '#ffffff'
+      fill: (isRightButtonPressed.value || isLongPress.value)
+        ? (isLight ? 'rgba(255, 59, 48, 0.3)' : 'rgba(255, 82, 82, 0.8)')
+        : 'none',
+      stroke: strokeColor
     },
     wheel: {
       fill: 'none',
-      stroke: '#ffffff'
+      stroke: strokeColor
     },
     middle: {
       fill: 'none',
-      stroke: '#ffffff'
+      stroke: strokeColor
     }
   }
 })
 
 // 滚轮填充颜色（根据方向显示渐变）
 const wheelFill = computed(() => {
+  const isLight = mouseStyle.value === 'light'
+  
   /**
-   * 目标：只有“中键按下（滚轮按下）”才显示紫色。
+   * 目标：只有"中键按下（滚轮按下）"才显示紫色。
    * - 滚轮滚动：仅在有方向(up/down)时用白色渐变提示，否则不填充
    * - 中键按下：isWheelPressed=true 时使用紫色填充
    */
   // 中键/滚轮按下：紫色
-  if (isWheelPressed.value) return 'rgba(168, 85, 247, 0.8)'
+  if (isWheelPressed.value) {
+    return isLight ? 'rgba(175, 82, 222, 0.3)' : 'rgba(168, 85, 247, 0.8)'
+  }
 
-  // 滚轮滚动方向：白色渐变
-  if (wheelDirection.value === 'up') return 'url(#wheelGradientUp)'
-  if (wheelDirection.value === 'down') return 'url(#wheelGradientDown)'
+  // 滚轮滚动方向：白色渐变（亮色主题用深色渐变）
+  if (wheelDirection.value === 'up') {
+    return isLight ? 'url(#wheelGradientUpDark)' : 'url(#wheelGradientUp)'
+  }
+  if (wheelDirection.value === 'down') {
+    return isLight ? 'url(#wheelGradientDownDark)' : 'url(#wheelGradientDown)'
+  }
 
   // 无按下、无方向：不填充（避免滚轮结束后变紫）
   return 'none'
@@ -1177,6 +1204,8 @@ const handleWindowBlur = () => {
   }
 }
 
+let unlistenMouseStyle: (() => void) | null = null
+
 onMounted(() => {
   loadSettings()
   
@@ -1195,6 +1224,15 @@ onMounted(() => {
   }).catch(() => {
     // 忽略错误
   })
+  
+  // 监听鼠标风格变化
+  listen<{ style: 'dark' | 'light' }>('mouse-style-changed', (event) => {
+    mouseStyle.value = event.payload.style
+  }).then(unlisten => {
+    unlistenMouseStyle = unlisten
+  }).catch(() => {
+    // 忽略错误
+  })
 })
 
 onUnmounted(() => {
@@ -1210,6 +1248,12 @@ onUnmounted(() => {
   if (unlistenKeyEvent) {
     try {
       unlistenKeyEvent()
+    } catch (_) {}
+  }
+  
+  if (unlistenMouseStyle) {
+    try {
+      unlistenMouseStyle()
     } catch (_) {}
   }
   
@@ -1258,6 +1302,10 @@ defineExpose({
   justify-content: center;
   height: 100%;
   min-height: 120px;
+}
+
+.light-theme .idle-hint {
+  color: rgba(0, 0, 0, 0.5);
 }
 
 .screencast-keys-display {
@@ -1322,6 +1370,12 @@ defineExpose({
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+.keys-container.light-theme {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 1px solid rgba(0, 0, 0, 0.1) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15) !important;
+}
+
 .keys-column {
   display: flex;
   flex-direction: column;
@@ -1341,6 +1395,12 @@ defineExpose({
   text-align: center;
   min-width: 32px;
   font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace;
+}
+
+.light-theme .key-item {
+  background: rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  color: rgba(0, 0, 0, 0.9);
 }
 
 .mouse-row {
@@ -1374,6 +1434,10 @@ defineExpose({
   height: 100%;
   stroke: rgba(255, 255, 255, 0.9);
   fill: none;
+}
+
+.mouse-icon.light-theme {
+  stroke: rgba(29, 29, 31, 0.9);
 }
 
 .side-button {
@@ -1492,12 +1556,22 @@ defineExpose({
   min-width: 36px;
 }
 
+.light-theme .modifier-item {
+  background: rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  color: rgba(0, 0, 0, 0.8);
+}
+
 .mouse-action {
   font-size: 14px;
   color: #ffffff;
   font-weight: 600;
   letter-spacing: 0.3px;
   line-height: 1.2;
+}
+
+.light-theme .mouse-action {
+  color: #1d1d1f;
 }
 
 .mouse-action-secondary {
@@ -1509,10 +1583,18 @@ defineExpose({
   letter-spacing: 0.2px;
 }
 
+.light-theme .mouse-action-secondary {
+  color: rgba(0, 0, 0, 0.6);
+}
+
 .action-row {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.light-theme .action-row {
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
 .action-text {
@@ -1520,6 +1602,10 @@ defineExpose({
   color: rgba(255, 255, 255, 0.5);
   font-style: normal;
   font-weight: 400;
+}
+
+.light-theme .action-text {
+  color: rgba(0, 0, 0, 0.5);
 }
 
 .placeholder-hint {
@@ -1543,6 +1629,10 @@ defineExpose({
   font-size: 11px;
   color: rgba(255, 255, 255, 0.5);
   text-align: center;
+}
+
+.light-theme .placeholder-text {
+  color: rgba(0, 0, 0, 0.5);
 }
 
 .test-button {
@@ -1655,6 +1745,11 @@ defineExpose({
   border-radius: 8px;
 }
 
+.light-theme .key-combination-row {
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
 .key-combination {
   font-size: 13px;
   font-weight: 700;
@@ -1663,12 +1758,20 @@ defineExpose({
   letter-spacing: 0.2px;
 }
 
+.light-theme .key-combination {
+  color: #1d1d1f;
+}
+
 .key-combination-label {
   font-size: 11px;
   color: #4a9eff;
   font-style: normal;
   margin-top: 1px;
   font-weight: 500;
+}
+
+.light-theme .key-combination-label {
+  color: #007aff;
 }
 </style>
 
