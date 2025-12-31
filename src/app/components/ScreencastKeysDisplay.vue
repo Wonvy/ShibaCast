@@ -198,7 +198,6 @@
       
       <!-- 操作描述 -->
       <div v-if="actionDescription" class="action-row">
-        <div class="action-separator"></div>
         <div class="action-text">{{ actionDescription }}</div>
       </div>
       
@@ -1299,51 +1298,50 @@ defineExpose({
 }
 
 .keys-container {
-  background: rgba(26, 26, 26, 0.95) !important;
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1) !important; /* 改为白色半透明边框 */
-  border-radius: 6px;
-  padding: 10px 16px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important; /* 移除绿色发光效果 */
-  width: 240px; /* 增加宽度 */
-  min-width: 200px;
-  min-height: 120px; /* 增加高度 */
-  /* 确保可见性 */
+  background: rgba(28, 28, 28, 0.9) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45) !important;
+  width: auto;
+  min-width: 180px;
+  max-width: 320px;
   display: flex !important;
   flex-direction: column;
   visibility: visible !important;
   opacity: 1 !important;
-  /* 确保可以接收鼠标事件 */
   pointer-events: auto !important;
   position: relative;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .keys-column {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 6px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .key-item {
   display: inline-block;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 4px 12px;
   font-size: 14px;
-  font-weight: 500;
-  color: #ffffff;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.95);
   text-align: center;
-  min-width: 28px;
-  font-family: 'Courier New', monospace;
+  min-width: 32px;
+  font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace;
 }
 
 .mouse-row {
   display: flex !important;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 16px;
   visibility: visible !important;
   opacity: 1 !important;
 }
@@ -1351,7 +1349,8 @@ defineExpose({
 .mouse-right {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
@@ -1360,15 +1359,15 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 54px;
   flex-shrink: 0;
 }
 
 .mouse-icon {
-  width: 56px;
-  height: 56px;
-  stroke: rgba(255, 255, 255, 0.8);
+  width: 100%;
+  height: 100%;
+  stroke: rgba(255, 255, 255, 0.9);
   fill: none;
 }
 
@@ -1471,52 +1470,51 @@ defineExpose({
 .modifier-row {
   display: flex;
   gap: 4px;
-  margin-bottom: 0;
+  margin-bottom: 2px;
   flex-wrap: wrap;
 }
 
 .modifier-item {
   display: inline-block;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 4px;
-  padding: 4px 10px;
+  padding: 2px 8px;
   font-size: 11px;
-  font-weight: 500;
-  color: #ffffff;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
   text-align: center;
-  min-width: 40px;
+  min-width: 36px;
 }
 
 .mouse-action {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
-  font-weight: 500;
+  font-size: 14px;
+  color: #ffffff;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  line-height: 1.2;
 }
 
 .mouse-action-secondary {
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.6);
   font-weight: 500;
   white-space: nowrap;
+  letter-spacing: 0.2px;
 }
 
 .action-row {
-  margin-top: 6px;
-  padding-top: 6px;
-}
-
-.action-separator {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.2);
-  margin-bottom: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .action-text {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.7);
-  font-style: italic;
+  color: rgba(255, 255, 255, 0.5);
+  font-style: normal;
+  font-weight: 400;
 }
 
 .placeholder-hint {
@@ -1644,25 +1642,28 @@ defineExpose({
 .key-combination-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 6px;
-  padding: 6px 8px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 4px;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
 }
 
 .key-combination {
   font-size: 13px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.95);
-  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  color: #ffffff;
+  font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', Menlo, monospace;
+  letter-spacing: 0.2px;
 }
 
 .key-combination-label {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.7);
-  font-style: italic;
-  margin-top: 2px;
+  color: #4a9eff;
+  font-style: normal;
+  margin-top: 1px;
+  font-weight: 500;
 }
 </style>
 
