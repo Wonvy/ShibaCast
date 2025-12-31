@@ -285,7 +285,7 @@ interface MouseEvent {
   cursor_state?: string // 鼠标指针状态：arrow, ibeam, wait, cross, hand 等
 }
 
-interface KeyboardEvent {
+interface KeyboardEventData {
   key: string
   is_down: boolean
   timestamp_ms: number
@@ -465,7 +465,7 @@ let moveEvents: MouseEvent[] = []
 let animationFrameId: number | null = null
 
 // 键盘事件
-const keyboardEvents = ref<KeyboardEvent[]>([])
+const keyboardEvents = ref<KeyboardEventData[]>([])
 
 // 计算键盘事件标记（只显示按下事件，并转换为秒）
 const keyboardEventMarkers = computed(() => {
@@ -505,7 +505,7 @@ const loadKeyboardData = async (path: string) => {
       return
     }
     
-    const allEvents = parsed as KeyboardEvent[]
+    const allEvents = parsed as KeyboardEventData[]
     console.log('加载键盘事件:', allEvents.length, '个事件')
     
     // 保留所有按下事件用于标记（包括组合键中的所有按键）
@@ -1580,8 +1580,8 @@ watch(() => props.mouseDataPath, async (newPath) => {
   }
 }, { immediate: true })
 
-// 键盘事件处理
-const onKeyDown = (e: KeyboardEvent) => {
+// 键盘事件处理（使用 DOM 的 KeyboardEvent）
+const onKeyDown = (e: globalThis.KeyboardEvent) => {
   if (e.key === 'Escape') closeWindow()
 }
 

@@ -306,7 +306,6 @@ export const useSettingsStore = defineStore('settings', () => {
     customHtml: customHtml.value,
     customCss: customCss.value,
     showScreencastKeys: showScreencastKeys.value,
-    showOverlayWindow: showOverlayWindow.value,
   })
 
   return {
