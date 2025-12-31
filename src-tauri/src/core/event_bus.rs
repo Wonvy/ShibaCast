@@ -70,13 +70,10 @@ impl EventBus {
                     }
                 }
                 AppEvent::MouseEvent { event: mouse_event } => {
-                    log::debug!("[EventBus] Processing MouseEvent: {:?}", mouse_event.event_type);
                     // 发送鼠标事件到 overlay 窗口（用于 Screencast Keys 显示）
                     if let Some(overlay_window) = app.get_webview_window("overlay") {
                         if let Err(e) = overlay_window.emit("mouse-event", &mouse_event) {
                             log::warn!("[EventBus] Failed to emit mouse-event to overlay: {}", e);
-                        } else {
-                            log::debug!("[EventBus] Mouse event sent to overlay window");
                         }
                     } else {
                         log::warn!("[EventBus] Overlay window not found");
@@ -85,8 +82,6 @@ impl EventBus {
                     if let Some(sk_window) = app.get_webview_window("screencast-keys") {
                         if let Err(e) = sk_window.emit("mouse-event", &mouse_event) {
                             log::warn!("[EventBus] Failed to emit mouse-event to screencast-keys: {}", e);
-                        } else {
-                            log::info!("[EventBus] Mouse event sent to screencast-keys window: {:?}", mouse_event.event_type);
                         }
                     } else {
                         log::warn!("[EventBus] Screencast-keys window not found");
@@ -95,8 +90,6 @@ impl EventBus {
                     if let Some(main_window) = app.get_webview_window("main") {
                         if let Err(e) = main_window.emit("mouse-event", &mouse_event) {
                             log::warn!("[EventBus] Failed to emit mouse-event to main: {}", e);
-                        } else {
-                            log::debug!("[EventBus] Mouse event sent to main window");
                         }
                     }
                 }

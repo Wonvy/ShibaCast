@@ -300,27 +300,8 @@ const contextMenuStyle = computed(() => ({
 // 从鼠标事件中提取操作
 let clearTimeoutId: number | null = null
 
-// 测试鼠标事件显示
-const testMouseEvent = () => {
-  console.log('[ScreencastKeysDisplay] Test button clicked')
-  processMouseEvent({
-    event_type: 'click',
-    x: 100,
-    y: 100,
-    timestamp: Date.now(),
-    button: 'left'
-  })
-}
-
 const processMouseEvent = (event: any) => {
-  console.log('[ScreencastKeysDisplay] processMouseEvent called:', {
-    enabled: props.enabled,
-    event,
-    dragMode: props.dragMode
-  })
-  
   if (!props.enabled) {
-    console.log('[ScreencastKeysDisplay] Component is disabled, ignoring event')
     return
   }
   
@@ -328,7 +309,6 @@ const processMouseEvent = (event: any) => {
   // 我们需要先设置 activeMouseAction 来触发组件显示
   
   const eventType = (event.event_type || '').toLowerCase()
-  console.log('[ScreencastKeysDisplay] Processing mouse event:', eventType, event)
   
   // 清除之前的定时器
   if (clearTimeoutId !== null) {
@@ -344,16 +324,9 @@ const processMouseEvent = (event: any) => {
   }
   
   if (eventType === 'click' || eventType === 'double_click' || eventType === 'doubleclick') {
-    console.log('[ScreencastKeysDisplay] Handling click event, setting activeMouseAction to "left"')
     activeMouseAction.value = 'left'
     activeMouseActionLabel.value = eventType.includes('double') ? '双击' : '左键'
     actionDescription.value = eventType.includes('double') ? '双击' : '点击'
-    
-    console.log('[ScreencastKeysDisplay] Updated state:', {
-      activeMouseAction: activeMouseAction.value,
-      activeMouseActionLabel: activeMouseActionLabel.value,
-      hasMouseAction: hasMouseAction.value
-    })
     
     // 显示按下状态
     isLeftButtonPressed.value = true
@@ -364,7 +337,6 @@ const processMouseEvent = (event: any) => {
     }, 300) // 300ms 后恢复，模拟点击
     
     clearTimeoutId = window.setTimeout(() => {
-      console.log('[ScreencastKeysDisplay] Clearing mouse action after 2s')
       activeMouseAction.value = null
       activeMouseActionLabel.value = ''
       actionDescription.value = ''
@@ -624,7 +596,6 @@ const handleContextMenu = (e: MouseEvent) => {
   }
   
   showContextMenu.value = true
-  console.log('[ScreencastKeysDisplay] Context menu opened at:', contextMenuPosition.value)
   
   // 确保菜单获得焦点
   nextTick(() => {
@@ -674,9 +645,7 @@ let dragStartWinX = 0
 let dragStartWinY = 0
 
 const handleMouseDown = async (e: MouseEvent) => {
-  console.log('[ScreencastKeysDisplay] Mouse down event:', e)
   if (!containerRef.value) {
-    console.warn('[ScreencastKeysDisplay] containerRef is null')
     return
   }
   
@@ -697,9 +666,8 @@ const handleMouseDown = async (e: MouseEvent) => {
       dragStartWinY = pos.y
       dragStartScreenX = e.screenX
       dragStartScreenY = e.screenY
-      console.log('[ScreencastKeysDisplay] Window drag started', { dragStartWinX, dragStartWinY })
     } catch (err) {
-      console.warn('[ScreencastKeysDisplay] Failed to read window position:', err)
+      // 忽略错误
     }
   } else {
     // 允许拖拽整个容器（窗口内）
@@ -708,7 +676,6 @@ const handleMouseDown = async (e: MouseEvent) => {
       x: e.clientX - rect.left,
       y: e.clientY - rect.top
     }
-    console.log('[ScreencastKeysDisplay] Drag started:', dragStart.value)
   }
   
   e.preventDefault()
@@ -741,7 +708,6 @@ const handleMouseMove = (e: MouseEvent) => {
 
 const handleMouseUp = (e: MouseEvent) => {
   if (isDragging.value) {
-    console.log('[ScreencastKeysDisplay] Drag ended')
     isDragging.value = false
     dragStart.value = null
     
@@ -753,17 +719,10 @@ const handleMouseUp = (e: MouseEvent) => {
 
 watch(() => props.position, (newPos) => {
   currentPosition.value = { ...newPos }
-  console.log('[ScreencastKeysDisplay] Position updated:', newPos)
 }, { deep: true })
 
 watch(() => props.enabled, (enabled) => {
-  console.log('[ScreencastKeysDisplay] Enabled changed:', enabled)
   isVisible.value = enabled
-  if (enabled && containerRef.value) {
-    const rect = containerRef.value.getBoundingClientRect()
-    console.log('[ScreencastKeysDisplay] Container bounds:', rect)
-    console.log('[ScreencastKeysDisplay] Container computed style:', window.getComputedStyle(containerRef.value))
-  }
 })
 
 // 点击外部关闭右键菜单
@@ -836,11 +795,9 @@ onMounted(() => {
     processKeyEvent(event)
   }).then(unlisten => {
     unlistenKeyEvent = unlisten
-  }).catch(err => {
-    console.error('[ScreencastKeysDisplay] Failed to listen to key events:', err)
+  }).catch(() => {
+    // 忽略错误
   })
-  
-  console.log('[ScreencastKeysDisplay] Component mounted')
 })
 
 onUnmounted(() => {
@@ -877,10 +834,15 @@ defineExpose({
 .idle-hint {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.55);
-  margin-bottom: 6px;
   letter-spacing: 0.2px;
   user-select: none;
   pointer-events: none;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 104px; /* 120px (窗口高度) - 8px*2 (padding) = 104px */
 }
 
 .screencast-keys-display {
@@ -894,9 +856,10 @@ defineExpose({
   display: block !important;
   visibility: visible !important;
   opacity: 1 !important;
-  /* 确保有最小尺寸 */
-  min-width: 120px;
-  min-height: 40px;
+  /* 确保有固定尺寸 */
+  width: 200px;
+  min-width: 200px;
+  min-height: 120px;
   /* 确保可以接收鼠标事件 */
   touch-action: none;
   -webkit-user-select: none;
@@ -930,9 +893,12 @@ defineExpose({
   border-radius: 6px;
   padding: 8px 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6) !important; /* 移除绿色发光效果 */
-  min-width: 120px;
+  width: 176px; /* 固定宽度：200px (窗口宽度) - 12px*2 (padding) = 176px */
+  min-width: 176px;
+  min-height: 104px; /* 固定高度：120px (窗口高度) - 8px*2 (padding) = 104px */
   /* 确保可见性 */
-  display: block !important;
+  display: flex !important;
+  flex-direction: column;
   visibility: visible !important;
   opacity: 1 !important;
   /* 确保可以接收鼠标事件 */

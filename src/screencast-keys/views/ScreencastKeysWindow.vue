@@ -36,8 +36,6 @@ const idleHint = computed(() => {
 })
 
 onMounted(async () => {
-  console.log('[ScreencastKeysWindow] Component mounted, setting up listeners')
-  
   // 添加 F12 快捷键监听，用于打开开发者工具
   f12KeydownHandler = async (e: KeyboardEvent) => {
     if (e.key === 'F12') {
@@ -45,7 +43,6 @@ onMounted(async () => {
       e.stopPropagation()
       try {
         await ipc.screencastKeysToggleDevtools()
-        console.log('[ScreencastKeysWindow] F12 pressed, toggled devtools')
       } catch (err) {
         console.error('[ScreencastKeysWindow] Failed to toggle devtools:', err)
       }
@@ -54,16 +51,11 @@ onMounted(async () => {
   window.addEventListener('keydown', f12KeydownHandler)
   
   unlistenKey = await ipc.onKeyEvent((event) => {
-    console.log('[ScreencastKeysWindow] Key event received:', event)
     skRef.value?.processKeyEvent(event)
   })
   
   unlistenMouse = await ipc.onMouseEvent((event) => {
-    console.log('[ScreencastKeysWindow] Mouse event received:', event)
-    console.log('[ScreencastKeysWindow] skRef.value:', skRef.value)
-    
     if (!skRef.value) {
-      console.error('[ScreencastKeysWindow] skRef.value is null! Component may not be mounted yet.')
       return
     }
     
@@ -88,34 +80,17 @@ onMounted(async () => {
       delta: event.delta
     }
     
-    console.log('[ScreencastKeysWindow] Processed mouse event:', processedEvent)
-    console.log('[ScreencastKeysWindow] Calling processMouseEvent on skRef.value')
-    
     try {
       skRef.value.processMouseEvent(processedEvent)
-      console.log('[ScreencastKeysWindow] processMouseEvent called successfully')
     } catch (e) {
       console.error('[ScreencastKeysWindow] Error calling processMouseEvent:', e)
     }
   })
   
   unlistenSession = await ipc.onSessionStateChanged((state) => {
-    console.log('[ScreencastKeysWindow] Session state changed:', state)
     sessionActive.value = state.active
     sessionPaused.value = state.paused
   })
-  
-  // 立即检查当前会话状态
-  try {
-    const currentState = await ipc.onSessionStateChanged((state) => {
-      sessionActive.value = state.active
-      sessionPaused.value = state.paused
-    })
-    // 注意：这里不能直接获取状态，需要通过事件监听
-    console.log('[ScreencastKeysWindow] Mouse event listener set up, waiting for events...')
-  } catch (e) {
-    console.error('[ScreencastKeysWindow] Failed to set up session listener:', e)
-  }
 })
 
 onUnmounted(() => {
