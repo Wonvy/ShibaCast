@@ -148,7 +148,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 The repository includes a GitHub Actions workflow (`.github/workflows/build.yml`):
 
-- Push a tag starting with `v` (for example `v0.1.0`): builds the Windows and macOS installers and creates a draft release with the installers attached.
+- Push a tag starting with `v` (for example `v0.2.0`): builds the Windows and macOS installers and publishes a release with the installers attached.
 - Run "Build installers" manually from the Actions page: builds only; download the installers from that run's Artifacts.
 
 ## Tech stack

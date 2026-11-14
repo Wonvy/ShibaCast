@@ -146,7 +146,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 仓库带有 GitHub Actions 流程（`.github/workflows/build.yml`）：
 
-- 推送以 `v` 开头的标签（例如 `v0.1.0`）：自动构建 Windows 和 macOS 安装包，并创建一个附带安装包的草稿 Release。
+- 推送以 `v` 开头的标签（例如 `v0.2.0`）：自动构建 Windows 和 macOS 安装包，并发布一个附带安装包的 Release。
 - 在 Actions 页面手动运行 “Build installers”：只构建，安装包可在该次运行的 Artifacts 里下载。
 
 ## 技术栈
