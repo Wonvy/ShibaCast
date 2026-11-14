@@ -276,6 +276,8 @@ fn main() {
             commands::preset::update_enabled_presets,
             commands::preset::save_preset,
             commands::preset::increment_mapping_click_count,
+            commands::camera::camera_window_show,
+            commands::camera::camera_window_hide,
             commands::overlay::overlay_show,
             commands::overlay::overlay_hide,
             commands::overlay::overlay_set_locked,

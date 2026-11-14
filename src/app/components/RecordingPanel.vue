@@ -75,6 +75,23 @@
         </div>
       </div>
 
+      <div class="control-group">
+        <h3 class="group-title"><CameraIcon class="title-icon" /> {{ t('rec.camera') }}</h3>
+        <div class="camera-row">
+          <div class="segmented" role="radiogroup" :aria-label="t('rec.cameraShape')">
+            <button
+              v-for="choice in cameraChoices" :key="choice.value" type="button" role="radio"
+              :aria-checked="cameraMode === choice.value" :class="['segment', { active: cameraMode === choice.value }]"
+              @click="cameraMode = choice.value"
+            >{{ t(choice.label) }}</button>
+          </div>
+          <select v-model.number="cameraSize" class="custom-select camera-size" :disabled="cameraMode === 'off'" :aria-label="t('rec.cameraSize')">
+            <option :value="160">{{ t('rec.cameraSmall') }}</option><option :value="240">{{ t('rec.cameraMedium') }}</option><option :value="320">{{ t('rec.cameraLarge') }}</option>
+          </select>
+        </div>
+        <p v-if="cameraMode !== 'off'" class="hint-text camera-hint">{{ t('rec.cameraHint') }}</p>
+      </div>
+
       <div class="action-section">
         <div class="record-actions-main">
           <button
@@ -275,7 +292,7 @@ import { formatElapsed } from '@/shared/format'
 import { storedCountdownSeconds, useCountdown } from '@/shared/countdown'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
-import { Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
+import { Camera as CameraIcon, Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
@@ -291,6 +308,24 @@ const refreshWindows = async () => {
 const selectedScreenId = ref<number | null>(null)
 const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
 const isStarting = ref(false)
+// 摄像头画中画：一个置顶的小窗，显示在屏幕上并被一起录进视频。每次启动默认关闭，形状和大小会记住。
+type CameraMode = 'off' | 'circle' | 'square'
+const cameraChoices: { value: CameraMode; label: string }[] = [
+  { value: 'off', label: 'rec.cameraOff' }, { value: 'circle', label: 'rec.cameraCircle' }, { value: 'square', label: 'rec.cameraSquare' },
+]
+const cameraMode = ref<CameraMode>('off')
+const storedCameraSize = Number(localStorage.getItem('camera_size'))
+const cameraSize = ref([160, 240, 320].includes(storedCameraSize) ? storedCameraSize : 240)
+watch([cameraMode, cameraSize], async ([mode, size]) => {
+  localStorage.setItem('camera_size', String(size))
+  try {
+    if (mode === 'off') await ipc.cameraWindowHide()
+    else await ipc.cameraWindowShow(size, mode === 'circle')
+  } catch (error) {
+    showToast(t('rec.cameraFailed', { error: String(error) }))
+    cameraMode.value = 'off'
+  }
+})
 // 已录制的时长（不含暂停），由后端每秒报告
 const elapsedSeconds = ref(0)
 // 开始前倒计时：留出时间切到要录的窗口。countdown 是剩余秒数，0 表示没有在倒数。
@@ -1537,4 +1572,8 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
 /* 开始前倒计时：一个大数字，下面是“即将开始录制”和取消按钮 */
 .countdown-number { display: block; text-align: center; font-size: 3.5rem; font-weight: 700; line-height: 1.1; color: var(--record); font-variant-numeric: tabular-nums; }
 .capture-phase.counting::before { display: none; }
+.camera-row { display: flex; gap: 0.6rem; align-items: stretch; }
+.camera-row .segmented { flex: 1; }
+.camera-size { width: 6.5rem; flex-shrink: 0; }
+.camera-hint { margin: 0.5rem 0 0; }
 </style>

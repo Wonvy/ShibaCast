@@ -4,5 +4,8 @@
 import { createApp } from 'vue'
 import RecordingPanel from '/src/app/components/RecordingPanel.vue'
 import '/src/style.css'
-createApp(RecordingPanel).mount('#app')
+import ToastHost from '/src/shared/components/ToastHost.vue'
+import { h } from 'vue'
+// 和主窗口一样带上提示条，录制失败的原因显示在里面
+createApp({ render: () => [h(RecordingPanel), h(ToastHost)] }).mount('#app')
 </script></body></html>

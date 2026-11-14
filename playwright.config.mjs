@@ -15,6 +15,8 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:16543',
     channel: process.env.PLAYWRIGHT_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chromium'),
     headless: true,
+    // 测试按中文按钮名查找；界面语言跟随浏览器语言，所以固定为中文
+    locale: 'zh-CN',
     viewport: { width: 1280, height: 900 },
     screenshot: 'only-on-failure',
   },

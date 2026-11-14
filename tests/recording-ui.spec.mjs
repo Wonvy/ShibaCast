@@ -5,6 +5,8 @@ async function launchPanel(page, initiallyRecording = false) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
   await page.addInitScript(initiallyRecording => {
+    // 这些测试关心开始/停止的状态流转：关掉开始前的倒计时，并展开高级设置
+    localStorage.setItem('recording_countdown', '0'); localStorage.setItem('recording_show_advanced', 'true')
     const callbacks = new Map(), listeners = new Map()
     let nextCallback = 0
     const mock = window.__recordingMock = { recording: initiallyRecording, startCalls: 0, stopCalls: 0,
@@ -34,6 +36,9 @@ async function launchPanel(page, initiallyRecording = false) {
         if (command === 'stop_recording') { mock.stopCalls++; mock.recording = false; return null }
         if (command === 'set_region_selector_rect') { mock.rects.push(args.rect); return null }
         if (['show_region_selector', 'close_region_selector', 'set_region_selector_rect', 'set_recording_ui_state'].includes(command)) return null
+        if (command === 'get_video_list') return []
+        if (command === 'get_setup_status') return { platform: 'windows', tools: [], permissions: [], audio: { system: true, microphone: true }, ready: true }
+        if (['log_frontend', 'open_folder', 'resolve_output_folder'].includes(command)) return null
         throw new Error(`未处理的测试命令 ${command}`)
       },
     }
@@ -74,12 +79,12 @@ test('two start clicks produce one request and successful stop restores start', 
 })
 
 test('failed start returns to retry and highest quality stays H264 MP4', async ({ page }) => {
-  const { errors, dialogs } = await launchPanel(page)
+  const { errors } = await launchPanel(page)
   await page.locator('.option-field').filter({ hasText: '清晰度' }).locator('select').selectOption('highest')
   await page.evaluate(() => { window.__recordingMock.failNextStart = true })
   await page.getByRole('button', { name: '开始录制', exact: true }).click()
-  await expect.poll(() => dialogs.length).toBe(1)
-  expect(dialogs[0]).toContain('录制区域超出屏幕范围')
+  // 失败原因显示在提示条里，不再弹出系统对话框
+  await expect(page.locator('.toast.error')).toContainText('录制区域超出屏幕范围')
   await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: '开始录制', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__recordingMock.startCalls)).toBe(2)
@@ -108,7 +113,7 @@ test('fullscreen startup publishes full desktop bounds before recording', async 
 
 test('selector toolbar is opaque and starts using the selected recording mode', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('region_selector_mode', 'fullscreen'); localStorage.setItem('recording_screen_id', 'null')
+    localStorage.setItem('region_selector_mode', 'fullscreen'); localStorage.setItem('recording_screen_id', 'null'); localStorage.setItem('recording_countdown', '0')
     const mock = window.__selectorMock = { requests: [], recording: false, rect: null }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {

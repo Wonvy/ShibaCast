@@ -20,7 +20,7 @@ ShibaCast is a screen recorder for tutorials, courses and product demos. It runs
 
 A normal screen recorder saves only the picture. While ShibaCast records, it also saves the mouse position, every click and every keyboard shortcut as separate data. When you stop, it uses that data to build an editable project: the view zooms in where you clicked, the cursor moves along a smooth path, and the shortcuts you pressed appear on screen. You can adjust each of these on a timeline and export the result as an MP4.
 
-> The interface is available in Simplified Chinese and English. Error messages returned by the recording backend and project-file validation messages are still in Chinese.
+> The interface, including error messages, is available in Simplified Chinese and English.
 
 ## Screenshots
 
@@ -50,6 +50,8 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Cursor kept separate from the video**: the cursor is not baked into the picture, so you can restyle it, resize it and add click effects afterwards.
 - **Input capture**: mouse movement, left and right clicks, and keyboard shortcuts are saved with timestamps.
 - **Audio**: system audio and microphone, each saved as its own track. On macOS, system audio needs macOS 13 or later.
+- **Countdown, pause and timer**: count down 3, 5 or 10 seconds before recording starts; pause and resume while recording. The elapsed time is shown in the main window, and in the menu bar on macOS. On Windows there is a floating control bar that is kept out of the recording.
+- **Camera picture-in-picture**: show a small camera window on screen while recording (round or square, draggable). It is recorded together with the screen.
 
 ### Editing
 
@@ -58,7 +60,12 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Cursor effects**: a uniform arrow, dot or crosshair cursor; click ripples with separate style, colour and size for left and right buttons.
 - **Shortcut hints**: key combinations you pressed are shown on screen, for example `Ctrl + C`.
 - **Text and manual zoom**: draw a zoom area on the picture, or add text captions.
-- **Export**: MP4 export. Preview and export use the same renderer, so the output matches what you see. The original recording is never overwritten.
+- **Export**: MP4 or GIF, with High quality, Balanced and Small file presets and an estimate of the time left. Preview and export use the same renderer, so the output matches what you see. The original recording is never overwritten.
+
+### Library
+
+- **Thumbnail grid or list**, grouped by date, with search and sorting by date, name or size.
+- **Rename and batch delete**: renaming also renames the mouse and keyboard data and the project file; deleting removes them too.
 
 ### Language and theme
 
@@ -100,7 +107,7 @@ Download the installer for your system from the [Releases](https://github.com/Wo
 2. Click Start recording and use your computer as usual.
 3. Click Stop and save. ShibaCast analyses your clicks and creates an editing project.
 4. Open the recording from the Library tab to adjust the camera, cursor effects and shortcut hints.
-5. Click Export to get the final MP4.
+5. Click Export to get the final MP4 or GIF.
 
 ## Platform support
 

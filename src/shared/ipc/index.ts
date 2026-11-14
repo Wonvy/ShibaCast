@@ -170,6 +170,10 @@ export const onRegionSelectionCancelled = (callback: () => void) => {
   })
 }
 
+/** 显示摄像头画中画窗口；size 是边长，circle 为 true 时是圆形。 */
+export const cameraWindowShow = (size: number, circle: boolean): Promise<void> => invoke('camera_window_show', { size, circle })
+export const cameraWindowHide = (): Promise<void> => invoke('camera_window_hide')
+
 /** 后端每秒报告一次已录制的时长（不含暂停）。 */
 export const onRecordingElapsed = (callback: (state: { recording: boolean; paused: boolean; seconds: number }) => void) =>
   listen<{ recording: boolean; paused: boolean; seconds: number }>('recording-elapsed', event => callback(event.payload))

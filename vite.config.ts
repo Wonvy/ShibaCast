@@ -26,6 +26,7 @@ export default defineConfig({
         'screencast-keys': path.resolve(__dirname, 'screencast-keys.html'),
         'video-player': path.resolve(__dirname, 'video-player.html'),
         'record-bar': path.resolve(__dirname, 'record-bar.html'),
+        camera: path.resolve(__dirname, 'camera.html'),
       },
     },
   },
