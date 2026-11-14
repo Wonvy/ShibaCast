@@ -1,5 +1,8 @@
 {
   "bundle": {
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "resources": {
       "../ffmpeg/bin/ffmpeg": "ffmpeg/bin/ffmpeg",
       "../ffmpeg/bin/ffprobe": "ffmpeg/bin/ffprobe"
