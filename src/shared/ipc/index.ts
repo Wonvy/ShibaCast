@@ -172,6 +172,8 @@ export const onRegionSelectionCancelled = (callback: () => void) => {
 
 /** 显示摄像头画中画窗口；size 是边长，circle 为 true 时是圆形。 */
 export const cameraWindowShow = (size: number, circle: boolean): Promise<void> => invoke('camera_window_show', { size, circle })
+/** 在浏览器里打开下载页面。 */
+export const openReleasesPage = (): Promise<void> => invoke('open_releases_page')
 export const cameraWindowHide = (): Promise<void> => invoke('camera_window_hide')
 
 /** 后端每秒报告一次已录制的时长（不含暂停）。 */

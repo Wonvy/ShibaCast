@@ -98,10 +98,11 @@ async function main() {
     // 先打开一次，让开发服务器完成依赖预构建，后面的截图才不会截到加载中的画面。
     shot(browser, profile, 'recording', 760, 900, 12000)
     // “设置”页在无界面浏览器里渲染不稳定（标签切换的过渡不推进），所以不在这里截图。
-    for (const view of ['recording', 'library', 'setup']) shot(browser, profile, view, 760, 900, 10000)
+    shot(browser, profile, 'recording', 760, 1040, 10000)
+    for (const view of ['library', 'setup']) shot(browser, profile, view, 760, 900, 10000)
     shot(browser, profile, 'editor', 1440, 900, 12000)
     // 英文界面和亮色主题
-    shot(browser, profile, 'recording', 760, 900, 10000, 'lang=en&theme=light')
+    shot(browser, profile, 'recording', 760, 1040, 10000, 'lang=en&theme=light')
     shot(browser, profile, 'library', 760, 900, 10000, 'lang=en&theme=light')
     shot(browser, profile, 'editor', 1440, 900, 12000, 'lang=en')
   } finally {

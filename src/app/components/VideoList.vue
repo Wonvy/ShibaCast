@@ -1208,7 +1208,7 @@ onUnmounted(() => {
 .search-box input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text-primary); font-size: 0.8125rem; }
 .search-box input::placeholder { color: var(--text-tertiary); }
 .sort-select { height: 34px; max-width: 130px; flex-shrink: 0; }
-.video-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
+.video-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; grid-auto-rows: max-content; align-content: start; }
 .editor-btn { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.7rem; flex-shrink: 0; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .editor-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* 日期分组标题：在网格里独占一行 */

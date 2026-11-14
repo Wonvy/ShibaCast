@@ -44,17 +44,33 @@
       </div>
       <p v-if="diagnosticsMessage" class="message" :class="{ error: diagnosticsIsError }" role="status">{{ diagnosticsMessage }}</p>
     </section>
+
+    <section class="card">
+      <h3 class="card-title"><Info :size="16" /> {{ t('settings.about') }}</h3>
+      <p class="card-hint">ShibaCast · {{ t('settings.version', { version: appVersion || '…' }) }}</p>
+      <div class="row">
+        <button type="button" class="btn" @click="openReleases"><ExternalLink :size="15" /> {{ t('settings.checkUpdates') }}</button>
+      </div>
+      <p class="card-hint">{{ t('settings.checkUpdatesHint') }}</p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { getVersion } from '@tauri-apps/api/app'
+import { showToast } from '@/shared/toast'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { Download, FileText, FolderOpen, Languages, LifeBuoy, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
+import { Download, ExternalLink, FileText, Info, FolderOpen, Languages, LifeBuoy, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
 import { t, locale, languages, setLocale, exportLanguageXml, importLanguageXml, removeLanguage } from '@/shared/i18n'
 import { themeMode, setThemeMode, type ThemeMode } from '@/shared/theme'
 import * as ipc from '@/shared/ipc'
 import { collectFrontendInfo } from '@/shared/diagnostics'
+
+// 关于：当前版本，以及打开下载页面查看新版本
+const appVersion = ref('')
+onMounted(async () => { appVersion.value = await getVersion().catch(() => '') })
+const openReleases = () => ipc.openReleasesPage().catch(error => showToast(String(error)))
 
 const themeOptions: Array<{ value: ThemeMode; label: string; icon: unknown }> = [
   { value: 'system', label: 'general.themeSystem', icon: Monitor },

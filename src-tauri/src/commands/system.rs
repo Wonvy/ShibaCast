@@ -131,6 +131,19 @@ fn count_avfoundation_audio_devices(listing: &str) -> usize {
         .count()
 }
 
+/// 在浏览器里打开下载页面。网址写死在这里，不接受界面传入的地址。
+#[tauri::command]
+pub fn open_releases_page() -> Result<(), String> {
+    const URL: &str = "https://github.com/Wonvy/ShibaCast/releases";
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer").arg(URL).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(URL).spawn();
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(URL).spawn();
+    result.map(|_| ()).map_err(|e| crate::tr!("无法打开浏览器：{}", "Could not open the browser: {}", e))
+}
+
 #[tauri::command]
 pub async fn get_setup_status(app: AppHandle) -> Result<SetupStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
