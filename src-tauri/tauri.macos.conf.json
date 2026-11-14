@@ -1,7 +1,8 @@
 {
   "bundle": {
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "entitlements.plist"
     },
     "resources": {
       "../ffmpeg/bin/ffmpeg": "ffmpeg/bin/ffmpeg",
