@@ -1,105 +1,105 @@
 <template>
   <section class="recording-editor" :class="{ 'is-exporting': exporting, 'inspector-open': inspectorExpanded, 'navigation-open': navigationExpanded }">
     <header class="editor-header">
-      <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>编辑器</span></div>
-      <div class="project-title"><strong>{{ project?.name || '录屏编辑器' }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : '将录制变成清晰的演示' }}{{ dirty ? ' · 未保存' : '' }}</small></div>
+      <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>{{ t('editor.editor') }}</span></div>
+      <div class="project-title"><strong>{{ project?.name || t('editor.recordingEditor') }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : t('editor.turnARecordingIntoA') }}{{ dirty ? t('editor.unsaved') : '' }}</small></div>
       <div class="header-actions">
-        <button title="打开录屏" aria-label="打开录屏" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
-        <button title="打开工程" aria-label="打开工程" :disabled="busy || exporting" @click="openProject"><FolderOpen :size="16" /></button>
-        <button title="保存工程 · Ctrl + S" aria-label="保存工程" :disabled="!project || busy || exporting" @click="saveProject"><Save :size="16" /></button>
-        <button title="导出 MP4" aria-label="导出 MP4" class="primary" :disabled="!project || busy || exporting" @click="exportDialog = true"><FileOutput :size="14" />导出</button>
+        <button :title="t('editor.openRecording')" :aria-label="t('editor.openRecording')" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
+        <button :title="t('editor.openProject')" :aria-label="t('editor.openProject')" :disabled="busy || exporting" @click="openProject"><FolderOpen :size="16" /></button>
+        <button :title="t('editor.saveProjectCtrlS')" :aria-label="t('editor.saveProject')" :disabled="!project || busy || exporting" @click="saveProject"><Save :size="16" /></button>
+        <button :title="t('editor.exportMp4')" :aria-label="t('editor.exportMp4')" class="primary" :disabled="!project || busy || exporting" @click="exportDialog = true"><FileOutput :size="14" />{{ t('editor.export') }}</button>
       </div>
     </header>
-    <div v-if="!project" class="editor-empty"><MousePointer2 class="empty-symbol" :size="64" /><h2>从点击开始，让演示更流畅</h2><p>打开新录屏，自动生成鼠标直线运动和镜头动画。<br>在时间轴上查看每次点击和快捷键，框选画面即可添加放大效果。</p><button class="primary" :disabled="busy" @click="openVideo">{{ busy ? '正在读取…' : '选择录屏' }}</button></div>
+    <div v-if="!project" class="editor-empty"><MousePointer2 class="empty-symbol" :size="64" /><h2>{{ t('editor.startFromYourClicksAnd') }}</h2><p>{{ t('editor.openANewRecordingTo') }}<br>{{ t('editor.seeEveryClickAndShortcut') }}</p><button class="primary" :disabled="busy" @click="openVideo">{{ busy ? t('editor.loading') : t('editor.chooseRecording') }}</button></div>
     <template v-else>
       <div ref="workspace" class="editor-workspace" :class="{ 'navigation-collapsed': !showOverview }" :style="{ '--inspector-width': `${inspectorWidth}px`, '--navigation-width': `${navigationWidth}px` }">
-        <aside v-show="showOverview" class="navigation-panel" aria-label="导航面板">
+        <aside v-show="showOverview" class="navigation-panel" :aria-label="t('editor.navigatorPanel')">
           <div class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
-          <div class="overview" aria-label="全画面导航视图" title="边框表示当前显示区域"><canvas ref="overviewCanvas" aria-label="边框表示当前画面放大的区域" /></div>
-          <div class="navigation-details"><div class="navigation-view"><span>当前视野</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>尺寸</span><output>{{ project.source.width }} × {{ project.source.height }}</output></div></div>
+          <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
+          <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ project.source.width }} × {{ project.source.height }}</output></div></div>
           </div>
-          <div class="navigation-height-resizer" role="separator" tabindex="0" aria-label="调整导航视野高度" aria-orientation="horizontal" title="拖动调整视野高度，双击复位" @pointerdown="resizeNavigationHeight" @dblclick="setNavigationHeight(200)" @keydown.up.prevent="setNavigationHeight(navigationPreviewHeight - 8)" @keydown.down.prevent="setNavigationHeight(navigationPreviewHeight + 8)"><Minus :size="20" /></div>
-          <div class="inspector-body selection-properties" aria-label="所选片段属性">
-            <h3>{{ selectedItems.length > 1 ? `已选 ${selectedItems.length} 个片段` : selectedItem ? selectedLabel : '媒体信息' }}</h3>
+          <div class="navigation-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeDoubleClick')" @pointerdown="resizeNavigationHeight" @dblclick="setNavigationHeight(200)" @keydown.up.prevent="setNavigationHeight(navigationPreviewHeight - 8)" @keydown.down.prevent="setNavigationHeight(navigationPreviewHeight + 8)"><Minus :size="20" /></div>
+          <div class="inspector-body selection-properties" :aria-label="t('editor.selectedClipProperties')">
+            <h3>{{ selectedItems.length > 1 ? t('editor.selectedClips', { count: selectedItems.length }) : selectedItem ? selectedLabel : t('editor.mediaInfo') }}</h3>
             <dl v-if="selectionDetails.length" class="selection-details"><div v-for="detail in selectionDetails" :key="detail.label"><dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd></div></dl>
           </div>
         </aside>
-        <div v-show="showOverview" class="navigation-resizer" role="separator" tabindex="0" aria-label="调整导航面板宽度" aria-orientation="vertical" title="拖动调整导航宽度，双击复位" @pointerdown="resizeNavigation" @dblclick="setNavigationWidth(200)" @keydown.right.prevent="setNavigationWidth(navigationWidth + 8)" @keydown.left.prevent="setNavigationWidth(navigationWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
+        <div v-show="showOverview" class="navigation-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorWidth')" aria-orientation="vertical" :title="t('editor.dragToResizeTheNavigator')" @pointerdown="resizeNavigation" @dblclick="setNavigationWidth(200)" @keydown.right.prevent="setNavigationWidth(navigationWidth + 8)" @keydown.left.prevent="setNavigationWidth(navigationWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
         <main class="preview-panel">
           <div ref="previewStage" class="preview-stage">
             <div class="preview-frame" :style="previewFrameStyle">
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
-              <canvas ref="canvas" aria-label="编辑预览，使用框选放大工具拖拽选择区域" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" />
+              <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" />
               <div v-if="selectionBox" class="selection-box" :style="selectionBox" />
               <div v-if="cameraEditing && cropBoxStyle" class="camera-crop-overlay">
-                <div class="camera-crop-region" :style="cropBoxStyle" role="button" tabindex="0" aria-label="移动取景框" title="拖动移动取景框，拖动四角调整大小" @wheel="clipWheel($event, 'cameras', cameraEditing.id)" @pointerdown.stop.prevent="cropDown($event, 'move')" @keydown="cropKey($event, 'move')">
-                  <button v-for="corner in cropCorners" :key="corner.handle" class="crop-handle" :class="corner.handle" :aria-label="`调整取景框${corner.label}角`" :title="`拖动${corner.label}角缩放`" @pointerdown.stop.prevent="cropDown($event, corner.handle)" @keydown="cropKey($event, corner.handle)" />
+                <div class="camera-crop-region" :style="cropBoxStyle" role="button" tabindex="0" :aria-label="t('editor.moveTheCropFrame')" :title="t('editor.dragToMoveTheFrame')" @wheel="clipWheel($event, 'cameras', cameraEditing.id)" @pointerdown.stop.prevent="cropDown($event, 'move')" @keydown="cropKey($event, 'move')">
+                  <button v-for="corner in cropCorners" :key="corner.handle" class="crop-handle" :class="corner.handle" :aria-label="t('editor.resizeCropCorner', { corner: corner.label })" :title="t('editor.dragCropCorner', { corner: corner.label })" @pointerdown.stop.prevent="cropDown($event, corner.handle)" @keydown="cropKey($event, corner.handle)" />
                   <output>{{ cameraEditing.zoom.toFixed(2) }}×</output>
                 </div>
-                <button class="crop-done" title="完成取景调整 · Esc" aria-label="完成取景调整" @click="finishCropEditing"><Check :size="14" />完成</button>
+                <button class="crop-done" :title="t('editor.finishFramingEsc')" :aria-label="t('editor.finishFraming')" @click="finishCropEditing"><Check :size="14" />{{ t('editor.done') }}</button>
               </div>
-              <div v-if="!videoReady" class="preview-loading">正在解码视频…</div>
+              <div v-if="!videoReady" class="preview-loading">{{ t('editor.decodingVideo') }}</div>
             </div>
           </div>
           <div class="transport">
-            <div class="transport-center" aria-label="播放控制">
-            <button :title="playing ? '暂停 · 空格' : '播放 · 空格'" :aria-label="playing ? '暂停' : '播放'" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
-            <button title="停止" aria-label="停止" :disabled="!videoReady || exporting" @click="stopPlayback"><Square :size="14" /></button>
+            <div class="transport-center" :aria-label="t('editor.playbackControls')">
+            <button :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
+            <button :title="t('editor.stop')" :aria-label="t('editor.stop')" :disabled="!videoReady || exporting" @click="stopPlayback"><Square :size="14" /></button>
             </div>
-            <input aria-label="播放位置" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
-            <div class="transport-right" aria-label="预览选项">
-            <label class="preview-quality" title="预览清晰度"><select aria-label="预览清晰度" v-model="previewQuality" @change="paint"><option value="source">原始</option><option value="360">360p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
+            <input :aria-label="t('editor.playbackPosition')" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
+            <div class="transport-right" :aria-label="t('editor.previewOptions')">
+            <label class="preview-quality" :title="t('editor.previewQuality')"><select :aria-label="t('editor.previewQuality')" v-model="previewQuality" @change="paint"><option value="source">{{ t('editor.source') }}</option><option value="360">360p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
 
             </div>
           </div>
         </main>
-        <div class="inspector-resizer" role="separator" tabindex="0" aria-label="调整属性面板宽度" aria-orientation="vertical" title="拖动调整面板宽度，双击复位" @pointerdown="resizeInspector" @dblclick="setInspectorWidth(288)" @keydown.left.prevent="setInspectorWidth(inspectorWidth + 8)" @keydown.right.prevent="setInspectorWidth(inspectorWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
-        <aside class="inspector" aria-label="属性面板">
-          <div class="inspector-tabs"><button class="properties-toggle inspector-dismiss" title="收起属性面板" aria-label="收起属性面板" @click="inspectorExpanded = false"><X :size="15" /></button><button title="缩放" aria-label="缩放" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="15" /><span>缩放</span></button><button title="鼠标运动" aria-label="鼠标运动" :class="{ active: inspector === 'motion' }" @click="inspector = 'motion'"><MoveRight :size="15" /><span>鼠标运动</span></button><button title="鼠标" aria-label="鼠标" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="15" /><span>鼠标</span></button><button title="快捷键" aria-label="快捷键" :class="{ active: inspector === 'keys' }" @click="inspector = 'keys'"><Keyboard :size="15" /><span>快捷键</span></button></div>
+        <div class="inspector-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizePropertiesPanel')" aria-orientation="vertical" :title="t('editor.dragToResizeThePanel')" @pointerdown="resizeInspector" @dblclick="setInspectorWidth(288)" @keydown.left.prevent="setInspectorWidth(inspectorWidth + 8)" @keydown.right.prevent="setInspectorWidth(inspectorWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
+        <aside class="inspector" :aria-label="t('editor.propertiesPanel')">
+          <div class="inspector-tabs"><button class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button><button :title="t('editor.zoom')" :aria-label="t('editor.zoom')" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="15" /><span>{{ t('editor.zoom') }}</span></button><button :title="t('editor.cursorMotion')" :aria-label="t('editor.cursorMotion')" :class="{ active: inspector === 'motion' }" @click="inspector = 'motion'"><MoveRight :size="15" /><span>{{ t('editor.cursorMotion') }}</span></button><button :title="t('editor.cursor')" :aria-label="t('editor.cursor')" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="15" /><span>{{ t('editor.cursor') }}</span></button><button :title="t('editor.shortcuts')" :aria-label="t('editor.shortcuts')" :class="{ active: inspector === 'keys' }" @click="inspector = 'keys'"><Keyboard :size="15" /><span>{{ t('editor.shortcuts') }}</span></button></div>
           <div v-if="inspector === 'zoom' || inspector === 'motion'" class="inspector-section">
             <div class="inspector-body animation-settings">
-              <div class="animation-settings-heading"><h3>{{ inspector === 'zoom' ? '缩放' : '鼠标运动' }}</h3><button title="还原待应用参数" aria-label="还原待应用参数" @click="resetAnimationDraft"><Undo2 :size="14" /></button></div>
-              <label><span class="parameter-label">{{ animationTarget === 'cameras' ? '缩放方案' : '移动节奏' }}</span><select :aria-label="animationTarget === 'cameras' ? '缩放方案' : '移动节奏'" v-model="animationDraft.style" @change="applyStyle"><option value="conservative">{{ animationTarget === 'cameras' ? '轻微放大' : '缓慢移动' }}</option><option value="natural">{{ animationTarget === 'cameras' ? '标准放大' : '标准速度' }}</option><option value="lively">{{ animationTarget === 'cameras' ? '强调放大 · 弹性' : '快速移动 · 弹性' }}</option></select></label>
-              <p class="draft-note preset-description">{{ animationTarget === 'cameras' ? `${animationDraft.zoom.toFixed(1)}× · 过渡 ${Math.round(animationDraft.transitionDuration * 1000)} ms` : `移动 ${Math.round(animationDraft.movementDuration * 1000)} ms` }} · {{ { linear: '匀速', easeInOut: '平滑进出', easeOut: '缓慢停下', spring: '弹性' }[animationDraft.easing] }}</p>
-              <section v-if="animationTarget === 'cameras'" class="animation-parameters" aria-label="镜头参数">
-                <ParameterBar label="放大倍率" range-label="自动放大倍率" unit="×"    v-model="animationDraft.zoom" min="1" max="20" step="0.1" @input="markDraftField('zoom')"  />
-                <ParameterBar label="平滑时长" range-label="镜头平滑时长（毫秒）" unit="ms"    v-model="cameraTransitionMs" min="0" :max="Math.max(3000, cameraTransitionMs)" step="50"  @input="markDraftField('transitionDuration')" />
-                <ParameterBar label="提前开始" range-label="缩放提前开始（毫秒）" unit="ms" v-model="cameraAdvanceMs" min="0" max="5000" step="50" />
-                <p class="draft-note">提前于点击开始缩放，0 表示点击时开始。</p>
+              <div class="animation-settings-heading"><h3>{{ inspector === 'zoom' ? t('editor.zoom') : t('editor.cursorMotion') }}</h3><button :title="t('editor.discardPendingChanges')" :aria-label="t('editor.discardPendingChanges')" @click="resetAnimationDraft"><Undo2 :size="14" /></button></div>
+              <label><span class="parameter-label">{{ animationTarget === 'cameras' ? t('editor.zoomPreset') : t('editor.motionPreset') }}</span><select :aria-label="animationTarget === 'cameras' ? t('editor.zoomPreset') : t('editor.motionPreset')" v-model="animationDraft.style" @change="applyStyle"><option value="conservative">{{ animationTarget === 'cameras' ? t('editor.subtleZoom') : t('editor.slowMove') }}</option><option value="natural">{{ animationTarget === 'cameras' ? t('editor.standardZoom') : t('editor.standardSpeed') }}</option><option value="lively">{{ animationTarget === 'cameras' ? t('editor.strongZoomSpring') : t('editor.fastMoveSpring') }}</option></select></label>
+              <p class="draft-note preset-description">{{ animationTarget === 'cameras' ? t('editor.zoomSummary', { zoom: animationDraft.zoom.toFixed(1), ms: Math.round(animationDraft.transitionDuration * 1000) }) : t('editor.motionSummary', { ms: Math.round(animationDraft.movementDuration * 1000) }) }} · {{ { linear: t('editor.linear'), easeInOut: t('editor.easeInAndOut'), easeOut: t('editor.easeOut'), spring: t('editor.spring') }[animationDraft.easing] }}</p>
+              <section v-if="animationTarget === 'cameras'" class="animation-parameters" :aria-label="t('editor.cameraSettings')">
+                <ParameterBar :label="t('editor.zoomLevel')" :range-label="t('editor.automaticZoomLevel')" unit="×"    v-model="animationDraft.zoom" min="1" max="20" step="0.1" @input="markDraftField('zoom')"  />
+                <ParameterBar :label="t('editor.smoothing')" :range-label="t('editor.cameraSmoothingMs')" unit="ms"    v-model="cameraTransitionMs" min="0" :max="Math.max(3000, cameraTransitionMs)" step="50"  @input="markDraftField('transitionDuration')" />
+                <ParameterBar :label="t('editor.leadTime')" :range-label="t('editor.zoomLeadTimeMs')" unit="ms" v-model="cameraAdvanceMs" min="0" max="5000" step="50" />
+                <p class="draft-note">{{ t('editor.startZoomingBeforeTheClick') }}</p>
                 
-                  <ParameterBar label="安全区" range-label="镜头安全区" unit="%"    v-model="cameraSafeZonePercent" min="0" max="90" step="5"  @input="markDraftField('cameraSafeZone')" />
-                  <label><span class="parameter-label">镜头模式</span><select aria-label="镜头模式" v-model="animationDraft.cameraMode" @change="markDraftField('cameraMode')"><option value="hold">保持放大</option><option value="auto-return">空闲后缩回</option></select></label>
-                  <template v-if="animationDraft.cameraMode === 'auto-return'"><ParameterBar label="停留时长" range-label="镜头停留时长（秒）" unit="s"    v-model="animationDraft.holdDuration" min="0" :max="Math.max(10, animationDraft.holdDuration)" step="0.1" @input="markDraftField('holdDuration')"  /></template>
-                  <p class="draft-note">生成规则仅通过“应用到全部”更新自动片段。</p>
+                  <ParameterBar :label="t('editor.safeZone')" :range-label="t('editor.cameraSafeZone')" unit="%"    v-model="cameraSafeZonePercent" min="0" max="90" step="5"  @input="markDraftField('cameraSafeZone')" />
+                  <label><span class="parameter-label">{{ t('editor.cameraMode') }}</span><select :aria-label="t('editor.cameraMode')" v-model="animationDraft.cameraMode" @change="markDraftField('cameraMode')"><option value="hold">{{ t('editor.stayZoomedIn') }}</option><option value="auto-return">{{ t('editor.zoomOutWhenIdle') }}</option></select></label>
+                  <template v-if="animationDraft.cameraMode === 'auto-return'"><ParameterBar :label="t('editor.holdTime')" :range-label="t('editor.cameraHoldTimeS')" unit="s"    v-model="animationDraft.holdDuration" min="0" :max="Math.max(10, animationDraft.holdDuration)" step="0.1" @input="markDraftField('holdDuration')"  /></template>
+                  <p class="draft-note">{{ t('editor.generationRulesUpdateAutomaticClips') }}</p>
                 
               </section>
-              <section v-else class="animation-parameters" aria-label="鼠标运动参数">
-                <ParameterBar label="移动时长" range-label="鼠标移动时长" unit="s"    v-model="animationDraft.movementDuration" min="0.01" :max="Math.max(3, animationDraft.movementDuration)" step="0.01" @input="markDraftField('movementDuration')"  />
-                <ParameterBar label="移动速度" range-label="鼠标移动速度" unit="px/s"    v-model="animationDraft.movementSpeed" min="0" :max="Math.max(10000, animationDraft.movementSpeed)" step="100" @input="markDraftField('movementSpeed')"  />
-                <label class="check"><input type="checkbox" v-model="animationDraft.preserveOriginal" @change="markDraftField('preserveOriginal')"><span class="parameter-label">保留原始轨迹</span></label><p class="draft-note">仅通过“应用到全部”修改原始轨迹模式。</p>
+              <section v-else class="animation-parameters" :aria-label="t('editor.cursorMotionSettings')">
+                <ParameterBar :label="t('editor.moveTime')" :range-label="t('editor.cursorMoveTime')" unit="s"    v-model="animationDraft.movementDuration" min="0.01" :max="Math.max(3, animationDraft.movementDuration)" step="0.01" @input="markDraftField('movementDuration')"  />
+                <ParameterBar :label="t('editor.moveSpeed')" :range-label="t('editor.cursorMoveSpeed')" unit="px/s"    v-model="animationDraft.movementSpeed" min="0" :max="Math.max(10000, animationDraft.movementSpeed)" step="100" @input="markDraftField('movementSpeed')"  />
+                <label class="check"><input type="checkbox" v-model="animationDraft.preserveOriginal" @change="markDraftField('preserveOriginal')"><span class="parameter-label">{{ t('editor.keepTheOriginalPath') }}</span></label><p class="draft-note">{{ t('editor.theOriginalPathModeChanges') }}</p>
               </section>
-              <label><span class="parameter-label">缓动</span><select aria-label="动画缓动" v-model="animationDraft.easing" @change="markDraftField('easing')"><option value="linear">匀速</option><option value="easeInOut">平滑进出</option><option value="easeOut">缓慢停下</option><option value="spring">弹性</option></select></label>
+              <label><span class="parameter-label">{{ t('editor.easing') }}</span><select :aria-label="t('editor.animationEasing')" v-model="animationDraft.easing" @change="markDraftField('easing')"><option value="linear">{{ t('editor.linear') }}</option><option value="easeInOut">{{ t('editor.easeInAndOut') }}</option><option value="easeOut">{{ t('editor.easeOut') }}</option><option value="spring">{{ t('editor.spring') }}</option></select></label>
             </div>
-            <footer class="animation-apply-footer"><output aria-live="polite">{{ activeDraftFields.length ? `待应用 ${activeDraftFields.length} 项` : '修改参数后应用' }} · 已选 {{ selectedAnimationIds.length }} 个{{ animationTarget === 'cameras' ? '镜头' : '运动' }}</output><div><button :disabled="!selectedAnimationIds.length || !selectedDraftFields.length || exporting" @click="applyAnimationSettings('selected')">应用到所选</button><button title="仅更新当前类型的自动片段，保留手动修改" :disabled="exporting" @click="applyAnimationSettings('all')">应用到全部</button></div><span>全部仅更新自动片段，保留手动修改。</span></footer>
+            <footer class="animation-apply-footer"><output aria-live="polite">{{ activeDraftFields.length ? t('editor.pendingFields', { count: activeDraftFields.length }) : t('editor.changeASettingThenApply') }} · {{ t('editor.selectedOfKind', { count: selectedAnimationIds.length, kind: animationTarget === 'cameras' ? t('editor.cameraClips') : t('editor.motionClips') }) }}</output><div><button :disabled="!selectedAnimationIds.length || !selectedDraftFields.length || exporting" @click="applyAnimationSettings('selected')">{{ t('editor.applyToSelected') }}</button><button :title="t('editor.updatesOnlyAutomaticClipsOf')" :disabled="exporting" @click="applyAnimationSettings('all')">{{ t('editor.applyToAll') }}</button></div><span>{{ t('editor.applyToAllUpdatesAutomatic') }}</span></footer>
           </div>
           <div v-else-if="inspector === 'cursor'" class="inspector-section cursor-section">
-            <div class="cursor-style-preview"><canvas ref="cursorPreviewCanvas" aria-label="鼠标样式效果预览" @pointerdown.prevent="previewMouseButton($event)" @contextmenu.prevent /><div><span>效果预览</span></div></div>
+            <div class="cursor-style-preview"><canvas ref="cursorPreviewCanvas" :aria-label="t('editor.cursorStylePreview')" @pointerdown.prevent="previewMouseButton($event)" @contextmenu.prevent /><div><span>{{ t('editor.preview2') }}</span></div></div>
             <div class="inspector-body cursor-properties">
 
-            <section class="parameter-group cursor-appearance" aria-label="鼠标外观">
-            <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">显示鼠标</span></label>
-            <label><span class="parameter-label">外观</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">自动还原录制指针</option><option value="arrow">统一箭头</option><option value="circle">圆点</option><option value="crosshair">十字</option></select></label>
-            <div class="field-pair"><ParameterBar label="大小" range-label="鼠标大小" unit="px" v-model="project.cursor.size" min="4" max="256" step="1" @focus="remember" /><label><span class="parameter-label">颜色</span><input type="color" v-model="project.cursor.color" @focus="remember"></label></div>
-            <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">指针阴影</span></label>
-            <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">点击波纹</span></label>
+            <section class="parameter-group cursor-appearance" :aria-label="t('editor.cursorAppearance')">
+            <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showCursor') }}</span></label>
+            <label><span class="parameter-label">{{ t('editor.appearance') }}</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">{{ t('editor.recordedSystemCursor') }}</option><option value="arrow">{{ t('editor.arrow') }}</option><option value="circle">{{ t('editor.dot') }}</option><option value="crosshair">{{ t('editor.crosshair') }}</option></select></label>
+            <div class="field-pair"><ParameterBar :label="t('editor.size')" :range-label="t('editor.cursorSize')" unit="px" v-model="project.cursor.size" min="4" max="256" step="1" @focus="remember" /><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.color" @focus="remember"></label></div>
+            <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">{{ t('editor.cursorShadow') }}</span></label>
+            <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">{{ t('editor.clickRipple') }}</span></label>
                         </section>
             <template v-if="project.cursor.clickEffects">
-              <div class="click-effect-tabs" role="tablist" aria-label="鼠标按键样式"><button v-for="side in clickEffectSides" :key="side.value" :id="`click-style-tab-${side.value}`" role="tab" :aria-selected="cursorPreviewSide === side.value" :aria-controls="`click-style-panel-${side.value}`" :tabindex="cursorPreviewSide === side.value ? 0 : -1" :class="{ active: cursorPreviewSide === side.value }" @click="cursorPreviewSide = side.value" @keydown.right.prevent="switchClickStyleTab" @keydown.left.prevent="switchClickStyleTab">{{ side.label }}</button></div>
+              <div class="click-effect-tabs" role="tablist" :aria-label="t('editor.mouseButtonStyle')"><button v-for="side in clickEffectSides" :key="side.value" :id="`click-style-tab-${side.value}`" role="tab" :aria-selected="cursorPreviewSide === side.value" :aria-controls="`click-style-panel-${side.value}`" :tabindex="cursorPreviewSide === side.value ? 0 : -1" :class="{ active: cursorPreviewSide === side.value }" @click="cursorPreviewSide = side.value" @keydown.right.prevent="switchClickStyleTab" @keydown.left.prevent="switchClickStyleTab">{{ side.label }}</button></div>
               <section v-for="side in clickEffectSides.filter(side => side.value === cursorPreviewSide)" :key="side.value" :id="`click-style-panel-${side.value}`" role="tabpanel" :aria-labelledby="`click-style-tab-${side.value}`" class="click-effect-settings">
-                <div class="effect-heading"><h3>{{ side.label }}效果</h3><label class="check"><input type="checkbox" v-model="project.cursor.clickEffects[side.value].enabled" @pointerdown="remember"><span class="sr-only">启用{{ side.label }}效果</span></label></div>
-                <label><span class="parameter-label">样式</span><select aria-label="样式" v-model="project.cursor.clickEffects[side.value].style" @focus="remember"><option value="ring">扩散圆环</option><option value="filled">实心高亮</option><option value="pulse">脉冲圆环</option></select></label>
-                <div class="field-pair"><label><span class="parameter-label">颜色</span><input type="color" v-model="project.cursor.clickEffects[side.value].color" @focus="remember"></label><ParameterBar  label="大小"  v-model="project.cursor.clickEffects[side.value].size" min="4" max="256" @focus="remember" /></div>
-                <div class="field-pair"><ParameterBar  label="时长" input-label="时长（秒）" unit="s"  v-model="project.cursor.clickEffects[side.value].duration" min="0.05" max="5" step="0.05" @focus="remember" /><ParameterBar  label="不透明度"  v-model="project.cursor.clickEffects[side.value].opacity" min="0" max="1" step="0.05" @focus="remember" /></div>
+                <div class="effect-heading"><h3>{{ t('editor.sideEffect', { side: side.label }) }}</h3><label class="check"><input type="checkbox" v-model="project.cursor.clickEffects[side.value].enabled" @pointerdown="remember"><span class="sr-only">{{ t('editor.enableSideEffect', { side: side.label }) }}</span></label></div>
+                <label><span class="parameter-label">{{ t('editor.style') }}</span><select :aria-label="t('editor.style')" v-model="project.cursor.clickEffects[side.value].style" @focus="remember"><option value="ring">{{ t('editor.expandingRing') }}</option><option value="filled">{{ t('editor.filledHighlight') }}</option><option value="pulse">{{ t('editor.pulsingRing') }}</option></select></label>
+                <div class="field-pair"><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.clickEffects[side.value].color" @focus="remember"></label><ParameterBar  :label="t('editor.size')"  v-model="project.cursor.clickEffects[side.value].size" min="4" max="256" @focus="remember" /></div>
+                <div class="field-pair"><ParameterBar  :label="t('editor.duration')" :input-label="t('editor.durationS')" unit="s"  v-model="project.cursor.clickEffects[side.value].duration" min="0.05" max="5" step="0.05" @focus="remember" /><ParameterBar  :label="t('editor.opacity')"  v-model="project.cursor.clickEffects[side.value].opacity" min="0" max="1" step="0.05" @focus="remember" /></div>
               </section>
             </template>
 
@@ -107,8 +107,8 @@
           </div>
           <div v-else-if="inspector === 'keys'" class="inspector-body shortcut-properties">
             
-            <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">画面显示快捷键提示</span></label>
-            <div class="shortcut-style-grid" role="group" aria-label="快捷键风格">
+            <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
+            <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
               <button v-for="style in shortcutStyles" :key="style.value" class="shortcut-style-card" :class="{ active: (project.cursor.keyHintStyle || 'dark') === style.value }" :aria-label="style.label" :aria-pressed="(project.cursor.keyHintStyle || 'dark') === style.value" @click="chooseShortcutStyle(style.value)">
                 <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
                 <span>{{ style.label }}<Check v-if="(project.cursor.keyHintStyle || 'dark') === style.value" :size="13" /></span>
@@ -117,58 +117,58 @@
           </div>
         </aside>
       </div>
-        <div class="timeline-resizer" role="separator" aria-label="调整时间轴高度" aria-orientation="horizontal" @pointerdown="resizeTimeline"><Minus class="divider-line" :size="22" /></div>
-      <section class="timeline" :style="{ '--timeline-height': `${timelineHeight}px` }" aria-label="可视化编辑时间轴">
-        <div class="timeline-toolbar"><output class="timeline-timecode" aria-label="当前时间与总时长"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span></output><div class="preview-toolstrip" aria-label="预览编辑工具">
+        <div class="timeline-resizer" role="separator" :aria-label="t('editor.resizeTimelineHeight')" aria-orientation="horizontal" @pointerdown="resizeTimeline"><Minus class="divider-line" :size="22" /></div>
+      <section class="timeline" :style="{ '--timeline-height': `${timelineHeight}px` }" :aria-label="t('editor.editingTimeline')">
+        <div class="timeline-toolbar"><output class="timeline-timecode" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span></output><div class="preview-toolstrip" :aria-label="t('editor.previewTools')">
           <div class="preview-tools">
-            <div class="tool-group" role="toolbar" aria-label="画面编辑工具">
-            <button title="在播放指示器处分割缩放片段" aria-label="分割缩放片段" :disabled="!splitCameraTarget || exporting" @click="splitSelectedCamera"><Scissors :size="15" /></button>
-            <button title="预览" aria-label="预览" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="15" /><span>预览</span></button>
-            <button title="框选放大" aria-label="框选放大" :class="{ active: tool === 'zoom' }" @click="setTool('zoom')"><Scan :size="15" /><span>框选放大</span></button>
-            <button title="添加文字" aria-label="添加文字" :class="{ active: tool === 'text' }" @click="setTool('text')"><Type :size="15" /><span>文字</span></button>
+            <div class="tool-group" role="toolbar" :aria-label="t('editor.frameTools')">
+            <button :title="t('editor.splitTheZoomClipAt')" :aria-label="t('editor.splitZoomClip')" :disabled="!splitCameraTarget || exporting" @click="splitSelectedCamera"><Scissors :size="15" /></button>
+            <button :title="t('editor.preview')" :aria-label="t('editor.preview')" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="15" /><span>{{ t('editor.preview') }}</span></button>
+            <button :title="t('editor.zoomArea')" :aria-label="t('editor.zoomArea')" :class="{ active: tool === 'zoom' }" @click="setTool('zoom')"><Scan :size="15" /><span>{{ t('editor.zoomArea') }}</span></button>
+            <button :title="t('editor.addText')" :aria-label="t('editor.addText')" :class="{ active: tool === 'text' }" @click="setTool('text')"><Type :size="15" /><span>{{ t('editor.text') }}</span></button>
             </div>
             <div class="preview-options">
-            <button title="属性面板" aria-label="属性" class="properties-toggle" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
+            <button :title="t('editor.propertiesPanel')" :aria-label="t('editor.properties')" class="properties-toggle" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
             </div>
           </div>
-        </div><div class="timeline-right-controls"><div class="timeline-history" role="group" aria-label="撤销与重做"><button title="撤销 · Ctrl + Z" aria-label="撤销" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="14" /></button><button title="重做 · Ctrl + Shift + Z" aria-label="重做" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="14" /></button></div><label title="时间轴缩放"><input aria-label="时间轴缩放" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
-        <div class="track-column-resizer" role="separator" tabindex="0" aria-label="调整轨道名称栏宽度" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" title="拖动调整名称栏宽度，双击复位" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(112)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
+        </div><div class="timeline-right-controls"><div class="timeline-history" role="group" :aria-label="t('editor.undoAndRedo')"><button :title="t('editor.undoCtrlZ')" :aria-label="t('editor.undo')" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="14" /></button><button :title="t('editor.redoCtrlShiftZ')" :aria-label="t('editor.redo')" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="14" /></button></div><label :title="t('editor.timelineZoom')"><input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
+        <div class="track-column-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrackNameColumn')" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" :title="t('editor.dragToResizeTheName')" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(112)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
         <div ref="timelineRuler" class="timeline-ruler-viewport" :style="{ width: timelineViewport ? `${timelineViewport}px` : '100%' }" @wheel.prevent="timelineWheel"><div :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
           <div class="track ruler"><div class="track-label" aria-hidden="true"></div><div class="track-content" @pointerdown="scrub"><i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" /><span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span><div class="playhead" :style="playheadStyle" /></div></div>
         </div></div>
-        <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" title="拖拽空白处框选；Ctrl / Shift 加选" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel"><div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
+        <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" :title="t('editor.dragOnEmptySpaceTo')" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel"><div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
 
-          <div v-for="row in rows" :key="row.kind" :data-track="row.kind" class="track" :class="[row.kind, { 'track-disabled': !trackEnabled(row.kind) }]" :style="{ height: `${trackHeight(row.kind)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="`${trackEnabled(row.kind) ? '隐藏' : '显示'}${row.name}效果`" :title="`${row.name} · ${trackEnabled(row.kind) ? '已启用，点击停用' : '已停用，点击启用'}`" :aria-pressed="trackEnabled(row.kind)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleTrack(row.kind)"><component :is="trackIcons[row.kind]" :size="14" /><span>{{ row.name }}</span></button><div class="track-content">
+          <div v-for="row in rows" :key="row.kind" :data-track="row.kind" class="track" :class="[row.kind, { 'track-disabled': !trackEnabled(row.kind) }]" :style="{ height: `${trackHeight(row.kind)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="t('editor.toggleTrackEffect', { action: trackEnabled(row.kind) ? t('editor.hide') : t('editor.show'), name: row.name })" :title="`${row.name} · ${trackEnabled(row.kind) ? t('editor.onClickToTurnOff') : t('editor.offClickToTurnOn')}`" :aria-pressed="trackEnabled(row.kind)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleTrack(row.kind)"><component :is="trackIcons[row.kind]" :size="14" /><span>{{ row.name }}</span></button><div class="track-content">
             <button v-for="item in row.items" :key="item.id" class="timeline-clip" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
               <i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle left" @pointerdown.stop="clipDown($event, row.kind, item.id, 'start')" /><span><MoveRight v-if="row.kind === 'motions'" :size="14" /><template v-else>{{ item.label }}</template></span><i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle right" @pointerdown.stop="clipDown($event, row.kind, item.id, 'end')" />
-            </button><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="`调整${row.name}轨道高度`" aria-orientation="horizontal" :title="`拖动调整${row.name}轨道高度，双击复位`" @pointerdown.stop="resizeTrack($event, row.kind)" @dblclick="resetTrackHeight(row.kind)" @keydown.up.prevent="setTrackHeight(row.kind, trackHeight(row.kind) - 4)" @keydown.down.prevent="setTrackHeight(row.kind, trackHeight(row.kind) + 4)" /></div>
-          <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><div class="track-label" :title="audio.label"><AudioLines :size="14" /><span>{{ audio.label }}</span></div><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :title="`${audio.label} · ${clock(duration)} · 素材音轨 ${audio.index + 1}`"><AudioLines :size="13" /><span>{{ audio.label }}</span></div><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="`调整${audio.label}轨道高度`" aria-orientation="horizontal" title="拖动调整音频轨道高度，双击复位" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
-          <div v-if="!audioTracks.length" class="track audio empty-audio" data-track="audio-empty" :style="{ height: `${trackHeight('audio-empty')}px` }"><div class="track-label"><AudioLines :size="14" /><span>音频</span></div><div class="track-content"><span>未录制音频</span></div><div class="track-height-resizer" role="separator" tabindex="0" aria-label="调整音频轨道高度" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, 'audio-empty')" @dblclick="resetTrackHeight('audio-empty')" @keydown.up.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') - 4)" @keydown.down.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') + 4)" /></div>
-          <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }"><div class="track-label"><Monitor :size="14" /><span>屏幕</span></div><div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)"><div class="filmstrip"><img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="`点击画面 ${clock(thumb.time)}`" draggable="false"><span v-if="!thumbnails.length">{{ project.name }} · {{ clock(duration) }}</span></div><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" aria-label="调整屏幕轨道高度" aria-orientation="horizontal" title="拖动调整屏幕轨道高度，双击复位" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" @keydown.up.prevent="setTrackHeight('footage', trackHeight('footage') - 4)" @keydown.down.prevent="setTrackHeight('footage', trackHeight('footage') + 4)" /></div>
+            </button><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" :title="t('editor.dragResizeTrack', { name: row.name })" @pointerdown.stop="resizeTrack($event, row.kind)" @dblclick="resetTrackHeight(row.kind)" @keydown.up.prevent="setTrackHeight(row.kind, trackHeight(row.kind) - 4)" @keydown.down.prevent="setTrackHeight(row.kind, trackHeight(row.kind) + 4)" /></div>
+          <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><div class="track-label" :title="audio.label"><AudioLines :size="14" /><span>{{ audio.label }}</span></div><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :title="t('editor.audioTrackTip', { label: audio.label, duration: clock(duration), index: audio.index + 1 })"><AudioLines :size="13" /><span>{{ audio.label }}</span></div><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: audio.label })" aria-orientation="horizontal" :title="t('editor.dragToResizeTheAudio')" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
+          <div v-if="!audioTracks.length" class="track audio empty-audio" data-track="audio-empty" :style="{ height: `${trackHeight('audio-empty')}px` }"><div class="track-label"><AudioLines :size="14" /><span>{{ t('editor.audio') }}</span></div><div class="track-content"><span>{{ t('editor.noAudioRecorded') }}</span></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeAudioTrackHeight')" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, 'audio-empty')" @dblclick="resetTrackHeight('audio-empty')" @keydown.up.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') - 4)" @keydown.down.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') + 4)" /></div>
+          <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }"><div class="track-label"><Monitor :size="14" /><span>{{ t('editor.screen') }}</span></div><div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)"><div class="filmstrip"><img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false"><span v-if="!thumbnails.length">{{ project.name }} · {{ clock(duration) }}</span></div><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeScreenTrackHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeTheScreen')" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" @keydown.up.prevent="setTrackHeight('footage', trackHeight('footage') - 4)" @keydown.down.prevent="setTrackHeight('footage', trackHeight('footage') + 4)" /></div>
         </div><div v-if="marqueeStyle" class="timeline-marquee" :style="marqueeStyle" /></div>
       </section>
     </template>
-    <footer class="editor-statusbar" aria-label="编辑器总状态栏">
+    <footer class="editor-statusbar" :aria-label="t('editor.editorStatusBar')">
       <div class="status-feedback" :class="{ error: messageError && message }" role="status" :title="message || toolHint">
         <LoaderCircle v-if="busy || exporting || savingDraft" class="spin" :size="13" /><CircleCheck v-else-if="!messageError" :size="13" /><CircleAlert v-else :size="13" />
-        <span v-if="busy || exporting">{{ busy ? '正在加载素材…' : `正在导出 ${Math.floor(exportProgress * 100)}%` }}</span><span v-else-if="message">{{ message }}</span><span v-else>{{ project ? toolHint : '就绪 · 打开录屏开始编辑' }}</span>
-        <button v-if="message" aria-label="关闭提示" @click="message = ''; messageError = false"><X :size="12" /></button>
+        <span v-if="busy || exporting">{{ busy ? t('editor.loadingSource') : t('editor.exportingPercent', { percent: Math.floor(exportProgress * 100) }) }}</span><span v-else-if="message">{{ message }}</span><span v-else>{{ project ? toolHint : t('editor.readyOpenARecordingTo') }}</span>
+        <button v-if="message" :aria-label="t('editor.dismissMessage')" @click="message = ''; messageError = false"><X :size="12" /></button>
       </div>
-      <span v-if="selectedItems.length" class="selection-summary">已选 {{ selectedItems.length }}<button title="清除选择 · Esc" aria-label="清除选择" @click="clearSelection"><X :size="12" /></button></span>
+      <span v-if="selectedItems.length" class="selection-summary">{{ t('editor.selectedCount', { count: selectedItems.length }) }}<button :title="t('editor.clearSelectionEsc')" :aria-label="t('editor.clearSelection')" @click="clearSelection"><X :size="12" /></button></span>
       <div v-if="project" class="status-metrics">
-        <span class="status-time" title="当前时间 / 总时长"><Clock3 :size="12" />{{ clock(time) }} / {{ clock(duration) }}</span>
-        <span class="status-source" title="原始素材尺寸和帧率">{{ project.source.width }} × {{ project.source.height }} · {{ project.source.fps.toFixed(0) }} fps</span>
-        <span class="status-preview" title="预览清晰度，与导出设置独立">预览 {{ previewQuality === 'source' ? '原始' : `${previewQuality}p` }}</span>
-        <span class="status-camera" title="当前画面放大倍率"><ZoomIn :size="12" />{{ overviewZoom.toFixed(2) }}×</span>
+        <span class="status-time" :title="t('editor.currentTimeTotalDuration')"><Clock3 :size="12" />{{ clock(time) }} / {{ clock(duration) }}</span>
+        <span class="status-source" :title="t('editor.sourceSizeAndFrameRate')">{{ project.source.width }} × {{ project.source.height }} · {{ project.source.fps.toFixed(0) }} fps</span>
+        <span class="status-preview" :title="t('editor.previewQualityIndependentOfExport')">{{ t('editor.previewLabel', { quality: previewQuality === 'source' ? t('editor.source') : `${previewQuality}p` }) }}</span>
+        <span class="status-camera" :title="t('editor.currentZoomLevel')"><ZoomIn :size="12" />{{ overviewZoom.toFixed(2) }}×</span>
       </div>
-      <span v-if="project" class="status-save" :class="{ pending: dirty && !draftSaved }"><span class="save-dot" />{{ savingDraft ? '自动保存中' : dirty ? draftSaved ? '已自动保存' : '更改待保存' : '工程就绪' }}</span>
-      <span class="status-shortcuts" title="Ctrl + 滚轮缩放时间轴；滚轮前后移动；方向键逐帧，Shift + 方向键移动 1 秒；Ctrl + S 保存"><Keyboard :size="13" />快捷键</span>
+      <span v-if="project" class="status-save" :class="{ pending: dirty && !draftSaved }"><span class="save-dot" />{{ savingDraft ? t('editor.autosaving') : dirty ? draftSaved ? t('editor.autosaved') : t('editor.unsavedChanges') : t('editor.projectReady') }}</span>
+      <span class="status-shortcuts" :title="t('editor.ctrlScrollZoomsTheTimeline')"><Keyboard :size="13" />{{ t('editor.shortcuts') }}</span>
     </footer>
-    <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" aria-label="屏幕轨道大图预览" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">正在读取画面…</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
+    <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" :aria-label="t('editor.screenTrackPreview')" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">{{ t('editor.loadingFrame') }}</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
     <div v-if="exportDialog || exporting" class="editor-modal-backdrop"><div class="editor-modal">
-      <h2>{{ exporting ? '正在导出' : '导出 MP4' }}</h2>
-      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? '· 正在完成编码与音频合并…' : '· 正在逐帧渲染' }}</p><p class="muted">导出包含当前鼠标、镜头和文字效果。4K 素材的处理时间会更长。</p><button @click="abortExport">取消导出</button></template>
-      <template v-else><label><span class="parameter-label">分辨率</span><select v-model="exportResolution"><option value="source">原始尺寸</option><option value="1080">1080p</option><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></select></label><label><span class="parameter-label">帧率</span><select v-model.number="exportFps"><option :value="24">24 fps</option><option :value="30">30 fps</option><option :value="60">60 fps</option></select></label><label><span class="parameter-label">音频</span><select v-model="exportAudio"><option value="mix">混合系统音频与麦克风</option><option value="separate">保留独立音轨</option><option value="none">无音频</option></select></label><p class="muted">保持原始宽高比。工程和录屏素材单独保存，导出不会修改素材。</p><div class="header-actions"><button @click="exportDialog = false">取消</button><button class="primary" @click="runExport">选择位置并导出</button></div></template>
+      <h2>{{ exporting ? t('editor.exporting') : t('editor.exportMp4') }}</h2>
+      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t('editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}</p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
+      <template v-else><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option value="source">{{ t('editor.sourceSize') }}</option><option value="1080">1080p</option><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option :value="24">24 fps</option><option :value="30">30 fps</option><option :value="60">60 fps</option></select></label><label><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p class="muted">{{ t('editor.keepsTheOriginalAspectRatio') }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
     </div></div>
   </section>
 </template>
@@ -181,8 +181,9 @@ import { Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, 
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
+import { t } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
-import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
+import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
 import { clamp, makeId, validateProject, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
@@ -234,8 +235,8 @@ function syncTimelineRuler() { if (timelineRuler.value && timelineScroll.value) 
 const timelineViewport = ref(0)
 let timelineObserver: ResizeObserver | undefined
 const shortcutStyles: { value: ShortcutStyle; label: string }[] = [
-  { value: 'dark', label: '深色胶囊' }, { value: 'keycaps-dark', label: '深色键帽' },
-  { value: 'keycaps-light', label: '浅色键帽' }, { value: 'minimal', label: '极简文字' },
+  { value: 'dark', label: t('editor.darkPill') }, { value: 'keycaps-dark', label: t('editor.darkKeycaps') },
+  { value: 'keycaps-light', label: t('editor.lightKeycaps') }, { value: 'minimal', label: t('editor.minimalText') },
 ]
 function chooseShortcutStyle(style: ShortcutStyle) {
   if (!project.value || exporting.value || project.value.cursor.keyHintStyle === style) return
@@ -251,7 +252,7 @@ function drawStyleSample(element: unknown, style: ShortcutStyle) {
     if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); ctx.scale(1.6, 1.6); drawShortcutHint(ctx, ['Ctrl+C'], style, width / 1.6, height / 1.6) }
   })
 }
-const clickEffectSides = [{ value: 'left' as const, label: '左键' }, { value: 'right' as const, label: '右键' }]
+const clickEffectSides = [{ value: 'left' as const, label: t('editor.leftButton') }, { value: 'right' as const, label: t('editor.rightButton') }]
 const undoStack = ref<string[]>([]), redoStack = ref<string[]>([])
 const exportDialog = ref(false), exporting = ref(false), exportProgress = ref(0)
 const exportResolution = ref('source'), exportFps = ref(30), exportAudio = ref<'mix' | 'separate' | 'none'>('mix')
@@ -269,7 +270,7 @@ const rulerStep = computed(() => { const raw = 110 * duration.value / timelineWi
 const ticks = computed(() => Array.from({ length: Math.floor(duration.value / rulerStep.value) + 1 }, (_, i) => i * rulerStep.value))
 const minorTicks = computed(() => Array.from({ length: Math.min(10000, Math.floor(duration.value / (rulerStep.value / 10))) + 1 }, (_, i) => i * rulerStep.value / 10).filter((_, i) => i % 10 !== 0))
 function rulerTime(seconds: number) { const fps = Math.round(project.value?.source.fps || 30), frames = Math.round(seconds * fps), sec = Math.floor(frames / fps); return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60, frames % fps].map(n => String(n).padStart(2, '0')).join(':') }
-const toolHint = computed(() => ({ select: '点击时间轴定位操作', zoom: '拖拽框选区域，再调整倍率与时长', text: '点击画面放置文字' })[tool.value])
+const toolHint = computed(() => ({ select: t('editor.clickTheTimelineToJump'), zoom: t('editor.dragToSelectAnArea'), text: t('editor.clickThePictureToPlace') })[tool.value])
 const selectionBox = computed(() => {
   const d = drawing.value
   return d && tool.value === 'zoom' ? { left: `${Math.min(d.start.x, d.end.x) * 100}%`, top: `${Math.min(d.start.y, d.end.y) * 100}%`, width: `${Math.abs(d.end.x - d.start.x) * 100}%`, height: `${Math.abs(d.end.y - d.start.y) * 100}%` } : null
@@ -280,7 +281,7 @@ const selectedClick = computed(() => selection.value?.kind === 'clicks' ? mouseE
 const selectedMotion = computed(() => selection.value?.kind === 'motions' ? project.value?.motions.find(x => x.id === selection.value!.id) : undefined)
 const selectedCamera = computed(() => selection.value?.kind === 'cameras' ? project.value?.cameras.find(x => x.id === selection.value!.id) : undefined)
 const cameraEditing = computed(() => cropEditing.value && selectedItems.value.length <= 1 && !marquee.value && tool.value === 'select' && !playing.value && !exporting.value && project.value?.trackVisibility?.cameras !== false ? selectedCamera.value : undefined)
-const cropCorners: { handle: CropHandle; label: string }[] = [{ handle: 'nw', label: '左上' }, { handle: 'ne', label: '右上' }, { handle: 'sw', label: '左下' }, { handle: 'se', label: '右下' }]
+const cropCorners: { handle: CropHandle; label: string }[] = [{ handle: 'nw', label: t('editor.topLeft') }, { handle: 'ne', label: t('editor.topRight') }, { handle: 'sw', label: t('editor.bottomLeft') }, { handle: 'se', label: t('editor.bottomRight') }]
 const cropBoxStyle = computed(() => {
   const camera = cameraEditing.value
   if (!camera) return null
@@ -291,14 +292,14 @@ const selectedAnnotation = computed(() => selection.value?.kind === 'annotations
 const selectedKey = computed(() => selection.value?.kind === 'keys' ? keyboardMarkers.value.find(x => x.id === selection.value!.id) : undefined)
 const selectedClip = computed(() => selectedMotion.value || selectedCamera.value || selectedAnnotation.value)
 const selectedItem = computed(() => selectedClick.value || selectedClip.value || selectedKey.value)
-const selectedLabel = computed(() => ({ clicks: '鼠标点击', motions: '鼠标运动', cameras: '镜头缩放', annotations: '文字标注', keys: '快捷键' })[selection.value?.kind || 'clicks'])
+const selectedLabel = computed(() => ({ clicks: t('editor.mouseClick'), motions: t('editor.cursorMotion'), cameras: t('editor.cameraZoom'), annotations: t('editor.textCaption'), keys: t('editor.shortcuts') })[selection.value?.kind || 'clicks'])
 const selectionDetails = computed(() => {
   const details: { label: string; value: string }[] = []
   const add = (label: string, value: string) => details.push({ label, value })
   if (selectedItems.value.length > 1) {
-    for (const [kind, label] of [['cameras', '缩放'], ['clicks', '鼠标'], ['keys', '快捷键'], ['annotations', '文字']] as const) {
+    for (const [kind, label] of [['cameras', t('editor.zoom')], ['clicks', t('editor.cursor')], ['keys', t('editor.shortcuts')], ['annotations', t('editor.text')]] as const) {
       const count = selectedItems.value.filter(item => item.kind === kind).length
-      if (count) add(label, `${count} 个`)
+      if (count) add(label, t('editor.countUnit', { count }))
     }
     return details
   }
@@ -306,21 +307,21 @@ const selectionDetails = computed(() => {
   if (!item) {
     const p = project.value
     if (p) {
-      add('名称', p.name)
-      add('时长', clock(p.source.duration))
-      add('分辨率', `${p.source.width} × ${p.source.height}`)
-      add('帧率', `${p.source.fps.toFixed(2).replace(/\.?0+$/, '')} fps`)
+      add(t('editor.name'), p.name)
+      add(t('editor.duration'), clock(p.source.duration))
+      add(t('editor.resolution'), `${p.source.width} × ${p.source.height}`)
+      add(t('editor.frameRate'), `${p.source.fps.toFixed(2).replace(/\.?0+$/, '')} fps`)
     }
     return details
   }
-  add('来源', 'origin' in item ? item.origin === 'auto' ? '自动' : '手动' : '录制事件')
-  if ('enabled' in item) add('状态', item.enabled ? '已启用' : '已停用')
+  add(t('editor.origin'), 'origin' in item ? item.origin === 'auto' ? t('editor.automatic') : t('editor.manual') : t('editor.recordedEvent'))
+  if ('enabled' in item) add(t('editor.status'), item.enabled ? t('editor.on') : t('editor.off'))
   const key = selectedKey.value, click = selectedClick.value, clip = selectedClip.value, camera = selectedCamera.value, annotation = selectedAnnotation.value
-  if (key) { add('快捷键', formatShortcut(key.key)); add('按下', clock(key.time)); add('弹起', clock(key.end)); add('持续', `${Math.round((key.end - key.time) * 1000)} ms`) }
-  if (click) { add('操作', clickLabel(click)); if (click.end !== undefined) add('持续', `${Math.round((click.end - click.time) * 1000)} ms`); if (click.delta) add('滚动量', String(click.delta)); add('时间', clock(click.time)); add('位置 X', `${(click.x * 100).toFixed(1)}%`); add('位置 Y', `${(click.y * 100).toFixed(1)}%`) }
-  if (clip) { add('开始', clock(clip.start)); add('结束', clock(clip.end)); add('时长', `${(clip.end - clip.start).toFixed(2)} s`) }
-  if (camera) { add('中心 X', `${(camera.x * 100).toFixed(1)}%`); add('中心 Y', `${(camera.y * 100).toFixed(1)}%`); add('放大倍率', `${camera.zoom.toFixed(2)}×`); add('放大过渡', `${Math.round(camera.transitionIn * 1000)} ms`); add('缩回过渡', `${Math.round(camera.transitionOut * 1000)} ms`) }
-  if (annotation) { add('文字', annotation.text); add('字号', `${annotation.fontSize} px`); add('颜色', annotation.color) }
+  if (key) { add(t('editor.shortcuts'), formatShortcut(key.key)); add(t('editor.pressed'), clock(key.time)); add(t('editor.released'), clock(key.end)); add(t('editor.heldFor'), `${Math.round((key.end - key.time) * 1000)} ms`) }
+  if (click) { add(t('editor.action'), clickLabel(click)); if (click.end !== undefined) add(t('editor.heldFor'), `${Math.round((click.end - click.time) * 1000)} ms`); if (click.delta) add(t('editor.scrollAmount'), String(click.delta)); add(t('editor.time'), clock(click.time)); add(t('editor.positionX'), `${(click.x * 100).toFixed(1)}%`); add(t('editor.positionY'), `${(click.y * 100).toFixed(1)}%`) }
+  if (clip) { add(t('editor.start'), clock(clip.start)); add(t('editor.end'), clock(clip.end)); add(t('editor.duration'), `${(clip.end - clip.start).toFixed(2)} s`) }
+  if (camera) { add(t('editor.centreX'), `${(camera.x * 100).toFixed(1)}%`); add(t('editor.centreY'), `${(camera.y * 100).toFixed(1)}%`); add(t('editor.zoomLevel'), `${camera.zoom.toFixed(2)}×`); add(t('editor.zoomInTransition'), `${Math.round(camera.transitionIn * 1000)} ms`); add(t('editor.zoomOutTransition'), `${Math.round(camera.transitionOut * 1000)} ms`) }
+  if (annotation) { add(t('editor.text'), annotation.text); add(t('editor.fontSize'), `${annotation.fontSize} px`); add(t('editor.colour'), annotation.color) }
   return details
 })
 
@@ -347,10 +348,10 @@ const rows = computed(() => {
   const p = project.value!
   const clip = (x: { id: string; start: number; end: number; enabled: boolean; origin: string }, label: string) => ({ ...x, label, marker: false, markerColor: '' })
   return [
-    { kind: 'cameras' as TrackKind, name: '缩放', color: '#a78bfa', items: p.cameras.map(x => clip(x, `${x.zoom.toFixed(1)}×`)) },
-    { kind: 'clicks' as TrackKind, name: '鼠标', color: '#5f93ff', items: mouseEventsForTrack.value.map(x => ({ ...x, start: x.time, end: x.time, label: clickLabel(x), marker: true, markerColor: mouseTrackColor(x) })) },
-    { kind: 'keys' as TrackKind, name: '快捷键', color: '#f0c575', items: keyboardMarkers.value.map(x => ({ ...x, start: x.time, end: x.end, enabled: true, origin: 'source', label: formatShortcut(x.key), marker: true, markerColor: isModifier(x.key) ? '#91b4d9' : '' })) },
-    { kind: 'annotations' as TrackKind, name: '文字', color: '#f28cb9', items: p.annotations.map(x => clip(x, x.text)) },
+    { kind: 'cameras' as TrackKind, name: t('editor.zoom'), color: '#a78bfa', items: p.cameras.map(x => clip(x, `${x.zoom.toFixed(1)}×`)) },
+    { kind: 'clicks' as TrackKind, name: t('editor.cursor'), color: '#5f93ff', items: mouseEventsForTrack.value.map(x => ({ ...x, start: x.time, end: x.time, label: clickLabel(x), marker: true, markerColor: mouseTrackColor(x) })) },
+    { kind: 'keys' as TrackKind, name: t('editor.shortcuts'), color: '#f0c575', items: keyboardMarkers.value.map(x => ({ ...x, start: x.time, end: x.end, enabled: true, origin: 'source', label: formatShortcut(x.key), marker: true, markerColor: isModifier(x.key) ? '#91b4d9' : '' })) },
+    { kind: 'annotations' as TrackKind, name: t('editor.text'), color: '#f28cb9', items: p.annotations.map(x => clip(x, x.text)) },
   ]
 })
 function readTrackHeights(): Record<string, number> {
@@ -414,8 +415,8 @@ function clipWheel(e: WheelEvent, kind: TrackKind, id: string) {
 function sourceAudioTracks(info: EditorSourceInfo) {
   const tracks = Array.isArray(info.capture?.audioTracks) ? info.capture.audioTracks : []
   return Array.from({ length: info.audioTracks }, (_, index) => {
-    const label = String((tracks[index] as { label?: string } | undefined)?.label || `音轨 ${index + 1}`)
-    return { index, label: label === 'system' ? '系统音频' : label === 'microphone' ? '麦克风' : label }
+    const label = String((tracks[index] as { label?: string } | undefined)?.label || t('editor.audioTrackN', { index: index + 1 }))
+    return { index, label: label === 'system' ? t('editor.systemAudio') : label === 'microphone' ? t('editor.microphone') : label }
   })
 }
 function notify(text: string, error = false) { message.value = text; messageError.value = error }
@@ -510,7 +511,7 @@ function applyAnimationSettings(scope: 'selected' | 'all') {
     draftFields.value = new Set([...draftFields.value].filter(key => !fields.includes(key)))
     selectedItems.value = selectedItems.value.filter(item => item.kind === 'keys' ? next.originalKeys.some(key => key.id === item.id) : next[item.kind].some(clip => clip.id === item.id))
     selection.value = selectedItems.value.find(item => item.id === selection.value?.id && item.kind === selection.value.kind) || selectedItems.value[0] || null
-    notify(scope === 'selected' ? '已应用到所选片段，其他片段保持原样。' : '已更新当前类型的自动片段，手动修改已保留。')
+    notify(scope === 'selected' ? t('editor.appliedToTheSelectedClips') : t('editor.updatedTheAutomaticClipsOf'))
     paint()
   } catch (error) { notify(String(error), true) }
 }
@@ -645,7 +646,7 @@ function paint() {
   }
 }
 function onVideoReady() { videoReady.value = true; if (video.value) presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint(); generateThumbnails() }
-function videoError() { videoReady.value = false; notify('视频无法解码。请使用新录制的 H.264 MP4 素材。', true) }
+function videoError() { videoReady.value = false; notify(t('editor.theVideoCannotBeDecoded'), true) }
 function finishCropEditing() {
   const clip = cameraEditing.value
   cropEditing.value = false
@@ -703,7 +704,7 @@ function canvasUp(e: PointerEvent) {
     else { p.cameras.push(c); selection.value = { kind: 'cameras', id: c.id } }
   } else {
     const start = Math.min(time.value, duration.value - 0.01)
-    const c = { id: makeId(), start, end: Math.min(duration.value, start + 3), ...b, text: '在这里输入标注', color: '#ffffff', fontSize: 36, origin: 'manual' as const, enabled: true }
+    const c = { id: makeId(), start, end: Math.min(duration.value, start + 3), ...b, text: t('editor.typeYourCaptionHere'), color: '#ffffff', fontSize: 36, origin: 'manual' as const, enabled: true }
     p.annotations.push(c); selection.value = { kind: 'annotations', id: c.id }
   }
   drawing.value = null; tool.value = 'select'; cropEditing.value = !!selectedCamera.value; navigationExpanded.value = true; paint()
@@ -832,7 +833,7 @@ async function flushAutosave() {
     const p = validateProject(project.value), snapshot = JSON.stringify(project.value)
     await saveProjectFile(`${p.source.path}.autosave.shibacast.json`, p)
     draftSaved.value = snapshot === JSON.stringify(project.value)
-  } catch (e) { notify(`自动保存未完成：${String(e)}`, true) }
+  } catch (e) { notify(t('editor.autosaveFailed', { error: String(e) }), true) }
   finally { savingDraft.value = false }
 }
 async function loadVideo(path: string) {
@@ -852,8 +853,8 @@ async function loadVideo(path: string) {
       try { const value = validateProject(await loadProjectFile(candidate)); if (value.source.path === source.path) { next = value; restored = true; break } } catch { /* No saved project yet. */ }
     }
     if (generation !== loadGeneration || unmounted) return
-    next.source.audioTracks = source.audioTracks; projectPath.value = defaultPath; await installProject(next); notify(restored ? '已恢复保存的工程。' : '已生成自动动画。')
-  } catch (e) { if (generation === loadGeneration) notify(`读取录屏失败：${String(e)}`, true) }
+    next.source.audioTracks = source.audioTracks; projectPath.value = defaultPath; await installProject(next); notify(restored ? t('editor.restoredTheSavedProject') : t('editor.automaticAnimationCreated'))
+  } catch (e) { if (generation === loadGeneration) notify(t('editor.loadFailed', { error: String(e) }), true) }
   finally { if (generation === loadGeneration) busy.value = false }
 }
 async function installProject(p: EditorProject) {
@@ -862,9 +863,9 @@ async function installProject(p: EditorProject) {
   suppressWatch = true; cropEditing.value = false; timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; exportFps.value = p.source.fps > 30 ? 60 : 30
   nextTick(() => { suppressWatch = false; if (video.value?.readyState && video.value.readyState >= 2) { video.value.currentTime = 0; onVideoReady() } })
 }
-async function openVideo() { const path = await open({ title: '选择 ShibaCast 录屏', multiple: false, filters: [{ name: '录屏', extensions: ['mp4', 'mkv'] }] }); if (typeof path === 'string') await loadVideo(path) }
+async function openVideo() { const path = await open({ title: t('editor.chooseAShibacastRecording'), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] }); if (typeof path === 'string') await loadVideo(path) }
 async function openProject() {
-  const path = await open({ title: '打开录屏工程', multiple: false, filters: [{ name: 'ShibaCast 工程', extensions: ['json'] }] })
+  const path = await open({ title: t('editor.openRecordingProject'), multiple: false, filters: [{ name: t('editor.shibacastProject'), extensions: ['json'] }] })
   if (typeof path !== 'string') return
   await flushAutosave(); busy.value = true
   try {
@@ -875,15 +876,17 @@ async function openProject() {
       // 工程只保存视频的路径；视频被移动或改名后，让用户重新指定它的位置。
       if (!String(e).includes('找不到视频文件')) throw e
       const name = p.source.path.split(/[\\/]/).pop() || p.source.path
-      const located = await open({ title: `找不到录屏“${name}”，请选择它现在的位置`, multiple: false, filters: [{ name: '录屏', extensions: ['mp4', 'mkv'] }] })
-      if (typeof located !== 'string') throw new Error(`找不到录屏文件：${p.source.path}`)
+      const located = await open({ title: t('editor.locateRecording', { name }), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] })
+      if (typeof located !== 'string') throw new Error(t('editor.recordingMissing', { path: p.source.path }))
       info = await loadSource(located); p.source.path = info.videoPath; relinked = true
     }
     applyShortcutPlatform(info)
     p.source.audioTracks = sourceAudioTracks(info); projectPath.value = path; await installProject(p)
-    notify(relinked ? '已重新关联录屏文件，保存工程后生效。' : '工程已打开。')
-  } catch (e) { notify(`打开工程失败：${String(e)}`, true) } finally { busy.value = false }
+    notify(relinked ? t('editor.relinkedTheRecordingSaveThe') : t('editor.projectOpened'))
+  } catch (e) { notify(t('editor.openProjectFailed', { error: String(e) }), true) } finally { busy.value = false }
 }
+// 让编辑引擎里的文字（点击名称、报错）也跟随界面语言
+setEngineTranslator((key, _fallback, params) => t(key, params))
 // 快捷键提示里的修饰键名称跟随录制所在的系统；旧录屏没有这项信息时按当前系统处理。
 function applyShortcutPlatform(info: EditorSourceInfo) {
   const recorded = typeof info.capture?.platform === 'string' ? info.capture.platform : null
@@ -893,13 +896,13 @@ async function saveProject() {
   if (!project.value) return
   try {
     const p = validateProject(project.value), snapshot = JSON.stringify(p)
-    const path = await save({ title: '保存录屏工程', defaultPath: projectPath.value || `${p.source.path}.shibacast.json`, filters: [{ name: 'ShibaCast 工程', extensions: ['json'] }] })
+    const path = await save({ title: t('editor.saveRecordingProject'), defaultPath: projectPath.value || `${p.source.path}.shibacast.json`, filters: [{ name: t('editor.shibacastProject'), extensions: ['json'] }] })
     if (!path) return
     projectPath.value = await saveProjectFile(path, p)
     await saveProjectFile(`${p.source.path}.autosave.shibacast.json`, p)
     if (JSON.stringify(project.value) === snapshot) dirty.value = false
-    notify(draftFields.value.size ? '工程已保存；待应用参数尚未提交。' : '工程已保存；原始视频和事件仍保留。')
-  } catch (e) { notify(`保存工程失败：${String(e)}`, true) }
+    notify(draftFields.value.size ? t('editor.projectSavedPendingSettingsHave') : t('editor.projectSavedTheOriginalVideo'))
+  } catch (e) { notify(t('editor.saveProjectFailed', { error: String(e) }), true) }
 }
 async function generateThumbnails() {
   const p = project.value; if (!p) return
@@ -907,7 +910,7 @@ async function generateThumbnails() {
   thumbnailVideo?.removeAttribute('src'); thumbnailVideo = document.createElement('video')
   const v = thumbnailVideo; v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'
   const wait = (event: string, action: () => void) => new Promise<void>((resolve, reject) => {
-    const finish = (ok: boolean) => { clearTimeout(timer); v.removeEventListener(event, done); v.removeEventListener('error', fail); ok ? resolve() : reject(new Error('缩略图解码失败')) }
+    const finish = (ok: boolean) => { clearTimeout(timer); v.removeEventListener(event, done); v.removeEventListener('error', fail); ok ? resolve() : reject(new Error(t('editor.couldNotDecodeThumbnails'))) }
     const done = () => finish(true), fail = () => finish(false), timer = setTimeout(fail, 8000)
     v.addEventListener(event, done, { once: true }); v.addEventListener('error', fail, { once: true }); action()
   })
@@ -928,7 +931,7 @@ async function runExport() {
   if (!project.value) return
   let p: EditorProject
   try { p = validateProject(project.value) } catch (e) { notify(String(e), true); return }
-  const path = await save({ title: '导出 MP4（请选择新的文件名）', defaultPath: p.source.path.replace(/\.[^.]+$/, '') + '-edited.mp4', filters: [{ name: 'MP4 视频', extensions: ['mp4'] }] })
+  const path = await save({ title: t('editor.exportMp4ChooseANew'), defaultPath: p.source.path.replace(/\.[^.]+$/, '') + '-edited.mp4', filters: [{ name: t('editor.mp4Video'), extensions: ['mp4'] }] })
   if (!path) return
   video.value?.pause(); exportDialog.value = false; exporting.value = true; exportProgress.value = 0; exportController = new AbortController()
   const target = Number(exportResolution.value)
@@ -939,8 +942,8 @@ async function runExport() {
   try {
     await prepareCursorImages(p)
     const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: exportAudio.value }, p.source.duration, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
-    notify(`导出完成：${output}`)
-  } catch (e) { notify(exportController.signal.aborted ? '已取消导出，未完成的文件已清理。' : `导出失败：${String(e)}`, !exportController.signal.aborted) }
+    notify(t('editor.exportDone', { path: output }))
+  } catch (e) { notify(exportController.signal.aborted ? t('editor.exportCancelledTheUnfinishedFile') : t('editor.exportFailed', { error: String(e) }), !exportController.signal.aborted) }
   finally { exporting.value = false; exportController = undefined; paint() }
 }
 function abortExport() { exportController?.abort() }

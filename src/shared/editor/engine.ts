@@ -9,7 +9,7 @@ export async function prepareCursorImages(project: EditorProject): Promise<void>
     return new Promise<void>((resolve, reject) => {
       const img = new Image()
       img.onload = () => { pointerImages.set(data, img); resolve() }
-      img.onerror = () => reject(new Error('无法解码录制的鼠标指针图像'))
+      img.onerror = () => reject(new Error(translate('editor.cursorImageFailed', '无法解码录制的鼠标指针图像')))
       img.src = `data:image/png;base64,${data}`
     })
   }))
@@ -45,10 +45,14 @@ const pointMix = (a: Point, b: Point, t: number): Point => ({ x: mix(a.x, b.x, t
 const clickTypes = new Set(['click', 'double_click', 'right_click', 'middle_click', 'x_button1_click', 'x_button2_click'])
 export const clickButton = (event: { button?: string; eventType?: string }) => event.button ?? ({ right_click: 'right', middle_click: 'middle', x_button1_click: 'x_button1', x_button2_click: 'x_button2' }[event.eventType || ''] ?? 'left')
 export const clickLabel = (event: { button?: string; gesture?: string }) => {
-  if (event.gesture === 'wheel-up') return '滚轮上翻'
-  if (event.gesture === 'wheel-down') return '滚轮下翻'
-  const button = ({ left: '左键', right: '右键', middle: '中键', x_button1: '侧键 1', x_button2: '侧键 2' }[clickButton(event)] ?? '鼠标')
-  return button + (event.gesture === 'double' ? '双击' : event.gesture === 'hold' ? '长按' : '单击')
+  if (event.gesture === 'wheel-up') return translate('editor.click.wheelUp', '滚轮上翻')
+  if (event.gesture === 'wheel-down') return translate('editor.click.wheelDown', '滚轮下翻')
+  const id = clickButton(event)
+  const names: Record<string, string> = { left: '左键', right: '右键', middle: '中键', x_button1: '侧键 1', x_button2: '侧键 2' }
+  const button = id in names ? translate(`editor.click.${id}`, names[id]) : translate('editor.click.mouse', '鼠标')
+  if (event.gesture === 'double') return translate('editor.click.double', '{button}双击', { button })
+  if (event.gesture === 'hold') return translate('editor.click.hold', '{button}长按', { button })
+  return translate('editor.click.single', '{button}单击', { button })
 }
 /** Presentation events preserve the original clicks used by capture and camera generation. */
 export function mouseTrackEvents(project: EditorProject): ClickClip[] {
@@ -74,6 +78,12 @@ export function mouseTrackColor(event: ClickClip): string {
   const palette = event.button === 'right' ? ['#f59e0b', '#ffd08a', '#c76b18'] : ['#5f93ff', '#a8ceff', '#3560bb']
   return palette[event.gesture === 'double' ? 1 : event.gesture === 'hold' ? 2 : 0]
 }
+
+// 界面文字翻译函数。引擎不直接依赖界面的多语言模块（测试会单独加载引擎），
+// 由界面在启动时注入；没有注入时使用下面写在代码里的中文。
+let translate = (_key: string, fallback: string, params?: Record<string, string | number>): string =>
+  params ? fallback.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match)) : fallback
+export function setEngineTranslator(fn: (key: string, fallback: string, params?: Record<string, string | number>) => string): void { translate = fn }
 
 // 快捷键提示按“录制所在的系统”显示修饰键名称：macOS 是 Cmd / Option，其它系统是 Win / Alt。
 let macShortcutLabels = false
@@ -143,7 +153,7 @@ export function createProject(source: MediaSource, events: RawMouseEvent[] = [],
     .map((e, i) => ({ id: `source-key-${i}`, time: e.timestamp_ms / 1000, key: e.key,
       isDown: e.is_down ?? e.event_type !== 'key_up' })).sort((a, b) => a.time - b.time)
   const project: EditorProject = {
-    schemaVersion: 1, id: makeId(), name: source.path.split(/[\\/]/).pop() ?? '录屏工程', source: { ...source },
+    schemaVersion: 1, id: makeId(), name: source.path.split(/[\\/]/).pop() ?? translate('editor.defaultProjectName', '录屏工程'), source: { ...source },
     settings: { style: 'natural', movementDuration: 0.4, movementSpeed: 0, easing: 'easeInOut', preserveOriginal: false,
       cameraMode: 'hold', zoom: 1.8, holdDuration: 1.5, transitionDuration: 0.45, cameraAdvance: 0, cameraSafeZone: 0.6 },
     cursor: { visible: !source.cursorBaked, size: 28, color: '#ffffff', shape: 'system', shadow: true,
@@ -239,7 +249,7 @@ export function applyAnimationPatch(project: EditorProject, target: AnimationTar
     else generated.cameras = checked.cameras
     return generated
   }
-  if (!selectedIds.length) throw new Error('请先选择要应用的动画片段')
+  if (!selectedIds.length) throw new Error(translate('editor.selectClipsFirst', '请先选择要应用的动画片段'))
   const p = validateProject(project), ids = new Set(selectedIds), settings = checked.settings
   const has = (key: keyof AnimationPatch) => Object.prototype.hasOwnProperty.call(filtered, key)
   if (target === 'cameras') for (const clip of p.cameras) {
@@ -280,9 +290,9 @@ export function applyAnimationPatch(project: EditorProject, target: AnimationTar
 export function cameraForRect(rect: { x: number; y: number; width: number; height: number }, start: number,
   duration: number, _sourceAspect = 16 / 9): CameraClip {
   if (![rect.x, rect.y, rect.width, rect.height, start, duration].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0 || start < 0 || duration <= 0)
-    throw new Error('框选区域或时间无效')
+    throw new Error(translate('editor.invalidMarquee', '框选区域或时间无效'))
   const x1 = clamp(rect.x), y1 = clamp(rect.y), x2 = clamp(rect.x + rect.width), y2 = clamp(rect.y + rect.height)
-  if (x2 <= x1 || y2 <= y1) throw new Error('框选区域超出视频')
+  if (x2 <= x1 || y2 <= y1) throw new Error(translate('editor.marqueeOutside', '框选区域超出视频'))
   const zoom = clamp(Math.min(1 / (x2 - x1), 1 / (y2 - y1)), 1, 20)
   return { id: makeId(), start, end: start + duration, x: (x1 + x2) / 2, y: (y1 + y2) / 2,
     zoom, transitionIn: Math.min(0.45, duration / 3), transitionOut: Math.min(0.45, duration / 3),

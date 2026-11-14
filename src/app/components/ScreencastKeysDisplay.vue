@@ -80,7 +80,7 @@
               v-model="showModifierKeys"
               @change="saveSettings"
             />
-            <span>显示辅助键</span>
+            <span>{{ t('mouse.showModifiers') }}</span>
           </label>
         </div>
         <div class="context-menu-item">
@@ -90,7 +90,7 @@
               v-model="showKeyCombinations"
               @change="saveSettings"
             />
-            <span>显示快捷键组合</span>
+            <span>{{ t('mouse.showShortcuts') }}</span>
           </label>
         </div>
       </div>
@@ -99,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
 import MouseVisualization from "@/shared/components/MouseVisualization.vue"
 import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from 'vue'
@@ -118,7 +119,7 @@ const props = withDefaults(defineProps<Props>(), {
   enabled: false,
   position: () => ({ x: 20, y: 20 }),
   dragMode: 'inside',
-  idleHint: '等待鼠标操作…（点击/右键/滚轮）'
+  idleHint: t('mouse.idleHint')
 })
 
 const emit = defineEmits<{
@@ -261,11 +262,11 @@ type MouseBtnKey = 'left' | 'right' | 'middle' | 'x1' | 'x2'
 
 const pressedMouseButtons = computed((): Array<{ key: MouseBtnKey; label: string }> => {
   const out: Array<{ key: MouseBtnKey; label: string }> = []
-  if (isLeftButtonPressed.value) out.push({ key: 'left', label: '左键按下' })
-  if (isRightButtonPressed.value) out.push({ key: 'right', label: '右键按下' })
-  if (isWheelPressed.value) out.push({ key: 'middle', label: '中键按下' })
-  if (activeSideButton.value === 'x1' && sideButtonState.value === 'press') out.push({ key: 'x1', label: '侧键1按下' })
-  if (activeSideButton.value === 'x2' && sideButtonState.value === 'press') out.push({ key: 'x2', label: '侧键2按下' })
+  if (isLeftButtonPressed.value) out.push({ key: 'left', label: t('mouse.leftDown') })
+  if (isRightButtonPressed.value) out.push({ key: 'right', label: t('mouse.rightDown') })
+  if (isWheelPressed.value) out.push({ key: 'middle', label: t('mouse.middleDown') })
+  if (activeSideButton.value === 'x1' && sideButtonState.value === 'press') out.push({ key: 'x1', label: t('mouse.side1Down') })
+  if (activeSideButton.value === 'x2' && sideButtonState.value === 'press') out.push({ key: 'x2', label: t('mouse.side2Down') })
   return out
 })
 
@@ -420,9 +421,9 @@ const processMouseEvent = (event: any) => {
     mouseActionState.value = 'press'
     isLeftButtonPressed.value = true
     isLongPress.value = false
-    activeMouseActionLabel.value = '左键按下'
+    activeMouseActionLabel.value = t('mouse.leftDown')
     actionDescription.value = ''
-    setLastMouseEvent('左键按下', 'press', 'left', 900)
+    setLastMouseEvent(t('mouse.leftDown'), 'press', 'left', 900)
     
     // 检测是否可能是双击
     const now = Date.now()
@@ -439,9 +440,9 @@ const processMouseEvent = (event: any) => {
     activeMouseAction.value = 'left'
     mouseActionState.value = 'double_click'
     isLeftButtonPressed.value = true
-    activeMouseActionLabel.value = '左键双击'
+    activeMouseActionLabel.value = t('mouse.leftDouble')
     actionDescription.value = ''
-    setLastMouseEvent('左键双击', 'other', 'left', 900)
+    setLastMouseEvent(t('mouse.leftDouble'), 'other', 'left', 900)
     
     if (mouseButtonPressTimer) clearTimeout(mouseButtonPressTimer)
     mouseButtonPressTimer = null
@@ -453,10 +454,10 @@ const processMouseEvent = (event: any) => {
       activeMouseAction.value = 'left'
       mouseActionState.value = 'press'
       isLongPress.value = false
-      activeMouseActionLabel.value = '左键按下'
+      activeMouseActionLabel.value = t('mouse.leftDown')
       actionDescription.value = ''
       isLeftButtonPressed.value = true
-      setLastMouseEvent('左键按下', 'press', 'left', 900)
+      setLastMouseEvent(t('mouse.leftDown'), 'press', 'left', 900)
       // 清除之前的定时器
       if (longPressTimer) {
         clearTimeout(longPressTimer)
@@ -466,10 +467,10 @@ const processMouseEvent = (event: any) => {
       activeMouseAction.value = 'right'
       mouseActionState.value = 'press'
       isLongPress.value = false
-      activeMouseActionLabel.value = '右键按下'
+      activeMouseActionLabel.value = t('mouse.rightDown')
       actionDescription.value = ''
       isRightButtonPressed.value = true
-      setLastMouseEvent('右键按下', 'press', 'right', 900)
+      setLastMouseEvent(t('mouse.rightDown'), 'press', 'right', 900)
       // 清除之前的定时器
       if (longPressTimer) {
         clearTimeout(longPressTimer)
@@ -508,9 +509,9 @@ const processMouseEvent = (event: any) => {
       
       // 保持 activeMouseAction 为 'left'，确保显示不会消失
       activeMouseAction.value = 'left'
-      activeMouseActionLabel.value = '左键松开'
+      activeMouseActionLabel.value = t('mouse.leftUp')
       mouseActionState.value = 'release'
-      setLastMouseEvent('左键松开', 'release', 'left', 900)
+      setLastMouseEvent(t('mouse.leftUp'), 'release', 'left', 900)
       
       // 延迟清除“文本提示”（不清其它按键状态；允许左右键同时按住）
       mouseButtonPressTimer = window.setTimeout(() => {
@@ -532,9 +533,9 @@ const processMouseEvent = (event: any) => {
       
       // 保持 activeMouseAction 为 'right'，确保显示不会消失
       activeMouseAction.value = 'right'
-      activeMouseActionLabel.value = '右键松开'
+      activeMouseActionLabel.value = t('mouse.rightUp')
       mouseActionState.value = 'release'
-      setLastMouseEvent('右键松开', 'release', 'right', 900)
+      setLastMouseEvent(t('mouse.rightUp'), 'release', 'right', 900)
       
       // 延迟清除“文本提示”（不清其它按键状态；允许左右键同时按住）
       mouseButtonPressTimer = window.setTimeout(() => {
@@ -553,9 +554,9 @@ const processMouseEvent = (event: any) => {
       wheelDirection.value = null
 
       activeMouseAction.value = 'wheel'
-      activeMouseActionLabel.value = '中键松开'
+      activeMouseActionLabel.value = t('mouse.middleUp')
       mouseActionState.value = 'release'
-      setLastMouseEvent('中键松开', 'release', 'middle', 900)
+      setLastMouseEvent(t('mouse.middleUp'), 'release', 'middle', 900)
 
       mouseButtonPressTimer = window.setTimeout(() => {
         if (!anyMouseButtonPressed.value && wheelDirection.value === null) {
@@ -569,7 +570,7 @@ const processMouseEvent = (event: any) => {
     } else if (isX1Button) {
       // 侧键1弹起：基于真实事件
       sideButtonState.value = 'release'
-      setLastMouseEvent('侧键1松开', 'release', 'x1', 900)
+      setLastMouseEvent(t('mouse.side1Up'), 'release', 'x1', 900)
       
       if (sideButtonTimer) clearTimeout(sideButtonTimer)
       sideButtonTimer = window.setTimeout(() => {
@@ -580,7 +581,7 @@ const processMouseEvent = (event: any) => {
     } else if (isX2Button) {
       // 侧键2弹起：基于真实事件
       sideButtonState.value = 'release'
-      setLastMouseEvent('侧键2松开', 'release', 'x2', 900)
+      setLastMouseEvent(t('mouse.side2Up'), 'release', 'x2', 900)
       
       if (sideButtonTimer) clearTimeout(sideButtonTimer)
       sideButtonTimer = window.setTimeout(() => {
@@ -610,9 +611,9 @@ const processMouseEvent = (event: any) => {
     mouseActionState.value = 'press'
     isRightButtonPressed.value = true
     isLongPress.value = false
-    activeMouseActionLabel.value = '右键按下'
+    activeMouseActionLabel.value = t('mouse.rightDown')
     actionDescription.value = ''
-    setLastMouseEvent('右键按下', 'press', 'right', 900)
+    setLastMouseEvent(t('mouse.rightDown'), 'press', 'right', 900)
     
     // 不清除，等待 dragend 事件（弹起）时清除
   } else if (eventType === 'middleclick' || eventType === 'middle_click') {
@@ -629,10 +630,10 @@ const processMouseEvent = (event: any) => {
     activeMouseAction.value = 'wheel'
     mouseActionState.value = 'press'
     isWheelPressed.value = true
-    activeMouseActionLabel.value = '中键按下'
+    activeMouseActionLabel.value = t('mouse.middleDown')
     actionDescription.value = ''
     wheelDirection.value = null // 清除方向指示
-    setLastMouseEvent('中键按下', 'press', 'middle', 900)
+    setLastMouseEvent(t('mouse.middleDown'), 'press', 'middle', 900)
   } else if (eventType === 'wheel' || eventType === 'wheel_horizontal' || eventType === 'wheelhorizontal') {
     // 滚轮滚动：仅短暂显示方向提示，避免“滚动结束后还显示很久/感觉延迟”
     activeMouseAction.value = 'wheel'
@@ -642,10 +643,10 @@ const processMouseEvent = (event: any) => {
     // 判断滚轮方向
     if (event.delta) {
       wheelDirection.value = event.delta > 0 ? 'up' : 'down'
-      const dirText = event.delta > 0 ? '滚轮向上' : '滚轮向下'
+      const dirText = event.delta > 0 ? t('mouse.wheelUp') : t('mouse.wheelDown')
       // 滚轮方向提示：不再放到窗口底部 actionDescription，统一作为“新操作”文本
       if (isWheelPressed.value) {
-        activeMouseActionLabel.value = '中键按下'
+        activeMouseActionLabel.value = t('mouse.middleDown')
       } else {
         activeMouseActionLabel.value = dirText
       }
@@ -654,7 +655,7 @@ const processMouseEvent = (event: any) => {
     } else {
       wheelDirection.value = null
       if (!isWheelPressed.value) {
-        activeMouseActionLabel.value = '滚轮'
+        activeMouseActionLabel.value = t('mouse.wheel')
       }
       actionDescription.value = ''
     }
@@ -678,7 +679,7 @@ const processMouseEvent = (event: any) => {
         activeMouseActionLabel.value = ''
       } else if (isWheelPressed.value) {
         activeMouseAction.value = 'wheel'
-        activeMouseActionLabel.value = '中键按下'
+        activeMouseActionLabel.value = t('mouse.middleDown')
       } else {
         activeMouseActionLabel.value = ''
       }
@@ -706,7 +707,7 @@ const processMouseEvent = (event: any) => {
     activeMouseAction.value = null
     activeMouseActionLabel.value = ''
     actionDescription.value = ''
-    setLastMouseEvent('侧键1按下', 'press', 'x1', 900)
+    setLastMouseEvent(t('mouse.side1Down'), 'press', 'x1', 900)
     // 删除了模拟松开的定时器，现在依赖真实的 DragEnd(XButton1)
   } else if (eventType === 'x_button2_click' || eventType === 'xbutton2click') {
     // 侧键2：独立显示在鼠标左侧，不映射到右键区域
@@ -723,7 +724,7 @@ const processMouseEvent = (event: any) => {
     activeMouseAction.value = null
     activeMouseActionLabel.value = ''
     actionDescription.value = ''
-    setLastMouseEvent('侧键2按下', 'press', 'x2', 900)
+    setLastMouseEvent(t('mouse.side2Down'), 'press', 'x2', 900)
     // 删除了模拟松开的定时器，现在依赖真实的 DragEnd(XButton2)
   }
 }

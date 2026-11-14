@@ -1,11 +1,12 @@
 <template>
   <div class="parameter-bar" :style="{ '--parameter-fill': `${progress}%`, '--parameter-number-width': `${Math.max(3, String(modelValue).length + 1)}ch` }" @wheel.stop.prevent="wheel">
     <span class="parameter-name">{{ label }}</span>
-    <input class="parameter-range" v-range-style type="range" :aria-label="rangeLabel || `${label}滑块`" :min="min" :max="max" :step="step" :value="modelValue" @focus="emit('focus')" @input="setValue(($event.target as HTMLInputElement).value)" @change="emit('change')">
-    <div class="parameter-value"><input type="number" :aria-label="rangeLabel ? `${rangeLabel}数值` : (inputLabel || label)" :min="min" :max="max" :step="step" :value="modelValue" @focus="emit('focus')" @input="setValue(($event.target as HTMLInputElement).value)" @change="emit('change')"><span v-if="unit">{{ unit }}</span></div>
+    <input class="parameter-range" v-range-style type="range" :aria-label="rangeLabel || t('param.slider', { label })" :min="min" :max="max" :step="step" :value="modelValue" @focus="emit('focus')" @input="setValue(($event.target as HTMLInputElement).value)" @change="emit('change')">
+    <div class="parameter-value"><input type="number" :aria-label="rangeLabel ? t('param.value', { label: rangeLabel }) : (inputLabel || label)" :min="min" :max="max" :step="step" :value="modelValue" @focus="emit('focus')" @input="setValue(($event.target as HTMLInputElement).value)" @change="emit('change')"><span v-if="unit">{{ unit }}</span></div>
   </div>
 </template>
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { computed } from 'vue'
 import { vRangeStyle } from '@/shared/ui/range-style'
 const props = withDefaults(defineProps<{ modelValue: number; label: string; rangeLabel?: string; inputLabel?: string; min?: number | string; max?: number | string; step?: number | string; unit?: string }>(), { min: 0, max: 100, step: 1, unit: '' })

@@ -16,7 +16,7 @@
         <template v-if="!sessionStore.isActive">
           <button @click="handleStart" class="btn-primary-xs">
             <PlayIcon class="icon-xs" />
-            <span>开启监听</span>
+            <span>{{ t('keys.startListening') }}</span>
           </button>
         </template>
         <template v-else>
@@ -26,7 +26,7 @@
             </button>
             <button @click="handleStop" class="btn-danger-xs">
               <StopIcon class="icon-xs" />
-              <span>停止</span>
+              <span>{{ t('keys.stop') }}</span>
             </button>
           </div>
         </template>
@@ -47,7 +47,7 @@
               type="button"
             >
               <CursorArrowRaysIcon class="icon-sm" />
-              <span>鼠标窗口</span>
+              <span>{{ t('keys.mouseWindow') }}</span>
               <label class="toggle toggle-inline" @click.stop>
                 <input type="checkbox" v-model="showScreencastKeys" @click.stop />
                 <span class="slider"></span>
@@ -60,7 +60,7 @@
               type="button"
             >
               <CommandLineIcon class="icon-sm" />
-              <span>快捷键窗口</span>
+              <span>{{ t('keys.shortcutWindow') }}</span>
               <label class="toggle toggle-inline" @click.stop>
                 <input
                   type="checkbox"
@@ -84,7 +84,7 @@
                   @click="mouseDisplayStyle = 'dark'; selectMouseStyle('dark')"
                   type="button"
                 >
-                  <span>暗色</span>
+                  <span>{{ t('keys.dark') }}</span>
                 </button>
                 <button
                   class="mouse-style-option"
@@ -92,7 +92,7 @@
                   @click="mouseDisplayStyle = 'light'; selectMouseStyle('light')"
                   type="button"
                 >
-                  <span>亮色</span>
+                  <span>{{ t('keys.light') }}</span>
                 </button>
               </div>
               
@@ -102,10 +102,10 @@
                     <div class="mouse-icon-wrapper-preview">
                       <MouseVisualization class="mouse-icon-preview" :light="mouseDisplayStyle === 'light'" left-fill="#5e6ad24d" right-fill="#5e6ad24d" />
                     </div>
-                    <div class="mouse-preview-label">鼠标操作预览</div>
+                    <div class="mouse-preview-label">{{ t('keys.mousePreview') }}</div>
                   </div>
                 </div>
-                <div class="preview-hint">鼠标操作风格预览</div>
+                <div class="preview-hint">{{ t('keys.mousePreviewHint') }}</div>
               </div>
             </div>
           </div>
@@ -115,7 +115,7 @@
             <!-- 按键风格设置 -->
             <div class="style-layout-vertical">
               <div class="style-selector-row">
-                <label class="style-label">选择风格：</label>
+                <label class="style-label">{{ t('keys.chooseStyle') }}</label>
                 <select 
                   v-model="selectedStyle" 
                   @change="selectStyle(selectedStyle)"
@@ -136,7 +136,7 @@
                 <div class="editor-header-full">
                   <div class="header-left">
                     <CodeBracketIcon class="icon-xs" />
-                    <span>自定义渲染引擎 (HTML/CSS)</span>
+                    <span>{{ t('keys.customEngine') }}</span>
                   </div>
                   <div class="header-actions">
                     <select 
@@ -145,7 +145,7 @@
                       class="custom-style-selector"
                       v-if="settingsStore.customStyles && settingsStore.customStyles.length > 0"
                     >
-                      <option value="">新建风格...</option>
+                      <option value="">{{ t('keys.newStyle') }}</option>
                       <option 
                         v-for="style in settingsStore.customStyles" 
                         :key="style.id"
@@ -156,26 +156,26 @@
                     </select>
                     <button @click="showSaveDialog = true" class="btn-ghost-xs">
                       <BookmarkIcon class="icon-xs" />
-                      <span>{{ currentCustomStyleId ? '更新' : '保存' }}</span>
+                      <span>{{ currentCustomStyleId ? t('keys.update') : t('common.save') }}</span>
                     </button>
                     <button @click="showManageDialog = true" class="btn-ghost-xs">
                       <Cog6ToothIcon class="icon-xs" />
-                      <span>管理</span>
+                      <span>{{ t('keys.manage') }}</span>
                     </button>
                     <button @click="settingsStore.resetCustomStyle()" class="btn-ghost-xs">
                       <ArrowPathIcon class="icon-xs" />
-                      <span>重置</span>
+                      <span>{{ t('common.reset') }}</span>
                     </button>
                   </div>
                 </div>
                 <div class="editor-row">
                   <div class="editor-column">
-                    <label v-pre>HTML 模板 (可用 {{keys}}, {{label}})</label>
-                    <textarea v-model="customHtml" class="custom-textarea" placeholder="例如: <div class='my-key'>{{keys}}</div>"></textarea>
+                    <label>{{ t('keys.htmlTemplate') }}</label>
+                    <textarea v-model="customHtml" class="custom-textarea" :placeholder="t('keys.htmlPlaceholder')"></textarea>
                   </div>
                   <div class="editor-column">
-                    <label>CSS 样式</label>
-                    <textarea v-model="customCss" class="custom-textarea" placeholder="例如: .my-key { color: red; }"></textarea>
+                    <label>{{ t('keys.cssLabel') }}</label>
+                    <textarea v-model="customCss" class="custom-textarea" :placeholder="t('keys.cssPlaceholder')"></textarea>
                   </div>
                 </div>
               </div>
@@ -204,11 +204,11 @@
                         <span class="ps">+</span>
                         <span class="pk">S</span>
                       </div>
-                      <div class="preview-label">保存文件</div>
+                      <div class="preview-label">{{ t('keys.sampleLabel') }}</div>
                     </template>
                   </div>
                 </div>
-                <div class="preview-hint">实时风格预览</div>
+                <div class="preview-hint">{{ t('keys.livePreview') }}</div>
               </div>
             </div>
 
@@ -216,7 +216,7 @@
             <div class="visual-params-grid" style="margin-top: 1rem;">
               <div class="param-item">
                 <label class="param-label">
-                  <span>显示时长</span>
+                  <span>{{ t('keys.displayDuration') }}</span>
                 </label>
                 <div class="param-input-wrapper">
                   <div class="param-input-group">
@@ -253,7 +253,7 @@
               </div>
               <div class="param-item param-item-toggle">
                 <div class="param-label-toggle">
-                  <span>调整位置</span>
+                  <span>{{ t('keys.adjustPosition') }}</span>
                 </div>
                 <label class="toggle">
                   <input type="checkbox" v-model="layoutAdjustmentMode" @change="handleLayoutAdjustmentChange" />
@@ -262,7 +262,7 @@
               </div>
               <div class="param-item">
                 <label class="param-label">
-                  <span>最大显示数量</span>
+                  <span>{{ t('keys.maxCount') }}</span>
                 </label>
                 <div class="param-input-wrapper">
                   <div class="param-input-group">
@@ -294,12 +294,12 @@
                       </button>
                     </div>
                   </div>
-                  <span class="param-unit">个</span>
+                  <span class="param-unit">{{ t('keys.countUnit') }}</span>
                 </div>
               </div>
               <div class="param-item">
                 <label class="param-label">
-                  <span>淡出时长</span>
+                  <span>{{ t('keys.fadeDuration') }}</span>
                 </label>
                 <div class="param-input-wrapper">
                   <div class="param-input-group">
@@ -343,24 +343,24 @@
       <div v-if="showSaveDialog" class="modal-overlay" @click.self="showSaveDialog = false">
         <div class="modal-content">
           <div class="modal-header">
-            <h3>{{ currentCustomStyleId ? '更新自定义风格' : '保存自定义风格' }}</h3>
+            <h3>{{ currentCustomStyleId ? t('keys.updateStyleTitle') : t('keys.saveStyleTitle') }}</h3>
             <button @click="showSaveDialog = false" class="modal-close"><X :size="18" /></button>
           </div>
           <div class="modal-body">
             <div class="form-group">
-              <label>风格名称</label>
+              <label>{{ t('keys.styleName') }}</label>
               <input 
                 v-model="newStyleName" 
                 type="text" 
                 class="form-input"
-                placeholder="例如：我的炫酷风格"
+                :placeholder="t('keys.styleNamePlaceholder')"
                 @keyup.enter="handleSaveStyle"
               />
             </div>
           </div>
           <div class="modal-footer">
-            <button @click="showSaveDialog = false" class="btn-secondary">取消</button>
-            <button @click="handleSaveStyle" class="btn-primary">保存</button>
+            <button @click="showSaveDialog = false" class="btn-secondary">{{ t('common.cancel') }}</button>
+            <button @click="handleSaveStyle" class="btn-primary">{{ t('common.save') }}</button>
           </div>
         </div>
       </div>
@@ -369,12 +369,12 @@
       <div v-if="showManageDialog" class="modal-overlay" @click.self="showManageDialog = false">
         <div class="modal-content modal-large">
           <div class="modal-header">
-            <h3>管理自定义风格</h3>
+            <h3>{{ t('keys.manageStylesTitle') }}</h3>
             <button @click="showManageDialog = false" class="modal-close"><X :size="18" /></button>
           </div>
           <div class="modal-body">
             <div v-if="!settingsStore.customStyles || settingsStore.customStyles.length === 0" class="empty-state">
-              <p>还没有保存的自定义风格</p>
+              <p>{{ t('keys.noStyles') }}</p>
             </div>
             <div v-else class="style-list">
               <div 
@@ -386,9 +386,9 @@
                 <div class="style-info">
                   <div class="style-name">{{ style.name }}</div>
                   <div class="style-meta">
-                    创建于 {{ formatDate(style.createdAt) }}
+                    {{ t('keys.createdAt', { date: formatDate(style.createdAt) }) }}
                     <span v-if="style.updatedAt !== style.createdAt">
-                      · 更新于 {{ formatDate(style.updatedAt) }}
+                      {{ t('keys.updatedAt', { date: formatDate(style.updatedAt) }) }}
                     </span>
                   </div>
                 </div>
@@ -407,7 +407,7 @@
             </div>
           </div>
           <div class="modal-footer">
-            <button @click="showManageDialog = false" class="btn-secondary">关闭</button>
+            <button @click="showManageDialog = false" class="btn-secondary">{{ t('common.close') }}</button>
           </div>
         </div>
       </div>
@@ -417,6 +417,7 @@
 </template>
 
 <script setup lang="ts">
+import { t, locale } from '@/shared/i18n'
 import { X } from "@lucide/vue"
 import MouseVisualization from "@/shared/components/MouseVisualization.vue"
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
@@ -583,13 +584,13 @@ const handleLayoutAdjustmentChange = async () => {
 
 const keyDisplayStyles = computed(() => {
   const baseStyles = [
-    { value: 'default' as KeyDisplayStyle, label: '默认' },
+    { value: 'default' as KeyDisplayStyle, label: t('keys.styleDefault') },
     { value: '3d' as KeyDisplayStyle, label: '3D' },
-    { value: 'apple' as KeyDisplayStyle, label: '苹果' },
-    { value: 'glass' as KeyDisplayStyle, label: '毛玻璃' },
-    { value: 'keyboard-win' as KeyDisplayStyle, label: '键盘 (Windows)' },
-    { value: 'keyboard-mac' as KeyDisplayStyle, label: '键盘 (macOS)' },
-    { value: 'custom' as KeyDisplayStyle, label: '自定义 (HTML/CSS)' },
+    { value: 'apple' as KeyDisplayStyle, label: t('keys.styleApple') },
+    { value: 'glass' as KeyDisplayStyle, label: t('keys.styleGlass') },
+    { value: 'keyboard-win' as KeyDisplayStyle, label: t('keys.styleKeyboardWin') },
+    { value: 'keyboard-mac' as KeyDisplayStyle, label: t('keys.styleKeyboardMac') },
+    { value: 'custom' as KeyDisplayStyle, label: t('keys.styleCustom') },
   ]
   // 添加已保存的自定义风格
   const customStylesList = (settingsStore.customStyles || []).map(style => ({
@@ -621,7 +622,7 @@ const handleCustomStyleChange = () => {
 
 const handleSaveStyle = () => {
   if (!newStyleName.value.trim()) {
-    alert('请输入风格名称')
+    alert(t('keys.styleNameRequired'))
     return
   }
   const style = settingsStore.saveCustomStyle(
@@ -659,7 +660,7 @@ const editStyle = (style: any) => {
 }
 
 const deleteStyle = (id: string) => {
-  if (confirm('确定要删除这个自定义风格吗？')) {
+  if (confirm(t('keys.deleteStyleConfirm'))) {
     settingsStore.deleteCustomStyle(id)
     if (selectedStyle.value === id) {
       settingsStore.setKeyDisplayStyle('custom')
@@ -671,7 +672,7 @@ const deleteStyle = (id: string) => {
 
 const formatDate = (timestamp: number) => {
   const date = new Date(timestamp)
-  return date.toLocaleString('zh-CN', {
+  return date.toLocaleString(locale.value, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -714,8 +715,8 @@ const handleStart = async () => {
     // 不需要在这里手动调用，避免与用户设置冲突
   } catch (e: any) {
     console.error(e)
-    const msg = e?.toString?.() || e?.message || '未知错误'
-    alert(`开启监听失败：${msg}`)
+    const msg = e?.toString?.() || e?.message || t('common.unknownError')
+    alert(t('keys.startFailed', { error: msg }))
   }
 }
 
@@ -732,8 +733,8 @@ const handlePause = () => sessionStore.pause()
 const handleResume = () => sessionStore.resume()
 
 const getStatusText = () => {
-  if (!sessionStore.isActive) return '未监听'
-  return sessionStore.isPaused ? '已暂停' : '监听中'
+  if (!sessionStore.isActive) return t('keys.statusIdle')
+  return sessionStore.isPaused ? t('keys.statusPaused') : t('keys.statusActive')
 }
 
 const getStatusClass = () => {
@@ -761,7 +762,7 @@ onMounted(async () => {
     }
   })
   const appInfo = await ipc.getActiveApp()
-  currentApp.value = appInfo || { app_id: 'unknown', app_name: '未知应用' }
+  currentApp.value = appInfo || { app_id: 'unknown', app_name: t('keys.unknownApp') }
 })
 
 onUnmounted(() => {

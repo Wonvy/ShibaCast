@@ -97,6 +97,7 @@ async function main() {
     // 英文界面和亮色主题
     shot(browser, profile, 'recording', 760, 900, 10000, 'lang=en&theme=light')
     shot(browser, profile, 'library', 760, 900, 10000, 'lang=en&theme=light')
+    shot(browser, profile, 'editor', 1440, 900, 12000, 'lang=en')
   } finally {
     server.kill()
     fs.rmSync(profile, { recursive: true, force: true })

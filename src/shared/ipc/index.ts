@@ -259,6 +259,8 @@ export interface SetupStatus {
 export const getSetupStatus = (): Promise<SetupStatus> => invoke('get_setup_status')
 export const requestSystemPermission = (id: string): Promise<void> => invoke('request_system_permission', { id })
 export const restartApp = (): Promise<void> => invoke('restart_app')
+/** 更新系统托盘菜单的文字（跟随界面语言）。 */
+export const setTrayLabels = (labels: { show: string; stop: string; quit: string; recordingTooltip: string }): Promise<void> => invoke('set_tray_labels', labels)
 /** 读取一个文本文件的内容（用于导入语言文件）。 */
 export const readTextFile = (path: string): Promise<string> => invoke('read_file', { path })
 /** 把文字内容保存到用户在“另存为”对话框里选定的位置（用于导出语言文件）。 */

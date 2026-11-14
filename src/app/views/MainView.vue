@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/shared/i18n'
+import { t, locale } from '@/shared/i18n'
 import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -272,6 +272,11 @@ watch(activeTab, async (newTab, oldTab) => {
     // 这里不需要手动调用，避免与用户设置冲突
   }
 })
+
+// 托盘菜单在后端创建，这里把当前语言的文字同步过去；切换语言时再同步一次。
+watch(locale, () => {
+  ipc.setTrayLabels({ show: t('tray.show'), stop: t('tray.stop'), quit: t('tray.quit'), recordingTooltip: t('tray.recordingTooltip') }).catch(() => {})
+}, { immediate: true })
 
 onMounted(async () => {
   unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => { recordingActive.value = status.recording })

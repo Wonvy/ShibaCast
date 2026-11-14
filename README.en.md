@@ -20,7 +20,7 @@ ShibaCast is a screen recorder for tutorials, courses and product demos. It runs
 
 A normal screen recorder saves only the picture. While ShibaCast records, it also saves the mouse position, every click and every keyboard shortcut as separate data. When you stop, it uses that data to build an editable project: the view zooms in where you clicked, the cursor moves along a smooth path, and the shortcuts you pressed appear on screen. You can adjust each of these on a timeline and export the result as an MP4.
 
-> The interface is available in Simplified Chinese and English. English currently covers the main window (recording, library, presets, general settings and the setup check); the editor, key-display settings and overlays are still being translated.
+> The interface is available in Simplified Chinese and English. Error messages returned by the recording backend and project-file validation messages are still in Chinese.
 
 ## Screenshots
 
@@ -31,7 +31,7 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 
 | Recording editor | First-run setup check |
 |:---:|:---:|
-| ![Recording editor](docs/images/editor.png) | ![Setup check](docs/images/setup.png) |
+| ![Recording editor](docs/images/editor-en.png) | ![Setup check](docs/images/setup.png) |
 | Separate tracks for zoom, mouse, shortcuts, text and audio | If a permission or FFmpeg is missing, it tells you how to fix each item |
 
 | English interface · light theme | |

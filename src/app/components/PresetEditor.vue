@@ -8,7 +8,7 @@
               <PencilIcon />
             </div>
             <div class="header-text">
-              <h2>编辑预设</h2>
+              <h2>{{ t('presetEditor.title') }}</h2>
               <p class="preset-filename">{{ localPreset.name }}</p>
             </div>
           </div>
@@ -20,7 +20,7 @@
               @click="switchTab('visual')"
             >
               <QueueListIcon class="icon-xs" />
-              <span>可视化编辑</span>
+              <span>{{ t('presetEditor.visual') }}</span>
             </button>
             <button 
               class="tab-btn" 
@@ -28,11 +28,11 @@
               @click="switchTab('json')"
             >
               <CodeBracketIcon class="icon-xs" />
-              <span>JSON 代码</span>
+              <span>{{ t('presetEditor.json') }}</span>
             </button>
           </div>
 
-          <button @click="handleCancel" class="close-btn" title="关闭 (Esc)">
+          <button @click="handleCancel" class="close-btn" :title="t('presetEditor.closeTip')">
             <XMarkIcon class="icon" />
           </button>
         </div>
@@ -41,24 +41,24 @@
           <!-- 可视化编辑面板 -->
           <div v-if="activeTab === 'visual'" class="visual-editor custom-scrollbar">
             <div class="editor-section">
-              <h3>基本信息</h3>
+              <h3>{{ t('presetEditor.basics') }}</h3>
               <div class="form-grid">
                 <div class="form-group">
-                  <label>预设名称</label>
-                  <input v-model="localPreset.name" type="text" placeholder="例如：Photoshop 常用快捷键" />
+                  <label>{{ t('presetEditor.name') }}</label>
+                  <input v-model="localPreset.name" type="text" :placeholder="t('presetEditor.namePlaceholder')" />
                 </div>
                 <div class="form-group">
-                  <label>应用名称</label>
-                  <input v-model="localPreset.app_name" type="text" placeholder="例如：Adobe Photoshop" />
+                  <label>{{ t('presetEditor.appName') }}</label>
+                  <input v-model="localPreset.app_name" type="text" :placeholder="t('presetEditor.appNamePlaceholder')" />
                 </div>
                 <div class="form-group full-width">
-                  <label>应用图标</label>
+                  <label>{{ t('presetEditor.appIcon') }}</label>
                   <div class="icon-input-container">
                     <div class="icon-preview" v-if="localPreset.app_icon">
                       <img 
                         v-if="localPreset.app_icon.startsWith('data:image')" 
                         :src="localPreset.app_icon" 
-                        alt="图标预览"
+                        :alt="t('presetEditor.iconPreview')"
                         class="icon-preview-img"
                       />
                       <div 
@@ -70,39 +70,39 @@
                     <textarea 
                       v-model="localPreset.app_icon" 
                       type="text" 
-                      placeholder="支持 base64 或 SVG 代码&#10;例如：data:image/svg+xml;base64,xxx 或 data:image/svg+xml,&lt;svg&gt;...&lt;/svg&gt;"
+                      :placeholder="t('presetEditor.iconPlaceholder')"
                       class="icon-input"
                       rows="3"
                     ></textarea>
                   </div>
-                  <p class="input-hint">支持 base64 编码的图片或 SVG 代码。格式：data:image/svg+xml;base64,xxx 或 data:image/svg+xml,&lt;svg&gt;...&lt;/svg&gt;</p>
+                  <p class="input-hint">{{ t('presetEditor.iconHint') }}</p>
                 </div>
                 <div class="form-group full-width">
-                  <label>绑定程序 (匹配exe文件名)</label>
+                  <label>{{ t('presetEditor.boundApp') }}</label>
                   <div class="binding-input">
-                    <input v-model="localPreset.exe_path" type="text" placeholder="例如：photoshop.exe" />
+                    <input v-model="localPreset.exe_path" type="text" :placeholder="t('presetEditor.boundAppPlaceholder')" />
                     <div class="binding-actions">
-                      <button @click="handleBrowseExe" class="btn-browse">浏览文件...</button>
+                      <button @click="handleBrowseExe" class="btn-browse">{{ t('presetEditor.browse') }}</button>
                     </div>
                   </div>
-                  <p class="input-hint">绑定后，当该程序窗口激活时，系统将自动应用此预设。只需匹配exe文件名即可。</p>
+                  <p class="input-hint">{{ t('presetEditor.boundAppHint') }}</p>
                 </div>
               </div>
             </div>
 
             <div class="editor-section">
               <div class="section-header">
-                <h3>快捷键映射 ({{ localPreset.mappings.length }})</h3>
+                <h3>{{ t('presetEditor.mappings', { count: localPreset.mappings.length }) }}</h3>
                 <button @click="handleAddMapping" class="btn-add">
                   <PlusIcon class="icon-xs" />
-                  <span>添加映射</span>
+                  <span>{{ t('presetEditor.addMapping') }}</span>
                 </button>
               </div>
               
               <div class="mappings-list">
                 <div v-for="(mapping, index) in localPreset.mappings" :key="index" class="mapping-item">
                   <div class="mapping-keys-section">
-                    <label class="keys-label">按键组合</label>
+                    <label class="keys-label">{{ t('presetEditor.keys') }}</label>
                     <input 
                       v-model="mapping.keys" 
                       type="text" 
@@ -111,29 +111,29 @@
                       class="keys-input"
                     />
                     <div class="click-count-badge">
-                      <span class="click-count-label">使用次数</span>
+                      <span class="click-count-label">{{ t('presetEditor.useCount') }}</span>
                       <span class="click-count-value">{{ mapping.click_count ?? 0 }}</span>
                     </div>
                   </div>
                   <div class="mapping-fields">
                     <div class="form-group">
-                      <label>显示标签</label>
-                      <input v-model="mapping.label" type="text" placeholder="保存文件" />
+                      <label>{{ t('presetEditor.label') }}</label>
+                      <input v-model="mapping.label" type="text" :placeholder="t('presetEditor.labelPlaceholder')" />
                     </div>
                     <div class="form-group">
-                      <label>详细描述</label>
-                      <input v-model="mapping.description" type="text" placeholder="保存当前编辑的文档" />
+                      <label>{{ t('presetEditor.description') }}</label>
+                      <input v-model="mapping.description" type="text" :placeholder="t('presetEditor.descriptionPlaceholder')" />
                     </div>
                   </div>
                   <div class="mapping-actions">
-                    <button @click="handleRemoveMapping(index)" class="btn-remove" title="删除">
+                    <button @click="handleRemoveMapping(index)" class="btn-remove" :title="t('common.delete')">
                       <TrashIcon class="icon-sm" />
                     </button>
                   </div>
                 </div>
                 
                 <div v-if="localPreset.mappings.length === 0" class="mapping-empty">
-                  点击“添加映射”按钮开始创建快捷键
+                  {{ t('presetEditor.emptyMappings') }}
                 </div>
               </div>
             </div>
@@ -143,11 +143,11 @@
           <div v-show="activeTab === 'json'" class="json-editor">
             <div class="editor-toolbar">
               <div class="toolbar-hint">
-                <span class="key-hint">Ctrl + S</span> 保存
+                <span class="key-hint">Ctrl + S</span> {{ t('common.save') }}
               </div>
               <div class="toolbar-status" v-if="isValid === false">
                 <ExclamationTriangleIcon class="err-icon" />
-                JSON 格式错误
+                {{ t('presetEditor.jsonError') }}
               </div>
             </div>
             <div class="editor-main">
@@ -158,12 +158,12 @@
         
         <div class="preset-editor-footer">
           <div class="footer-left">
-            <span class="editor-hint">所有更改在保存后生效</span>
+            <span class="editor-hint">{{ t('presetEditor.savedAfterSave') }}</span>
           </div>
           <div class="footer-actions">
-            <button @click="handleCancel" class="btn btn-ghost">取消</button>
+            <button @click="handleCancel" class="btn btn-ghost">{{ t('common.cancel') }}</button>
             <button @click="handleSave" class="btn btn-primary" :disabled="!isValid">
-              保存更改
+              {{ t('presetEditor.saveChanges') }}
             </button>
           </div>
         </div>
@@ -173,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { ref, onUnmounted, watch, nextTick, reactive } from 'vue'
 import loader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
@@ -281,7 +282,7 @@ const switchTab = async (tab: 'visual' | 'json') => {
         Object.assign(localPreset, parsed)
         activeTab.value = tab
       } catch (e) {
-        alert('JSON 格式错误，请先修复后再切换回可视化界面')
+        alert(t('presetEditor.fixJsonFirst'))
       }
     } else {
       activeTab.value = tab
@@ -300,7 +301,7 @@ const handleSave = async () => {
     try {
       finalPreset = JSON.parse(editorInstance.getValue())
     } catch (e) {
-      alert('JSON 格式错误')
+      alert(t('presetEditor.jsonError'))
       return
     }
   } else {
@@ -310,7 +311,7 @@ const handleSave = async () => {
   try {
     // 验证预设格式
     if (!finalPreset.preset_id || !finalPreset.name || !Array.isArray(finalPreset.mappings)) {
-      alert('预设格式无效：缺少必要字段 (preset_id, name, mappings)')
+      alert(t('presetEditor.invalidPreset'))
       return
     }
     
@@ -325,7 +326,7 @@ const handleSave = async () => {
     emit('close')
   } catch (error) {
     console.error('Failed to save preset:', error)
-    alert(`保存失败: ${error}`)
+    alert(t('presetEditor.saveFailed', { error: String(error) }))
   }
 }
 
@@ -355,7 +356,7 @@ const handleBrowseExe = async () => {
     localPreset.exe_path = fileName.toLowerCase() // 统一转为小写便于匹配
     // 尝试从文件名中提取应用名称和 ID
     if (fileName && !localPreset.name) {
-      localPreset.name = fileName.replace(/\.exe$/i, '') + ' 快捷键'
+      localPreset.name = t('presetEditor.defaultNameSuffix', { name: fileName.replace(/\.exe$/i, '') })
     }
     if (fileName) {
       // app_name 应该设置为实际的 exe 文件名

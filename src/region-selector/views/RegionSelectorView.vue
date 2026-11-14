@@ -15,7 +15,7 @@
         @mousedown.stop="handleBorderMouseDown"
         @mousemove="handleBorderMouseMove"
         @dblclick.stop="handleResetSelection"
-        title="双击可重置选区位置"
+        :title="t('region.resetTip')"
       ></div>
 
       <!-- 中间移动图标 -->
@@ -24,7 +24,7 @@
         class="move-icon"
         @mousedown.stop.prevent="startMove"
         @dblclick.stop="handleResetSelection"
-        title="双击可重置选区位置"
+        :title="t('region.resetTip')"
       >
         <Move :size="24" />
       </div>
@@ -37,8 +37,8 @@
         @dblclick.stop="handleResetSelection"
       >
         <!-- 坐标信息 -->
-        <span v-if="isStarting || isStopping || isRecording" class="capture-feedback" role="status">{{ isStarting ? '正在启动…' : isStopping ? '正在保存…' : '录制中' }}</span>
-        <div class="toolbar-coords" title="按住可移动选区，双击重置">
+        <span v-if="isStarting || isStopping || isRecording" class="capture-feedback" role="status">{{ isStarting ? t('rec.startingState') : isStopping ? t('rec.savingState') : t('region.recording') }}</span>
+        <div class="toolbar-coords" :title="t('region.moveTip')">
           <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} x {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
           <span class="coords-position">{{ Math.round(selectionRect.x * windowScaleFactor) }}, {{ Math.round(selectionRect.y * windowScaleFactor) }}</span>
         </div>
@@ -46,7 +46,7 @@
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
-          :title="isRecording ? '录制进行中；点击停止保存' : '开始录制'"
+          :title="isRecording ? t('region.recordingStopTip') : t('rec.start')"
           :disabled="isRecording || isStarting || isStopping"
           @click.stop.prevent="handleRecordOrPause"
         >
@@ -63,7 +63,7 @@
         <button 
           class="toolbar-btn stop-btn" 
           type="button" 
-          :title="isStopping ? '正在保存录制…' : '结束并保存录制'"
+          :title="isStopping ? t('region.savingTip') : t('region.stopTip')"
           :disabled="isStopping"
           @click.stop.prevent="handleStopRecording"
         >
@@ -72,20 +72,20 @@
         <button 
           class="toolbar-btn folder-btn" 
           type="button" 
-          title="打开录制文件夹"
+          :title="t('region.openFolderTip')"
           @click.stop.prevent="handleOpenFolder"
         >
           <Folder :size="18" />
         </button>
         
         <!-- 自定义应用选择器 -->
-        <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown" :title="selectedApp || '点击选择目标应用'">
+        <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown" :title="selectedApp || t('region.chooseAppTip')">
           <div class="selected-app-display">
             <template v-if="selectedApp">
               <img v-if="getSelectedAppIcon" :src="'data:image/png;base64,' + getSelectedAppIcon" class="app-icon" />
               <span>{{ selectedApp }}</span>
             </template>
-            <span v-else>选择应用</span>
+            <span v-else>{{ t('region.chooseApp') }}</span>
             <ChevronDown class="dropdown-arrow" :size="10" />
           </div>
           <div 
@@ -111,7 +111,7 @@
         <button 
           class="toolbar-btn close-btn" 
           type="button" 
-          title="关闭录屏工具"
+          :title="t('region.closeTip')"
           @click.stop.prevent="handleCloseSelector"
         >
           <X :size="18" />
@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { Move, Circle, Play, Pause, Square, Folder, ChevronDown, X } from "@lucide/vue"
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'

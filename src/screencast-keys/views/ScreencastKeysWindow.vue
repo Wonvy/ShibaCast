@@ -10,6 +10,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ScreencastKeysDisplay from '@/app/components/ScreencastKeysDisplay.vue'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -30,9 +31,9 @@ const sessionPaused = ref(false)
 
 const idleHint = computed(() => {
   if (!enabled.value) return ''
-  if (!sessionActive.value) return '未监听'
-  if (sessionPaused.value) return '已暂停'
-  return '等待操作…'
+  if (!sessionActive.value) return t('keys.statusIdle')
+  if (sessionPaused.value) return t('keys.statusPaused')
+  return t('overlay.waiting')
 })
 
 onMounted(async () => {

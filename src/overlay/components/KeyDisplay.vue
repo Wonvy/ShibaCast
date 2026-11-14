@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
@@ -443,10 +444,10 @@ const commitStroke = (keys: string[], label?: string) => {
 
 const addTestKeys = () => {
   const testKeyData = [
-    { keys: ['ControlLeft', 'S'], label: '保存文件' },
-    { keys: ['ControlLeft', 'C'], label: '复制' },
-    { keys: ['ControlLeft', 'V'], label: '粘贴' },
-    { keys: ['AltLeft', 'Tab'], label: '切换应用' }
+    { keys: ['ControlLeft', 'S'], label: t('overlay.sampleSave') },
+    { keys: ['ControlLeft', 'C'], label: t('overlay.sampleCopy') },
+    { keys: ['ControlLeft', 'V'], label: t('overlay.samplePaste') },
+    { keys: ['AltLeft', 'Tab'], label: t('overlay.sampleSwitch') }
   ]
   const testKeys: ActiveKey[] = testKeyData.map((data, index) => {
     const formattedKeys = data.keys.map(formatKeyName).filter(k => k !== '')

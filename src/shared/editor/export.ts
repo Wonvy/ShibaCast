@@ -1,4 +1,5 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { t } from '../i18n'
 import { cancelExport, finishExport, pushExportFrame, startExport, type ExportRequest } from './ipc'
 
 export function bytesToBase64(bytes: Uint8ClampedArray): string {
@@ -18,9 +19,9 @@ function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', s
       error ? reject(error) : resolve()
     }
     const done = () => finish()
-    const failed = () => finish(new Error('视频解码失败，请先将素材转码为 H.264 MP4。'))
-    const aborted = () => finish(new DOMException('导出已取消', 'AbortError'))
-    const timer = setTimeout(() => finish(new Error('等待视频解码超时，请重试。')), 30000)
+    const failed = () => finish(new Error(t('export.decodeFailed')))
+    const aborted = () => finish(new DOMException(t('export.cancelled'), 'AbortError'))
+    const timer = setTimeout(() => finish(new Error(t('export.decodeTimeout'))), 30000)
     video.addEventListener(event, done, { once: true })
     video.addEventListener('error', failed, { once: true })
     signal.addEventListener('abort', aborted, { once: true })
@@ -45,17 +46,17 @@ export async function exportCanvasVideo(
   canvas.width = request.width
   canvas.height = request.height
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('无法创建导出画布')
+  if (!ctx) throw new Error(t('export.noCanvas'))
   let exportId: string | undefined
   const cancelNow = () => { if (exportId) void cancelExport(exportId).catch(() => {}) }
   signal.addEventListener('abort', cancelNow)
   try {
     await waitForVideo(video, 'loadeddata', signal, () => { video.src = convertFileSrc(request.sourcePath); video.load() })
     const frameCount = Math.ceil(duration * request.fps)
-    if (!Number.isFinite(frameCount) || frameCount < 1) throw new Error('视频时长无效')
+    if (!Number.isFinite(frameCount) || frameCount < 1) throw new Error(t('export.invalidDuration'))
     exportId = await startExport({ ...request, frameCount })
     for (let frame = 0; frame < frameCount; frame++) {
-      if (signal.aborted) throw new DOMException('导出已取消', 'AbortError')
+      if (signal.aborted) throw new DOMException(t('export.cancelled'), 'AbortError')
       const time = Math.min(frame / request.fps, Math.max(0, video.duration - 0.0001))
       if (Math.abs(video.currentTime - time) > 0.00001 || video.readyState < 2) {
         await waitForVideo(video, 'seeked', signal, () => { video.currentTime = time })
@@ -67,7 +68,7 @@ export async function exportCanvasVideo(
       // Let Vue paint progress and process cancellation between frames.
       if (frame % 4 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0))
     }
-    if (signal.aborted) throw new DOMException('导出已取消', 'AbortError')
+    if (signal.aborted) throw new DOMException(t('export.cancelled'), 'AbortError')
     const output = await finishExport(exportId)
     exportId = undefined
     return output

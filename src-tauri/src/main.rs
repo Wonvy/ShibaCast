@@ -238,6 +238,7 @@ fn main() {
             commands::system::restart_app,
             commands::system::resolve_output_folder,
             commands::system::save_text_file,
+            set_tray_labels,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
             commands::editor::load_editor_project,
@@ -420,12 +421,34 @@ fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
     center_main_window_internal(app.handle())
 }
 
+/// 托盘菜单项。界面语言变化时由前端调用 set_tray_labels 更新文字。
+struct TrayMenuItems {
+    show: MenuItem<tauri::Wry>,
+    stop: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+/// 录制中托盘图标的提示文字（跟随界面语言）。
+static RECORDING_TOOLTIP: Mutex<String> = Mutex::new(String::new());
+
+#[tauri::command]
+fn set_tray_labels(items: tauri::State<'_, TrayMenuItems>, show: String, stop: String, quit: String, recording_tooltip: String) -> Result<(), String> {
+    items.show.set_text(show).map_err(|e| e.to_string())?;
+    items.stop.set_text(stop).map_err(|e| e.to_string())?;
+    items.quit.set_text(quit).map_err(|e| e.to_string())?;
+    if let Ok(mut text) = RECORDING_TOOLTIP.lock() { *text = recording_tooltip; }
+    Ok(())
+}
+
 fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if let Ok(mut text) = RECORDING_TOOLTIP.lock() { if text.is_empty() { *text = "ShibaCast · 正在录制".to_string(); } }
     // 创建托盘菜单
     let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop-recording", "停止录制并保存", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &stop, &quit])?;
+    // 保存菜单项，界面切换语言时用 set_tray_labels 更新文字。
+    app.manage(TrayMenuItems { show: show.clone(), stop: stop.clone(), quit: quit.clone() });
     
     // 创建托盘图标
     let _tray = TrayIconBuilder::with_id("main-tray")
@@ -518,7 +541,8 @@ pub(crate) fn update_recording_icons(app: &tauri::AppHandle, recording: bool) {
     };
     if let Some(tray) = app.tray_by_id("main-tray") {
         let _ = tray.set_icon(Some(icon.clone()));
-        let _ = tray.set_tooltip(Some(if recording { "ShibaCast · 正在录制" } else { "ShibaCast" }));
+        let recording_tooltip = RECORDING_TOOLTIP.lock().map(|text| text.clone()).unwrap_or_default();
+        let _ = tray.set_tooltip(Some(if recording { recording_tooltip.as_str() } else { "ShibaCast" }));
     }
     for window in app.webview_windows().values() {
         let _ = window.set_icon(icon.clone());
