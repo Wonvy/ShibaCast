@@ -36,6 +36,8 @@ struct ExportJob {
     output: PathBuf,
     temporary: PathBuf,
     log_path: PathBuf,
+    /// 导出 GIF 时：编码器先生成临时 MP4，结束时再用这个 ffmpeg 转成 GIF。
+    gif_ffmpeg: Option<PathBuf>,
 }
 
 impl Drop for ExportJob {
@@ -46,6 +48,7 @@ impl Drop for ExportJob {
         }
         let _ = fs::remove_file(&self.temporary);
         let _ = fs::remove_file(&self.log_path);
+        if self.gif_ffmpeg.is_some() { for extension in ["palette.png", "gif"] { let _ = fs::remove_file(self.temporary.with_extension(extension)); } }
     }
 }
 
@@ -420,15 +423,13 @@ fn create_export_using_tools(
     let source =
         fs::canonicalize(&request.source_path).map_err(|e| crate::tr!("找不到原始视频：{}", "Original video not found: {}", e))?;
     let output = full_output_path(Path::new(&request.output_path))?;
-    if output
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase()
-        != "mp4"
-    {
-        return Err(crate::tr!("导出文件必须使用 .mp4 扩展名", "The exported file must use the .mp4 extension").into());
+    let extension = output.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if extension != "mp4" && extension != "gif" {
+        return Err(crate::tr!("导出文件必须使用 .mp4 或 .gif 扩展名", "The exported file must use the .mp4 or .gif extension").into());
     }
+    let gif = extension == "gif";
+    // GIF 没有声音
+    let request = if gif { ExportRequest { audio_mode: "none".to_string(), ..request } } else { request };
     if comparable_path(&source) == comparable_path(&output) {
         return Err(crate::tr!("导出不能覆盖原始录屏，请选择新的文件名", "Export cannot overwrite the original recording. Choose a new file name").into());
     }
@@ -551,6 +552,7 @@ fn create_export_using_tools(
             output,
             temporary,
             log_path,
+            gif_ffmpeg: gif.then(|| ffmpeg.to_path_buf()),
         }),
     ))
 }
@@ -688,8 +690,44 @@ fn finish_job(job: &ExportJob) -> Result<String, String> {
     if job.cancelled.load(Ordering::Acquire) {
         return Err(crate::tr!("导出已取消", "Export cancelled").into());
     }
-    publish_export(&job.temporary, &job.output)?;
+    if let Some(ffmpeg) = &job.gif_ffmpeg {
+        let gif = convert_to_gif(ffmpeg, &job.temporary)?;
+        if job.cancelled.load(Ordering::Acquire) {
+            let _ = fs::remove_file(&gif);
+            return Err(crate::tr!("导出已取消", "Export cancelled").into());
+        }
+        publish_export(&gif, &job.output)?;
+        let _ = fs::remove_file(&job.temporary);
+    } else {
+        publish_export(&job.temporary, &job.output)?;
+    }
     Ok(job.output.to_string_lossy().to_string())
+}
+
+/// 把导出的临时 MP4 转成 GIF。分两步：先统计整段视频生成调色板，再按调色板编码，
+/// 这样颜色准确，而且不需要把所有画面同时放进内存。
+fn convert_to_gif(ffmpeg: &Path, video: &Path) -> Result<PathBuf, String> {
+    let palette = video.with_extension("palette.png");
+    let gif = video.with_extension("gif");
+    let run = |command: &mut Command| -> Result<(), String> {
+        let output = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output()
+            .map_err(|e| crate::tr!("无法启动 GIF 编码器：{}", "Could not start the GIF encoder: {}", e))?;
+        if output.status.success() { return Ok(()); }
+        let detail = String::from_utf8_lossy(&output.stderr);
+        Err(crate::tr!("GIF 编码失败：{}", "GIF encoding failed: {}", detail.lines().last().unwrap_or("").trim()))
+    };
+    let result = (|| {
+        run(hidden_command(ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(video)
+            .args(["-vf", "palettegen=stats_mode=diff", "-frames:v", "1", "-update", "1"]).arg(&palette))?;
+        run(hidden_command(ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(video).arg("-i").arg(&palette)
+            .args(["-lavfi", "[0:v][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", "-f", "gif"]).arg(&gif))
+    })();
+    let _ = fs::remove_file(&palette);
+    match result {
+        Ok(()) if fs::metadata(&gif).map(|m| m.len()).unwrap_or(0) > 0 => Ok(gif),
+        Ok(()) => Err(crate::tr!("编码器没有生成有效文件", "The encoder did not produce a valid file").into()),
+        Err(error) => { let _ = fs::remove_file(&gif); Err(error) }
+    }
 }
 
 #[tauri::command]
@@ -826,8 +864,9 @@ mod tests {
 
     #[test]
     fn ffmpeg_export_preserves_two_audio_tracks_and_cleans_cancellation() {
-        let bin = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../ffmpeg/ffmpeg-8.0.1-essentials_build/bin");
+        // Windows 的包在 ffmpeg/ffmpeg-8.0.1-essentials_build/bin，macOS 的在 ffmpeg/bin
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ffmpeg");
+        let bin = if cfg!(windows) { root.join("ffmpeg-8.0.1-essentials_build/bin") } else { root.join("bin") };
         let ffmpeg = bin.join(if cfg!(windows) {
             "ffmpeg.exe"
         } else {
@@ -963,6 +1002,28 @@ mod tests {
             .unwrap();
         assert!((duration - 1.0).abs() < 0.08);
         drop(job);
+        // GIF：同一条流程，结束时转成 GIF，不留下临时文件
+        let gif_output = directory.join("edited.gif");
+        let request = ExportRequest {
+            source_path: source.to_string_lossy().to_string(),
+            output_path: gif_output.to_string_lossy().to_string(),
+            width: 160,
+            height: 90,
+            fps: 10,
+            frame_count: 10,
+            audio_mode: "mix".into(),
+        };
+        let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+        for index in 0..10 {
+            write_frame(&job, index, &frame).unwrap();
+        }
+        finish_job(&job).unwrap();
+        drop(job);
+        assert!(fs::read(&gif_output).unwrap().starts_with(b"GIF8"));
+        let leftovers: Vec<String> = fs::read_dir(&directory).unwrap().flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".shibacast-export-")).collect();
+        assert!(leftovers.is_empty(), "temporary files left behind: {leftovers:?}");
         let canceled_output = directory.join("canceled.mp4");
         let request = ExportRequest {
             source_path: source.to_string_lossy().to_string(),
@@ -987,6 +1048,7 @@ mod tests {
         assert!(source.is_file(), "source must be preserved");
         fs::remove_file(source).unwrap();
         fs::remove_file(output).unwrap();
+        fs::remove_file(gif_output).unwrap();
         fs::remove_file(capture_sidecar).unwrap();
         fs::remove_file(mouse_sidecar).unwrap();
         fs::remove_file(key_sidecar).unwrap();

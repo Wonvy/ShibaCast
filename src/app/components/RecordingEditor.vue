@@ -166,9 +166,10 @@
     </footer>
     <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" :aria-label="t('editor.screenTrackPreview')" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">{{ t('editor.loadingFrame') }}</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
     <div v-if="exportDialog || exporting" class="editor-modal-backdrop"><div class="editor-modal">
-      <h2>{{ exporting ? t('editor.exporting') : t('editor.exportMp4') }}</h2>
-      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t('editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}</p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
-      <template v-else><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option value="source">{{ t('editor.sourceSize') }}</option><option value="1080">1080p</option><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option :value="24">24 fps</option><option :value="30">30 fps</option><option :value="60">60 fps</option></select></label><label><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p class="muted">{{ t('editor.keepsTheOriginalAspectRatio') }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
+      <h2>{{ exporting ? t('editor.exporting') : t('editor.exportTitle') }}</h2>
+      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
+      <template v-else><div class="export-presets" role="group" :aria-label="t('editor.exportPresets')"><button v-for="preset in exportPresets" :key="preset.id" type="button" :class="{ active: activePreset === preset.id }" @click="applyExportPreset(preset)"><strong>{{ t(preset.label) }}</strong><small>{{ preset.resolution === 'source' ? t('editor.sourceSize') : preset.resolution + 'p' }} · {{ preset.fps }} fps</small></button></div>
+      <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p class="muted">{{ t('editor.keepsTheOriginalAspectRatio') }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
     </div></div>
   </section>
 </template>
@@ -256,6 +257,41 @@ const clickEffectSides = [{ value: 'left' as const, label: t('editor.leftButton'
 const undoStack = ref<string[]>([]), redoStack = ref<string[]>([])
 const exportDialog = ref(false), exporting = ref(false), exportProgress = ref(0)
 const exportResolution = ref('source'), exportFps = ref(30), exportAudio = ref<'mix' | 'separate' | 'none'>('mix')
+// 导出格式和预设。上次用的设置记在本机，下次打开导出窗口时沿用。
+const exportFormat = ref<'mp4' | 'gif'>('mp4')
+interface ExportPreset { id: string; label: string; format: 'mp4' | 'gif'; resolution: string; fps: number }
+const exportPresets: ExportPreset[] = [
+  { id: 'quality', label: 'editor.presetQuality', format: 'mp4', resolution: 'source', fps: 60 },
+  { id: 'balanced', label: 'editor.presetBalanced', format: 'mp4', resolution: '1080', fps: 30 },
+  { id: 'small', label: 'editor.presetSmall', format: 'mp4', resolution: '720', fps: 24 },
+  { id: 'gif', label: 'editor.presetGif', format: 'gif', resolution: '720', fps: 15 },
+]
+const activePreset = computed(() => exportPresets.find(preset => preset.format === exportFormat.value && preset.resolution === exportResolution.value && preset.fps === exportFps.value)?.id)
+function applyExportPreset(preset: ExportPreset) { exportFormat.value = preset.format; exportResolution.value = preset.resolution; exportFps.value = preset.fps }
+let exportSettingsRestored = false
+try {
+  const saved = JSON.parse(localStorage.getItem('editor_export_settings') || 'null')
+  if (saved && (saved.format === 'mp4' || saved.format === 'gif') && typeof saved.resolution === 'string' && Number.isFinite(saved.fps)) {
+    exportFormat.value = saved.format; exportResolution.value = saved.resolution; exportFps.value = saved.fps
+    if (['mix', 'separate', 'none'].includes(saved.audio)) exportAudio.value = saved.audio
+    exportSettingsRestored = true
+  }
+} catch { /* 设置损坏时用默认值 */ }
+// 换格式时，把不适用的分辨率和帧率换成该格式的常用值
+watch(exportFormat, format => {
+  const rates = format === 'gif' ? [10, 15, 20] : [24, 30, 60]
+  if (!rates.includes(exportFps.value)) exportFps.value = format === 'gif' ? 15 : 30
+  if (format === 'gif' && !['480', '720', '1080'].includes(exportResolution.value)) exportResolution.value = '720'
+}, { immediate: true, flush: 'sync' })
+watch([exportFormat, exportResolution, exportFps, exportAudio], () => localStorage.setItem('editor_export_settings', JSON.stringify({ format: exportFormat.value, resolution: exportResolution.value, fps: exportFps.value, audio: exportAudio.value })))
+// 预计剩余时间：按已经渲染的进度和用掉的时间估算
+const exportStartedAt = ref(0)
+const exportTimeLeft = computed(() => {
+  const elapsed = (Date.now() - exportStartedAt.value) / 1000
+  if (exportProgress.value < 0.03 || elapsed < 2) return t('editor.timeLeftEstimating')
+  const left = Math.max(1, Math.round(elapsed * (1 - exportProgress.value) / exportProgress.value))
+  return left < 60 ? t('editor.timeLeftSeconds', { seconds: left }) : t('editor.timeLeftMinutes', { minutes: Math.floor(left / 60), seconds: left % 60 })
+})
 let exportController: AbortController | undefined, autosaveTimer: ReturnType<typeof setTimeout> | undefined
 let loadGeneration = 0, thumbnailVideo: HTMLVideoElement | undefined, unmounted = false, suppressWatch = false
 const duration = computed(() => project.value?.source.duration || 1)
@@ -861,7 +897,7 @@ async function loadVideo(path: string) {
 async function installProject(p: EditorProject) {
   hideFootagePreview(); hoverVideo?.removeAttribute('src'); hoverVideo = undefined
   await prepareCursorImages(p)
-  suppressWatch = true; cropEditing.value = false; timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; exportFps.value = p.source.fps > 30 ? 60 : 30
+  suppressWatch = true; cropEditing.value = false; timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; if (!exportSettingsRestored) exportFps.value = p.source.fps > 30 ? 60 : 30
   nextTick(() => { suppressWatch = false; if (video.value?.readyState && video.value.readyState >= 2) { video.value.currentTime = 0; onVideoReady() } })
 }
 async function openVideo() { const path = await open({ title: t('editor.chooseAShibacastRecording'), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] }); if (typeof path === 'string') await loadVideo(path) }
@@ -933,9 +969,10 @@ async function runExport() {
   if (!project.value) return
   let p: EditorProject
   try { p = validateProject(project.value) } catch (e) { notify(String(e), true); return }
-  const path = await save({ title: t('editor.exportMp4ChooseANew'), defaultPath: p.source.path.replace(/\.[^.]+$/, '') + '-edited.mp4', filters: [{ name: t('editor.mp4Video'), extensions: ['mp4'] }] })
+  const gif = exportFormat.value === 'gif'
+  const path = await save({ title: t(gif ? 'editor.exportGifChooseANew' : 'editor.exportMp4ChooseANew'), defaultPath: p.source.path.replace(/\.[^.]+$/, '') + (gif ? '-edited.gif' : '-edited.mp4'), filters: [{ name: t(gif ? 'editor.gifImage' : 'editor.mp4Video'), extensions: [gif ? 'gif' : 'mp4'] }] })
   if (!path) return
-  video.value?.pause(); exportDialog.value = false; exporting.value = true; exportProgress.value = 0; exportController = new AbortController()
+  video.value?.pause(); exportDialog.value = false; exporting.value = true; exportProgress.value = 0; exportStartedAt.value = Date.now(); exportController = new AbortController()
   const target = Number(exportResolution.value)
   const landscape = p.source.width >= p.source.height
   const maxWidth = landscape ? target * 16 / 9 : target, maxHeight = landscape ? target : target * 16 / 9
@@ -943,7 +980,7 @@ async function runExport() {
   const width = Math.max(2, Math.floor(p.source.width * scale / 2) * 2), height = Math.max(2, Math.floor(p.source.height * scale / 2) * 2)
   try {
     await prepareCursorImages(p)
-    const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: exportAudio.value }, p.source.duration, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
+    const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: gif ? 'none' : exportAudio.value }, p.source.duration, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
     notify(t('editor.exportDone', { path: output }))
   } catch (e) { notify(exportController.signal.aborted ? t('editor.exportCancelledTheUnfinishedFile') : t('editor.exportFailed', { error: String(e) }), !exportController.signal.aborted) }
   finally { exporting.value = false; exportController = undefined; paint() }
@@ -1566,4 +1603,9 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 /* 属性面板底部：状态和按钮各一行，说明收进按钮提示里 */
 .animation-apply-footer{padding:8px 12px;gap:6px}.animation-apply-footer>span{display:none}
 .animation-apply-footer>output{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 导出预设：一排可选的卡片 */
+.export-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px}
+.recording-editor .export-presets button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:8px 9px;border:1px solid var(--ed-border);border-radius:6px;background:#2a292e;text-align:left}
+.export-presets button strong{font-size:12px;font-weight:600}.export-presets button small{font-size:11px;color:var(--ed-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.recording-editor .export-presets button.active{border-color:#f29a38;background:#f29a381f}
 </style>
