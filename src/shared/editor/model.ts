@@ -67,7 +67,7 @@ export const makeId = () => globalThis.crypto?.randomUUID?.() ?? `edit-${Date.no
 
 /** Raw recordings use pixel coordinates and milliseconds; projects use normalized coordinates and seconds. */
 export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height: number): MouseEvent[] {
-  if (!(width > 0 && height > 0)) throw new Error('视频尺寸无效')
+  if (!(width > 0 && height > 0)) throw new Error(validationEnglish ? 'Invalid video size' : '视频尺寸无效')
   return raw.filter(e => Number.isFinite(e.timestamp) && e.timestamp >= 0 && Number.isFinite(e.x) && Number.isFinite(e.y))
     .map((e, i) => ({ id: `source-mouse-${i}`, time: e.timestamp / 1000,
       x: clamp(e.x / width), y: clamp(e.y / height), eventType: e.event_type,
@@ -75,10 +75,94 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
     .sort((a, b) => a.time - b.time)
 }
 
+// 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
+const VALIDATION_LABELS_EN: Record<string, string> = {
+  '颜色': 'color',
+  '坐标': 'position',
+  'X 坐标': 'X position',
+  'Y 坐标': 'Y position',
+  '缓动曲线': 'easing curve',
+  '不支持的工程版本': 'unsupported project version',
+  '工程 ID': 'project ID',
+  '工程名称': 'project name',
+  '缺少工程配置': 'missing project settings',
+  '视频路径': 'video path',
+  '视频宽度': 'video width',
+  '视频高度': 'video height',
+  '视频时长': 'video duration',
+  '帧率': 'frame rate',
+  '原始鼠标状态': 'baked cursor flag',
+  '音频轨道': 'audio tracks',
+  '音频轨道序号': 'audio track index',
+  '音频轨道名称': 'audio track name',
+  '轨道显示状态': 'track visibility',
+  '录制区域 X': 'capture area X',
+  '录制区域 Y': 'capture area Y',
+  '录制区域宽度': 'capture area width',
+  '录制区域高度': 'capture area height',
+  '动画风格': 'animation style',
+  '镜头模式': 'camera mode',
+  '鼠标移动时长': 'cursor move duration',
+  '鼠标移动速度': 'cursor move speed',
+  '放大倍率': 'zoom level',
+  '停留时长': 'hold duration',
+  '过渡时长': 'transition duration',
+  '保留原轨迹': 'keep original path',
+  '镜头安全区': 'camera safe area',
+  '提前开始': 'lead time',
+  '鼠标大小': 'cursor size',
+  '鼠标外观': 'cursor appearance',
+  '快捷键风格': 'shortcut style',
+  '点击效果': 'click effect',
+  '点击效果开关': 'click effect switch',
+  '点击效果样式': 'click effect style',
+  '点击效果大小': 'click effect size',
+  '点击效果时长': 'click effect duration',
+  '点击效果透明度': 'click effect opacity',
+  '动画 ID': 'clip ID',
+  '动画 ID 重复': 'duplicate clip ID',
+  '动画启用状态': 'clip enabled flag',
+  '动画来源': 'clip origin',
+  '动画开始时间': 'clip start time',
+  '动画结束时间': 'clip end time',
+  '动画结束时间须晚于开始时间': 'a clip must end after it starts',
+  '点击时间': 'click time',
+  '点击按键': 'click button',
+  '镜头倍率': 'camera zoom',
+  '片段提前开始': 'clip lead time',
+  '进入时长': 'ease-in duration',
+  '退出时长': 'ease-out duration',
+  '镜头过渡超过片段长度': 'camera transitions are longer than the clip',
+  '标注文字': 'annotation text',
+  '标注字号': 'annotation font size',
+  '原始鼠标事件': 'recorded mouse events',
+  '原始鼠标时间': 'recorded mouse time',
+  '事件 ID': 'event ID',
+  '鼠标事件类型': 'mouse event type',
+  '指针图像': 'cursor image',
+  '指针图像编码': 'cursor image encoding',
+  '指针宽度': 'cursor width',
+  '指针高度': 'cursor height',
+  '指针热点 X': 'cursor hotspot X',
+  '指针热点 Y': 'cursor hotspot Y',
+  '指针状态': 'cursor state',
+  '原始键盘事件': 'recorded keyboard events',
+  '原始按键时间': 'recorded key time',
+  '按键': 'key',
+  '按键状态': 'key state',
+}
+let validationEnglish = false
+/** 界面是英文时，工程校验的报错也用英文。 */
+export function setValidationLanguage(english: boolean): void { validationEnglish = english }
+function englishLabel(label: string): string {
+  if (label.startsWith('轨道 ')) return `track ${label.slice(3)}`
+  return VALIDATION_LABELS_EN[label] ?? label
+}
+
 /** Validate every value used by rendering; return a detached copy so imports cannot mutate the live project. */
 export function validateProject(value: unknown): EditorProject {
   const p = value as EditorProject
-  const fail = (label: string): never => { throw new Error(`工程文件无效：${label}`) }
+  const fail = (label: string): never => { throw new Error(validationEnglish ? `Invalid project file: ${englishLabel(label)}` : `工程文件无效：${label}`) }
   const finite = (v: unknown, min: number, max: number, label: string) => {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) fail(label)
   }

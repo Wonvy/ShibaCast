@@ -923,7 +923,7 @@ pub async fn open_video_player(app: AppHandle, video_path: String, mouse_data_pa
             window_label,
             tauri::WebviewUrl::App(url.into())
         )
-        .title("视频播放器")
+        .title("ShibaCast")
         .inner_size(1280.0, 720.0)
         .resizable(true)
         .build()
@@ -1219,7 +1219,7 @@ fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
         for w in filtered { let key = w.process_name.as_ref().map(|p| p.to_lowercase()).unwrap_or_else(|| w.title.chars().take(20).collect::<String>().to_lowercase()); map.entry(key).or_insert_with(Vec::new).push(w); }
         let mut apps: Vec<AppInfo> = map.into_iter().map(|(_, ws)| {
             let win = &ws[0];
-            let name = if let Some(ref p) = win.process_name { let b = p.trim_end_matches(".exe").trim_end_matches(".EXE").to_string(); match b.to_lowercase().as_str() { "chrome" => "Google Chrome".to_string(), "msedge" => "Microsoft Edge".to_string(), "firefox" => "Mozilla Firefox".to_string(), "code" => "Visual Studio Code".to_string(), "explorer" => "文件资源管理器".to_string(), _ => b } } else { win.title.chars().take(30).collect::<String>() };
+            let name = if let Some(ref p) = win.process_name { let b = p.trim_end_matches(".exe").trim_end_matches(".EXE").to_string(); match b.to_lowercase().as_str() { "chrome" => "Google Chrome".to_string(), "msedge" => "Microsoft Edge".to_string(), "firefox" => "Mozilla Firefox".to_string(), "code" => "Visual Studio Code".to_string(), "explorer" => crate::tr!("文件资源管理器", "File Explorer"), _ => b } } else { win.title.chars().take(30).collect::<String>() };
             AppInfo { name, icon: ws.iter().find_map(|w| w.icon.clone()), window_count: ws.len(), windows: ws }
         }).collect();
         apps.sort_by(|a, b| b.window_count.cmp(&a.window_count)); Ok(apps)

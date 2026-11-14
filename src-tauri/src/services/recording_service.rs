@@ -100,7 +100,7 @@ impl RecordingService {
         self.start_segment_with(&params, output_path)?;
         let (final_output, capture_rect) = {
             let active = self.active.lock().map_err(|e| e.to_string())?;
-            let active = active.as_ref().ok_or("录制未能启动")?;
+            let active = active.as_ref().ok_or_else(|| crate::tr!("录制未能启动", "The recording did not start"))?;
             (active.output.clone(), Some(active.metadata.capture_rect.clone()))
         };
         *self.session.lock().map_err(|e| e.to_string())? = Some(Session { params, final_output, capture_rect, parts: vec![], paused: false });

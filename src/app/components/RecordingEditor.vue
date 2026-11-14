@@ -182,10 +182,10 @@ import { Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, 
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
-import { t } from '@/shared/i18n'
+import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
-import { clamp, makeId, validateProject, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
+import { clamp, makeId, validateProject, setValidationLanguage, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
@@ -925,6 +925,8 @@ async function openProject() {
 }
 // 让编辑引擎里的文字（点击名称、报错）也跟随界面语言
 setEngineTranslator((key, _fallback, params) => t(key, params))
+// 工程文件校验的报错跟随界面语言
+watch(locale, code => setValidationLanguage(code !== 'zh-CN'), { immediate: true })
 // 快捷键提示里的修饰键名称跟随录制所在的系统；旧录屏没有这项信息时按当前系统处理。
 function applyShortcutPlatform(info: EditorSourceInfo) {
   const recorded = typeof info.capture?.platform === 'string' ? info.capture.platform : null

@@ -214,7 +214,7 @@ pub fn get_cursor_cache_directory(app: tauri::AppHandle) -> Result<String, Strin
         }
         Err(e) => {
             log::error!("无法获取缓存目录: {}", e);
-            Err(format!("无法获取缓存目录: {}", e))
+            Err(crate::tr!("无法获取缓存目录: {}", "Could not find the cache folder: {}", e))
         }
     }
 }
@@ -241,13 +241,13 @@ pub fn open_cursor_cache_directory(app: tauri::AppHandle) -> Result<(), String> 
                 }
                 Err(e) => {
                     log::error!("无法打开缓存目录: {}", e);
-                    Err(format!("无法打开缓存目录: {}", e))
+                    Err(crate::tr!("无法打开缓存目录: {}", "Could not open the cache folder: {}", e))
                 }
             }
         }
         Err(e) => {
             log::error!("无法获取缓存目录: {}", e);
-            Err(format!("无法获取缓存目录: {}", e))
+            Err(crate::tr!("无法获取缓存目录: {}", "Could not find the cache folder: {}", e))
         }
     }
 }
@@ -255,13 +255,13 @@ pub fn open_cursor_cache_directory(app: tauri::AppHandle) -> Result<(), String> 
 #[tauri::command]
 #[cfg(not(target_os = "windows"))]
 pub fn get_cursor_cache_directory(_app: tauri::AppHandle) -> Result<String, String> {
-    Err("仅 Windows 系统支持".to_string())
+    Err(crate::tr!("仅 Windows 系统支持", "Only available on Windows"))
 }
 
 #[tauri::command]
 #[cfg(not(target_os = "windows"))]
 pub fn open_cursor_cache_directory(_app: tauri::AppHandle) -> Result<(), String> {
-    Err("仅 Windows 系统支持".to_string())
+    Err(crate::tr!("仅 Windows 系统支持", "Only available on Windows"))
 }
 
 // 从缓存目录读取 PNG 文件
@@ -326,7 +326,7 @@ fn save_cursor_to_cache(
         }
         None => {
             log::error!("无法获取缓存目录");
-            return Err("无法获取缓存目录".to_string());
+            return Err(crate::tr!("无法获取缓存目录", "Could not find the cache folder"));
         }
     };
     
@@ -334,7 +334,7 @@ fn save_cursor_to_cache(
     let cache_file = cache_dir.join(format!("{}.png", cursor_state));
     log::debug!("保存 PNG 文件: {}", cache_file.display());
     fs::write(&cache_file, png_data)
-        .map_err(|e| format!("无法写入 PNG 文件 {}: {}", cache_file.display(), e))?;
+        .map_err(|e| crate::tr!("无法写入 PNG 文件 {}: {}", "Could not write the PNG file {}: {}", cache_file.display(), e))?;
     log::debug!("PNG 文件保存成功: {} ({} 字节)", cache_file.display(), png_data.len());
     
     // 保存元数据
@@ -347,9 +347,9 @@ fn save_cursor_to_cache(
     let metadata_file = cache_dir.join(format!("{}.json", cursor_state));
     log::debug!("保存元数据文件: {}", metadata_file.display());
     let metadata_str = serde_json::to_string_pretty(&metadata)
-        .map_err(|e| format!("无法序列化元数据: {}", e))?;
+        .map_err(|e| crate::tr!("无法序列化元数据: {}", "Could not serialize the metadata: {}", e))?;
     fs::write(&metadata_file, &metadata_str)
-        .map_err(|e| format!("无法写入元数据文件 {}: {}", metadata_file.display(), e))?;
+        .map_err(|e| crate::tr!("无法写入元数据文件 {}: {}", "Could not write the metadata file {}: {}", metadata_file.display(), e))?;
     log::debug!("元数据文件保存成功: {}", metadata_file.display());
     
     Ok(())
@@ -739,7 +739,7 @@ pub fn preload_cursor_cache(app_handle: tauri::AppHandle) -> Result<(), String> 
         log::info!("缓存目录: {}", cache_dir.display());
     } else {
         log::error!("无法创建缓存目录");
-        return Err("无法创建缓存目录".to_string());
+        return Err(crate::tr!("无法创建缓存目录", "Could not create the cache folder"));
     }
     
     // 在后台异步执行预加载，不阻塞当前调用
