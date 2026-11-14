@@ -117,31 +117,31 @@ fn probe_using_tool(ffprobe: &Path, source: &Path) -> Result<Value, String> {
         .arg(source)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("无法读取视频信息，请检查 FFprobe 是否已安装：{}", e))?;
+        .map_err(|e| crate::tr!("无法读取视频信息，请检查 FFprobe 是否已安装：{}", "Could not read the video information. Check that FFprobe is installed: {}", e))?;
     if !output.status.success() {
-        return Err(format!(
-            "无法读取视频：{}",
+        return Err(crate::tr!(
+            "无法读取视频：{}", "Could not read the video: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("视频信息格式无效：{}", e))
+    serde_json::from_slice(&output.stdout).map_err(|e| crate::tr!("视频信息格式无效：{}", "The video information is invalid: {}", e))
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
-    let file = File::open(path).map_err(|e| format!("无法打开 {}：{}", path.display(), e))?;
+    let file = File::open(path).map_err(|e| crate::tr!("无法打开 {}：{}", "Could not open {}: {}", path.display(), e))?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     if size > MAX_JSON_BYTES {
-        return Err("工程或事件文件过大（上限 128 MB）".into());
+        return Err(crate::tr!("工程或事件文件过大（上限 128 MB）", "The project or event file is too large (limit 128 MB)").into());
     }
     let mut contents = Vec::with_capacity(size as usize);
     file.take(MAX_JSON_BYTES + 1)
         .read_to_end(&mut contents)
         .map_err(|e| e.to_string())?;
     if contents.len() as u64 > MAX_JSON_BYTES {
-        return Err("工程或事件文件超过大小限制".into());
+        return Err(crate::tr!("工程或事件文件超过大小限制", "The project or event file exceeds the size limit").into());
     }
     serde_json::from_slice(&contents)
-        .map_err(|e| format!("{} 的 JSON 格式无效：{}", path.display(), e))
+        .map_err(|e| crate::tr!("{} 的 JSON 格式无效：{}", "Invalid JSON in {}: {}", path.display(), e))
 }
 
 fn read_sidecar(source: &Path, suffix: &str) -> Result<Option<Value>, String> {
@@ -161,7 +161,7 @@ fn event_array(value: Option<Value>, label: &str) -> Result<Vec<Value>, String> 
             .get("events")
             .and_then(Value::as_array)
             .cloned()
-            .ok_or_else(|| format!("{}事件文件需要包含事件数组", label)),
+            .ok_or_else(|| crate::tr!("{}事件文件需要包含事件数组", "The {} event file must contain an event array", label)),
     }
 }
 
@@ -170,19 +170,19 @@ fn load_source(app: &AppHandle, video_path: &str) -> Result<EditorSource, String
 }
 
 fn load_source_using_tool(ffprobe: &Path, video_path: &str) -> Result<EditorSource, String> {
-    let path = fs::canonicalize(video_path).map_err(|e| format!("找不到视频文件：{}", e))?;
+    let path = fs::canonicalize(video_path).map_err(|e| crate::tr!("找不到视频文件：{}", "Video file not found: {}", e))?;
     if !path.is_file() {
-        return Err("请选择一个视频文件".into());
+        return Err(crate::tr!("请选择一个视频文件", "Choose a video file").into());
     }
     let metadata = probe_using_tool(ffprobe, &path)?;
     let streams = metadata
         .get("streams")
         .and_then(Value::as_array)
-        .ok_or("视频缺少流信息")?;
+        .ok_or(crate::tr!("视频缺少流信息", "The video has no stream information"))?;
     let video = streams
         .iter()
         .find(|stream| stream["codec_type"] == "video")
-        .ok_or("文件中没有视频流")?;
+        .ok_or(crate::tr!("文件中没有视频流", "The file contains no video stream"))?;
     let width = video["width"].as_u64().unwrap_or(0) as u32;
     let height = video["height"].as_u64().unwrap_or(0) as u32;
     let duration = metadata["format"]["duration"]
@@ -191,7 +191,7 @@ fn load_source_using_tool(ffprobe: &Path, video_path: &str) -> Result<EditorSour
         .or_else(|| video["duration"].as_str().and_then(|s| s.parse().ok()))
         .unwrap_or(0.0);
     if width == 0 || height == 0 || !duration.is_finite() || duration <= 0.0 {
-        return Err("视频缺少有效的尺寸或时长，请先完成录制".into());
+        return Err(crate::tr!("视频缺少有效的尺寸或时长，请先完成录制", "The video has no valid size or duration. Finish the recording first").into());
     }
     let fps = video["avg_frame_rate"]
         .as_str()
@@ -209,8 +209,8 @@ fn load_source_using_tool(ffprobe: &Path, video_path: &str) -> Result<EditorSour
         })
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mouse_events = event_array(read_sidecar(&path, ".mouse.json")?, "鼠标")?;
-    let keyboard_events = event_array(read_sidecar(&path, ".keyboard.json")?, "键盘")?;
+    let mouse_events = event_array(read_sidecar(&path, ".mouse.json")?, &crate::tr!("鼠标", "mouse"))?;
+    let keyboard_events = event_array(read_sidecar(&path, ".keyboard.json")?, &crate::tr!("键盘", "keyboard"))?;
     Ok(EditorSource {
         video_path: path.to_string_lossy().to_string(),
         width,
@@ -255,10 +255,10 @@ fn validate_project(project: &Value) -> Result<(), String> {
         .or_else(|| project.get("version"))
         .and_then(Value::as_u64);
     if version != Some(1) {
-        return Err("不支持该工程版本，需要版本 1".into());
+        return Err(crate::tr!("不支持该工程版本，需要版本 1", "This project version is not supported. Version 1 is required").into());
     }
     if !project.is_object() {
-        return Err("工程格式无效".into());
+        return Err(crate::tr!("工程格式无效", "The project format is invalid").into());
     }
     Ok(())
 }
@@ -281,12 +281,12 @@ fn comparable_path(path: &Path) -> String {
 }
 
 fn full_output_path(path: &Path) -> Result<PathBuf, String> {
-    let filename = path.file_name().ok_or("请输入有效的输出文件名")?;
+    let filename = path.file_name().ok_or(crate::tr!("请输入有效的输出文件名", "Enter a valid output file name"))?;
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let parent = fs::canonicalize(parent).map_err(|e| format!("输出文件夹不存在：{}", e))?;
+    let parent = fs::canonicalize(parent).map_err(|e| crate::tr!("输出文件夹不存在：{}", "The output folder does not exist: {}", e))?;
     Ok(parent.join(filename))
 }
 
@@ -304,8 +304,8 @@ fn publish_export(temporary: &Path, output: &Path) -> Result<(), String> {
         let to: Vec<u16> = output.as_os_str().encode_wide().chain(Some(0)).collect();
         // MOVEFILE_WRITE_THROUGH; deliberately omit MOVEFILE_REPLACE_EXISTING.
         if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x8) } == 0 {
-            return Err(format!(
-                "无法保存导出文件（可能已有同名文件）：{}",
+            return Err(crate::tr!(
+                "无法保存导出文件（可能已有同名文件）：{}", "Could not save the exported file (a file with the same name may exist): {}",
                 std::io::Error::last_os_error()
             ));
         }
@@ -313,7 +313,7 @@ fn publish_export(temporary: &Path, output: &Path) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        fs::hard_link(temporary, output).map_err(|e| format!("无法保存导出文件：{}", e))?;
+        fs::hard_link(temporary, output).map_err(|e| crate::tr!("无法保存导出文件：{}", "Could not save the exported file: {}", e))?;
         fs::remove_file(temporary).map_err(|e| e.to_string())
     }
 }
@@ -329,18 +329,18 @@ pub async fn save_editor_project(path: String, project: Value) -> Result<String,
             .unwrap_or("")
             .to_lowercase();
         if extension != "json" && extension != "shibacast" {
-            return Err("请使用 .shibacast 或 .json 工程扩展名".into());
+            return Err(crate::tr!("请使用 .shibacast 或 .json 工程扩展名", "Use the .shibacast or .json project extension").into());
         }
         if let Some(source) = project_source(&project) {
             if let Ok(source) = fs::canonicalize(source) {
                 if comparable_path(&source) == comparable_path(&output) {
-                    return Err("工程不能覆盖原始录屏".into());
+                    return Err(crate::tr!("工程不能覆盖原始录屏", "A project cannot overwrite the original recording").into());
                 }
             }
         }
         let bytes = serde_json::to_vec_pretty(&project).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_JSON_BYTES {
-            return Err("工程超过大小限制".into());
+            return Err(crate::tr!("工程超过大小限制", "The project exceeds the size limit").into());
         }
         let temporary =
             output.with_file_name(format!(".shibacast-project-{}.tmp", unique_suffix()));
@@ -354,7 +354,7 @@ pub async fn save_editor_project(path: String, project: Value) -> Result<String,
                 .and_then(|_| file.sync_all())
                 .map_err(|e| e.to_string())?;
             drop(file);
-            fs::rename(&temporary, &output).map_err(|e| format!("无法保存工程：{}", e))?;
+            fs::rename(&temporary, &output).map_err(|e| crate::tr!("无法保存工程：{}", "Could not save the project: {}", e))?;
             Ok(output.to_string_lossy().to_string())
         })();
         if result.is_err() {
@@ -386,16 +386,16 @@ fn validate_export_request(request: &ExportRequest) -> Result<usize, String> {
         || request.height % 2 != 0
         || request.width as u64 * request.height as u64 > 3840 * 2160
     {
-        return Err("导出尺寸必须为偶数，最大像素数为 3840×2160（4K）".into());
+        return Err(crate::tr!("导出尺寸必须为偶数，最大像素数为 3840×2160（4K）", "Export dimensions must be even, up to 3840×2160 (4K)").into());
     }
     if request.fps == 0 || request.fps > 60 {
-        return Err("导出帧率需要在 1–60 fps 之间".into());
+        return Err(crate::tr!("导出帧率需要在 1–60 fps 之间", "The export frame rate must be between 1 and 60 fps").into());
     }
     if request.frame_count == 0 || request.frame_count as u64 > request.fps as u64 * 86400 {
-        return Err("导出时长需要大于零且不超过 24 小时".into());
+        return Err(crate::tr!("导出时长需要大于零且不超过 24 小时", "The export duration must be greater than zero and at most 24 hours").into());
     }
     if !["none", "separate", "mix"].contains(&request.audio_mode.as_str()) {
-        return Err("音轨模式无效".into());
+        return Err(crate::tr!("音轨模式无效", "Invalid audio mode").into());
     }
     Ok(request.width as usize * request.height as usize * 4)
 }
@@ -418,7 +418,7 @@ fn create_export_using_tools(
 ) -> Result<(String, Arc<ExportJob>), String> {
     let frame_bytes = validate_export_request(&request)?;
     let source =
-        fs::canonicalize(&request.source_path).map_err(|e| format!("找不到原始视频：{}", e))?;
+        fs::canonicalize(&request.source_path).map_err(|e| crate::tr!("找不到原始视频：{}", "Original video not found: {}", e))?;
     let output = full_output_path(Path::new(&request.output_path))?;
     if output
         .extension()
@@ -427,13 +427,13 @@ fn create_export_using_tools(
         .to_lowercase()
         != "mp4"
     {
-        return Err("导出文件必须使用 .mp4 扩展名".into());
+        return Err(crate::tr!("导出文件必须使用 .mp4 扩展名", "The exported file must use the .mp4 extension").into());
     }
     if comparable_path(&source) == comparable_path(&output) {
-        return Err("导出不能覆盖原始录屏，请选择新的文件名".into());
+        return Err(crate::tr!("导出不能覆盖原始录屏，请选择新的文件名", "Export cannot overwrite the original recording. Choose a new file name").into());
     }
     if output.exists() {
-        return Err("导出文件已存在，请选择新的文件名".into());
+        return Err(crate::tr!("导出文件已存在，请选择新的文件名", "The export file already exists. Choose a new file name").into());
     }
     let id = unique_suffix();
     let temporary = output.with_file_name(format!(".shibacast-export-{}.part.mp4", id));
@@ -442,7 +442,7 @@ fn create_export_using_tools(
         .create_new(true)
         .write(true)
         .open(&log_path)
-        .map_err(|e| format!("输出目录不可写：{}", e))?;
+        .map_err(|e| crate::tr!("输出目录不可写：{}", "The output folder is not writable: {}", e))?;
     let mut command = hidden_command(ffmpeg);
     command.args([
         "-hide_banner",
@@ -532,10 +532,10 @@ fn create_export_using_tools(
         Ok(child) => child,
         Err(error) => {
             let _ = fs::remove_file(&log_path);
-            return Err(format!("无法启动 MP4 编码器：{}", error));
+            return Err(crate::tr!("无法启动 MP4 编码器：{}", "Could not start the MP4 encoder: {}", error));
         }
     };
-    let stdin = child.stdin.take().ok_or("编码器未提供输入通道")?;
+    let stdin = child.stdin.take().ok_or(crate::tr!("编码器未提供输入通道", "The encoder did not provide an input channel"))?;
     Ok((
         id,
         Arc::new(ExportJob {
@@ -567,7 +567,7 @@ pub async fn start_editor_export(
     state
         .jobs
         .lock()
-        .map_err(|_| "导出状态不可用")?
+        .map_err(|_| crate::tr!("导出状态不可用", "Export state is unavailable"))?
         .insert(id.clone(), job);
     Ok(id)
 }
@@ -576,10 +576,10 @@ fn get_job(state: &EditorExportState, id: &str) -> Result<Arc<ExportJob>, String
     state
         .jobs
         .lock()
-        .map_err(|_| "导出状态不可用")?
+        .map_err(|_| crate::tr!("导出状态不可用", "Export state is unavailable"))?
         .get(id)
         .cloned()
-        .ok_or_else(|| "导出任务不存在或已经结束".into())
+        .ok_or_else(|| crate::tr!("导出任务不存在或已经结束", "The export job does not exist or has already finished").into())
 }
 
 fn encoder_error(job: &ExportJob, prefix: &str) -> String {
@@ -614,46 +614,46 @@ pub async fn push_editor_export_frame(
 
 fn write_frame(job: &ExportJob, frame_index: u32, rgba_base64: &str) -> Result<(), String> {
     if job.cancelled.load(Ordering::Acquire) {
-        return Err("导出已取消".into());
+        return Err(crate::tr!("导出已取消", "Export cancelled").into());
     }
     if job.finishing.load(Ordering::Acquire) {
-        return Err("导出正在完成，不能再添加帧".into());
+        return Err(crate::tr!("导出正在完成，不能再添加帧", "The export is finishing; no more frames can be added").into());
     }
     // Reject oversized input before allocating the decoded frame.
     let expected_base64 = ((job.frame_bytes + 2) / 3) * 4;
     if rgba_base64.len() != expected_base64 {
-        return Err("导出帧的数据长度不正确".into());
+        return Err(crate::tr!("导出帧的数据长度不正确", "The export frame has the wrong data length").into());
     }
     let bytes = STANDARD
         .decode(rgba_base64)
-        .map_err(|_| "导出帧的数据编码无效")?;
+        .map_err(|_| crate::tr!("导出帧的数据编码无效", "The export frame data is not valid"))?;
     if bytes.len() != job.frame_bytes {
-        return Err("导出帧的尺寸与任务不一致".into());
+        return Err(crate::tr!("导出帧的尺寸与任务不一致", "The export frame size does not match the job").into());
     }
-    let mut writer = job.writer.lock().map_err(|_| "导出输入通道不可用")?;
+    let mut writer = job.writer.lock().map_err(|_| crate::tr!("导出输入通道不可用", "The export input channel is unavailable"))?;
     if frame_index != writer.next_frame || frame_index >= job.frame_count {
-        return Err("导出帧顺序不正确".into());
+        return Err(crate::tr!("导出帧顺序不正确", "Export frames arrived out of order").into());
     }
     writer
         .stdin
         .as_mut()
-        .ok_or("编码器输入已关闭")?
+        .ok_or(crate::tr!("编码器输入已关闭", "The encoder input is closed"))?
         .write_all(&bytes)
-        .map_err(|_| encoder_error(&job, "编码器无法接收画面"))?;
+        .map_err(|_| encoder_error(&job, &crate::tr!("编码器无法接收画面", "The encoder could not accept the frame")))?;
     writer.next_frame += 1;
     Ok(())
 }
 
 fn finish_job(job: &ExportJob) -> Result<String, String> {
     if job.finishing.swap(true, Ordering::AcqRel) {
-        return Err("导出已经在完成中".into());
+        return Err(crate::tr!("导出已经在完成中", "The export is already finishing").into());
     }
     {
-        let mut writer = job.writer.lock().map_err(|_| "导出输入通道不可用")?;
+        let mut writer = job.writer.lock().map_err(|_| crate::tr!("导出输入通道不可用", "The export input channel is unavailable"))?;
         if writer.next_frame != job.frame_count {
             job.finishing.store(false, Ordering::Release);
-            return Err(format!(
-                "导出帧不完整：已收到 {} / {} 帧",
+            return Err(crate::tr!(
+                "导出帧不完整：已收到 {} / {} 帧", "Incomplete export: received {} of {} frames",
                 writer.next_frame, job.frame_count
             ));
         }
@@ -662,31 +662,31 @@ fn finish_job(job: &ExportJob) -> Result<String, String> {
     let deadline = Instant::now() + Duration::from_secs(300);
     loop {
         if job.cancelled.load(Ordering::Acquire) {
-            return Err("导出已取消".into());
+            return Err(crate::tr!("导出已取消", "Export cancelled").into());
         }
         let status = job
             .child
             .lock()
-            .map_err(|_| "编码器状态不可用")?
+            .map_err(|_| crate::tr!("编码器状态不可用", "Encoder state is unavailable"))?
             .try_wait()
-            .map_err(|e| format!("无法等待编码完成：{}", e))?;
+            .map_err(|e| crate::tr!("无法等待编码完成：{}", "Could not wait for encoding to finish: {}", e))?;
         if let Some(status) = status {
             if !status.success() {
-                return Err(encoder_error(job, "MP4 编码失败"));
+                return Err(encoder_error(job, &crate::tr!("MP4 编码失败", "MP4 encoding failed")));
             }
             break;
         }
         if Instant::now() >= deadline {
             let _ = job.child.lock().map(|mut child| child.kill());
-            return Err("MP4 编码完成超时，请重试".into());
+            return Err(crate::tr!("MP4 编码完成超时，请重试", "Timed out finishing the MP4. Please try again").into());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
     if fs::metadata(&job.temporary).map(|m| m.len()).unwrap_or(0) == 0 {
-        return Err("编码器没有生成有效文件".into());
+        return Err(crate::tr!("编码器没有生成有效文件", "The encoder did not produce a valid file").into());
     }
     if job.cancelled.load(Ordering::Acquire) {
-        return Err("导出已取消".into());
+        return Err(crate::tr!("导出已取消", "Export cancelled").into());
     }
     publish_export(&job.temporary, &job.output)?;
     Ok(job.output.to_string_lossy().to_string())
@@ -707,7 +707,7 @@ pub async fn finish_editor_export(
         state
             .jobs
             .lock()
-            .map_err(|_| "导出状态不可用")?
+            .map_err(|_| crate::tr!("导出状态不可用", "Export state is unavailable"))?
             .remove(&export_id);
     }
     result
@@ -721,7 +721,7 @@ pub async fn cancel_editor_export(
     let job = state
         .jobs
         .lock()
-        .map_err(|_| "导出状态不可用")?
+        .map_err(|_| crate::tr!("导出状态不可用", "Export state is unavailable"))?
         .remove(&export_id);
     if let Some(job) = job {
         job.cancelled.store(true, Ordering::Release);

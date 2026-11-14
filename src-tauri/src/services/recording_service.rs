@@ -79,7 +79,9 @@ impl RecordingService {
         if rect.width < 2 || rect.height < 2 { return Err(crate::tr!("录制区域至少为 2×2 像素", "The recording area must be at least 2×2 pixels").into()); }
         let (width, height) = output_dimensions(&rect, resolution.unwrap_or("source"))?;
         let encoder = encoder.unwrap_or("libx264");
-        if !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err(crate::tr!("不支持该视频编码器", "This video encoder is not supported").into()); }
+        // macOS 额外支持 VideoToolbox 硬件编码
+        let hardware = cfg!(target_os = "macos") && encoder == "h264_videotoolbox";
+        if !hardware && !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err(crate::tr!("不支持该视频编码器", "This video encoder is not supported").into()); }
         let lossless = encoder == "ffv1" || encoder == "lossless";
         let vp9 = encoder == "vp9" || encoder == "libvpx-vp9";
         let mut output = crate::platform::paths::resolve_user_path(output_path);
@@ -118,6 +120,11 @@ impl RecordingService {
         let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
         if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
         else if vp9 { cmd.args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-crf", crf, "-b:v", "0", "-pix_fmt", "yuv420p"]); }
+        else if hardware {
+            // VideoToolbox 没有 preset / crf：用 -q:v（1–100，越大越清晰）控制画质，realtime 保证编码跟得上采集。
+            let quality = match quality.unwrap_or("high") { "highest" => "80", "high" => "68", "medium" => "58", "low" => "48", _ => "38" };
+            cmd.args(["-c:v", "h264_videotoolbox", "-q:v", quality, "-realtime", "1", "-pix_fmt", "yuv420p"]);
+        }
         else {
             cmd.args(["-c:v", encoder, "-preset", "ultrafast", "-crf", crf, "-pix_fmt", "yuv420p"]);
             if let Some(value) = bitrate {
@@ -472,6 +479,28 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
         let portrait = RecordingRect { x: 0, y: 0, width: 1080, height: 1920 };
         assert_eq!(output_dimensions(&portrait, "1080p").unwrap(), (1080, 1920));
     }
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
+    fn macos_hardware_encoder_produces_a_playable_h264_file() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None) };
+        let folder = std::env::temp_dir().join(format!("shibacast-hardware-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("capture.mp4");
+        service.start_recording(RecordingMode::Region(RecordingRect { x: 0, y: 100, width: 640, height: 360 }), &output.to_string_lossy(), false, Some("high"), None, true, false, false, true, Some("30"), Some("h264_videotoolbox"), None, Some("none"), Some("source")).unwrap();
+        thread::sleep(Duration::from_millis(1200));
+        service.stop_recording().unwrap();
+        let result = Command::new(root.join("ffmpeg/bin/ffprobe")).args(["-v", "error", "-show_streams", "-of", "json"]).arg(&output).output().unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let video = &metadata["streams"][0];
+        println!("codec {} {}x{} duration {} size {} bytes", video["codec_name"], video["width"], video["height"], video["duration"], std::fs::metadata(&output).unwrap().len());
+        assert_eq!(video["codec_name"], "h264");
+        assert_eq!((video["width"].as_u64(), video["height"].as_u64()), (Some(640), Some(360)));
+        assert!(video["duration"].as_str().unwrap().parse::<f64>().unwrap() > 0.8);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[test]
     #[cfg(target_os = "macos")]
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]

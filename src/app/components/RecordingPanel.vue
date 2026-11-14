@@ -132,7 +132,9 @@
             <label><CpuChipIcon class="field-icon" /> {{ t('rec.encoder') }}</label>
             <select v-model="recordingOptions.encoder" class="custom-select">
               <option value="libx264">{{ t('rec.encoderH264') }}</option>
+              <option v-if="hardwareEncoder" :value="hardwareEncoder">{{ t('rec.encoderHardware') }}</option>
             </select>
+            <small v-if="hardwareEncoder">{{ t('rec.encoderHint') }}</small>
           </div>
           
           <div class="option-field">
@@ -350,8 +352,16 @@ const audioChoices = computed(() => {
 })
 // 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
 const audioSupport = ref<{ system: boolean; microphone: boolean; microphoneMissing?: boolean }>({ system: true, microphone: true })
+// 当前系统可用的硬件编码器（目前只有 macOS 的 VideoToolbox）；没有时为空
+const hardwareEncoder = ref('')
 const applyAudioSupport = async () => {
-  try { audioSupport.value = (await ipc.getSetupStatus()).audio } catch { return }
+  try {
+    const status = await ipc.getSetupStatus()
+    audioSupport.value = status.audio
+    hardwareEncoder.value = status.platform === 'macos' ? 'h264_videotoolbox' : ''
+  } catch { return }
+  // 保存的编码器在这台电脑上不可用时，退回软件编码
+  if (recordingOptions.value.encoder !== 'libx264' && recordingOptions.value.encoder !== hardwareEncoder.value) recordingOptions.value.encoder = 'libx264' 
   const { system, microphone } = audioSupport.value
   const current = recordingOptions.value.audio
   const supported = current === 'none' || (current === 'system' && system) || (current === 'microphone' && microphone) || (current === 'both' && system && microphone)
@@ -786,12 +796,11 @@ onMounted(async () => {
     localStorage.setItem('recording_audio', recordingOptions.value.audio)
   }
   
-  recordingOptions.value.encoder = 'libx264'
   recordingOptions.value.format = 'mp4'
   await applyAudioSupport()
   // 用户接上或拔掉麦克风后回到窗口时，重新检测可用的音频源
   window.addEventListener('focus', applyAudioSupport)
-  localStorage.setItem('recording_encoder', 'libx264')
+  localStorage.setItem('recording_encoder', recordingOptions.value.encoder)
   localStorage.setItem('recording_format', 'mp4')
 
   // 延迟一下，确保后端 setup 完成

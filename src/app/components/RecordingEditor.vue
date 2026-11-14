@@ -874,7 +874,8 @@ async function openProject() {
     try { info = await loadSource(p.source.path) }
     catch (e) {
       // 工程只保存视频的路径；视频被移动或改名后，让用户重新指定它的位置。
-      if (!String(e).includes('找不到视频文件')) throw e
+      // 后端的这条报错有中英文两个版本，两种都要认
+      if (!/找不到视频文件|Video file not found/.test(String(e))) throw e
       const name = p.source.path.split(/[\\/]/).pop() || p.source.path
       const located = await open({ title: t('editor.locateRecording', { name }), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] })
       if (typeof located !== 'string') throw new Error(t('editor.recordingMissing', { path: p.source.path }))

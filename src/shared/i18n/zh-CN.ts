@@ -584,4 +584,6 @@ export default {
   "tray.quit": "退出",
   "tray.recordingTooltip": "ShibaCast · 正在录制",
   "rec.noMicrophone": "{label}（未检测到麦克风，请接上麦克风后重试）",
+  "rec.encoderHardware": "H.264 硬件加速（更省电）",
+  "rec.encoderHint": "硬件加速由显卡编码，CPU 占用更低，适合高分辨率或长时间录制；同样清晰度下文件会大一些。",
 } as Record<string, string>

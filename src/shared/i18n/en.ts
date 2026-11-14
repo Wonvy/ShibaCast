@@ -584,4 +584,6 @@ export default {
   "tray.quit": "Quit",
   "tray.recordingTooltip": "ShibaCast · recording",
   "rec.noMicrophone": "{label} (no microphone detected; connect one and try again)",
+  "rec.encoderHardware": "H.264 hardware (lower CPU use)",
+  "rec.encoderHint": "Hardware encoding uses the GPU, so CPU use is lower. It suits high resolutions and long recordings; files are somewhat larger at the same quality.",
 } as Record<string, string>

@@ -1203,127 +1203,22 @@ pub async fn capture_screen_region_raw(
     height: u32,
     state: State<'_, Arc<crate::platform::screen_capture::DxgiCaptureState>>,
 ) -> Result<Option<crate::platform::screen_capture::RawRgbaFrame>, String> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    // #region agent log
-    use std::fs::OpenOptions;
-    use std::io::Write;
-    // #endregion
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    let n = CALLS.fetch_add(1, Ordering::Relaxed);
-
-    // #region agent log
-    if n < 10 {
-        let _ = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
-            .and_then(|mut f| {
-                writeln!(
-                    f,
-                    r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2,M3","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw called","data":{{"x":{},"y":{},"width":{},"height":{},"n":{}}},"timestamp":{}}}"#,
-                    x,
-                    y,
-                    width,
-                    height,
-                    n,
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis()
-                )
-            });
-    }
-    // #endregion
-
-    // 放大镜/小区域采样：在 Windows 上优先走 GDI（更稳定，支持跨屏/边界填充，不会出现“只显示一半/拉伸”）
-    #[cfg(target_os = "windows")]
+    // 放大镜/小区域采样：优先走 GDI（更稳定，支持跨屏/边界填充，不会出现“只显示一半/拉伸”）
     if width > 0 && height > 0 && width <= 512 && height <= 512 {
         return Ok(Some(capture_screen_region_raw_gdi_padded(x, y, width, height)?));
     }
 
     let st = state.inner().clone();
-    let inner = tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height))
+    let captured = tauri::async_runtime::spawn_blocking(move || st.capture(x, y, width, height))
         .await
         .map_err(|e| e.to_string())?;
 
-    // inner: Result<Option<RawRgbaFrame>, String>
-    match inner {
-        Ok(res) => {
-            // #region agent log
-            if n < 10 || res.is_none() {
-                let _ = OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
-                    .and_then(|mut f| {
-                        writeln!(
-                            f,
-                            r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw result","data":{{"n":{},"is_some":{}}},"timestamp":{}}}"#,
-                            n,
-                            res.is_some(),
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap()
-                                .as_millis()
-                        )
-                    });
-            }
-            // #endregion
-            Ok(res)
-        }
-        Err(e) => {
-            // #region agent log
-            let _ = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
-                .and_then(|mut f| {
-                    writeln!(
-                        f,
-                        r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2","location":"recording.rs:capture_screen_region_raw","message":"capture_screen_region_raw error","data":{{"n":{},"err":"{}"}}, "timestamp":{}}}"#,
-                        n,
-                        e.replace('\\', "\\\\").replace('"', "\\\""),
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .unwrap()
-                            .as_millis()
-                    )
-                });
-            // #endregion
-
-            // DXGI 在部分机器/环境下会初始化失败（0x80070057），导致放大镜永远没有画面。
-            // 这里做一个兜底：DXGI 失败时，用 GDI 抓取小区域，返回同样的 RawRgbaFrame。
-            #[cfg(target_os = "windows")]
-            {
-                // #region agent log
-                let _ = OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(r"d:\Code\cursor\ShibaCast\.cursor\debug.log")
-                    .and_then(|mut f| {
-                        writeln!(
-                            f,
-                            r#"{{"sessionId":"debug-session","runId":"run1","hypothesisId":"M2F","location":"recording.rs:capture_screen_region_raw","message":"DXGI failed, trying GDI fallback","data":{{"n":{},"x":{},"y":{},"w":{},"h":{}}},"timestamp":{}}}"#,
-                            n,
-                            x,
-                            y,
-                            width,
-                            height,
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap()
-                                .as_millis()
-                        )
-                    });
-                // #endregion
-                return Ok(Some(capture_screen_region_raw_gdi_padded(x, y, width, height)?));
-            }
-
-            #[cfg(not(target_os = "windows"))]
-            {
-                Err(e)
-            }
+    match captured {
+        Ok(frame) => Ok(frame),
+        // DXGI 在部分机器/环境下会初始化失败（0x80070057）：失败时用 GDI 抓取，返回同样的 RawRgbaFrame。
+        Err(error) => {
+            log::debug!("DXGI 取样失败，改用 GDI: {error}");
+            Ok(Some(capture_screen_region_raw_gdi_padded(x, y, width, height)?))
         }
     }
 }
