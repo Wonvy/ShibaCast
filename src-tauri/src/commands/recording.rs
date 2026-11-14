@@ -647,6 +647,13 @@ pub async fn close_region_selector(
 
 #[tauri::command] 
 pub fn open_folder(path: String) -> Result<(), String> {
+    // 其它系统上把相对路径（默认的 recordings）解析到实际位置，并确保文件夹存在。
+    #[cfg(not(target_os = "windows"))]
+    let path = {
+        let resolved = crate::platform::paths::resolve_user_path(&path);
+        let _ = std::fs::create_dir_all(&resolved);
+        resolved.to_string_lossy().into_owned()
+    };
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
@@ -767,40 +774,10 @@ pub fn delete_video(video_path: String, mouse_data_path: Option<String>) -> Resu
 #[tauri::command] 
 pub async fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     
-    // 确定要扫描的文件夹路径
-    let base_dir = if let Some(ref custom_folder) = folder_path {
-        // 使用用户指定的文件夹
-        let custom_path = PathBuf::from(custom_folder);
-        if custom_path.is_absolute() {
-            custom_path
-        } else {
-            // 相对路径：相对于当前工作目录
-            let current_dir = std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
-            let base = if current_dir.ends_with("src-tauri") {
-                current_dir.parent().unwrap_or(&current_dir).to_path_buf()
-            } else {
-                current_dir
-            };
-            base.join(custom_folder)
-        }
-    } else {
-        // 默认使用 recordings 文件夹
-        let recordings_dir = std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("recordings");
-        
-        // 如果当前目录是 src-tauri，使用上级目录
-        if recordings_dir.to_string_lossy().contains("src-tauri") {
-            recordings_dir.parent().unwrap_or(&recordings_dir).parent()
-                .unwrap_or(&recordings_dir)
-                .join("recordings")
-        } else {
-            recordings_dir
-        }
-    };
+    // 确定要扫描的文件夹路径（未指定时使用默认的 recordings 文件夹）
+    let base_dir = crate::platform::paths::resolve_user_path(folder_path.as_deref().unwrap_or("recordings"));
     
     log::info!("扫描视频文件夹: {}", base_dir.display());
     

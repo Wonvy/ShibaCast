@@ -160,9 +160,9 @@
           <div class="option-field">
             <label><SpeakerWaveIcon class="field-icon" /> 音频源</label>
             <select v-model="recordingOptions.audio" class="custom-select">
-              <option value="system">系统声音</option>
-              <option value="microphone">麦克风</option>
-              <option value="both">系统声音 + 麦克风（独立音轨）</option>
+              <option value="system" :disabled="!audioSupport.system">系统声音{{ audioSupport.system ? '' : '（当前系统暂不支持）' }}</option>
+              <option value="microphone" :disabled="!audioSupport.microphone">麦克风{{ audioSupport.microphone ? '' : '（当前系统暂不支持）' }}</option>
+              <option value="both" :disabled="!audioSupport.system || !audioSupport.microphone">系统声音 + 麦克风（独立音轨）{{ audioSupport.system && audioSupport.microphone ? '' : '（当前系统暂不支持）' }}</option>
               <option value="none">静音</option>
             </select>
           </div>
@@ -310,6 +310,16 @@ const syncFullscreenRect = async (newScreenId: number | null = selectedScreenId.
 watch(selectedScreenId, syncFullscreenRect)
 
 const outputFolder = ref('recordings')
+// 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
+const audioSupport = ref({ system: true, microphone: true })
+const applyAudioSupport = async () => {
+  try { audioSupport.value = (await ipc.getSetupStatus()).audio } catch { return }
+  const { system, microphone } = audioSupport.value
+  const current = recordingOptions.value.audio
+  const supported = current === 'none' || (current === 'system' && system) || (current === 'microphone' && microphone) || (current === 'both' && system && microphone)
+  // 选中的音频源在这台电脑上不可用时，换成最接近的可用选项。
+  if (!supported) recordingOptions.value.audio = microphone ? 'microphone' : system ? 'system' : 'none'
+}
 const recordingOptions = ref({
   quality: 'high',  // 清晰度：highest, high, medium, low, lowest
   encoder: 'libx264',
@@ -778,6 +788,7 @@ onMounted(async () => {
   
   recordingOptions.value.encoder = 'libx264'
   recordingOptions.value.format = 'mp4'
+  await applyAudioSupport()
   localStorage.setItem('recording_encoder', 'libx264')
   localStorage.setItem('recording_format', 'mp4')
 

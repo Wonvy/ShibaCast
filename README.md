@@ -36,15 +36,19 @@
 
 当前限制：录制暂停明确禁用，避免画面、事件和音频时钟不一致；可停止后分段录制。窗口录制捕获客户区，不保证最小化或受保护窗口内容。4K/60 fps 是可选择的目标规格，实际帧率取决于机器性能；导出为逐帧处理，可能慢于实时。新编辑器建议使用 H.264 MP4 素材。
 
-### macOS 支持（进行中）
+### macOS 支持
 
-- 录屏使用 FFmpeg 的 `avfoundation` 采集，支持全屏、区域和窗口范围；键盘/鼠标事件通过 CGEventTap 监听。
-- 需要在“系统设置 > 隐私与安全性”中授予“屏幕录制”和“输入监控”权限（开发模式下授权给启动应用的终端或 IDE），授权后重启应用。
-- 需要 arm64 或对应架构的 `ffmpeg` 与 `ffprobe`：放在项目的 `ffmpeg/bin/` 下，或安装到 `/opt/homebrew/bin`、`/usr/local/bin`。
-- 目前的限制：不采集音频（请求音频时录成无声视频）；一次只录一台显示器，区域选择窗口只覆盖主显示器；窗口录制按开始时的窗口范围裁剪，不跟随移动；暂无鼠标指针图像采集和放大镜。
-- 桌面冒烟测试（需要真实桌面和权限）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored macos`。
+- 录屏使用 FFmpeg 的 `avfoundation` 采集，支持全屏、区域和窗口范围；键盘/鼠标事件通过 CGEventTap 监听；麦克风通过 FFmpeg 录制为独立音轨。
+- 首次启动时主窗口顶部的“环境检查”会列出还缺什么：FFmpeg、“屏幕录制”权限、“输入监控”权限，并提供“去设置”和“重启 ShibaCast”按钮。权限在重启应用后生效；开发模式下权限要授给启动应用的终端或 IDE。
+- 准备 FFmpeg（Apple 芯片）：运行 `scripts/fetch-ffmpeg-macos.sh`，会下载并校验 `ffmpeg`、`ffprobe` 到 `ffmpeg/bin/`。也可以用 `brew install ffmpeg`，应用会在 `/opt/homebrew/bin`、`/usr/local/bin` 里查找。
+- 打包：`npm run tauri -- build --bundles app`，产物在 `src-tauri/target/release/bundle/macos/ShibaCast.app`，`ffmpeg/bin/` 里的两个程序会一起打进应用。安装包未做 Apple 签名和公证，换一台 Mac 首次打开需要在“隐私与安全性”里放行；每次重新构建后系统权限也要重新授予。
+- 安装版的默认保存位置是 `~/Movies/ShibaCast/recordings`。
+- 目前的限制：不能采集系统声音；一次只录一台显示器，区域选择窗口只覆盖主显示器；窗口录制按开始时的窗口范围裁剪，不跟随移动；暂无鼠标指针图像采集和放大镜。
+- 桌面冒烟测试（需要真实桌面、权限和 `ffmpeg/bin/`）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored macos`。
 
-验证命令：`npm run build`、`npm run test:editor`、`cargo test --manifest-path src-tauri/Cargo.toml`。音频硬件冒烟测试为显式运行的 ignored 测试，见后端测试代码。
+### Windows 打包
+
+`tauri.windows.conf.json` 会把 `ffmpeg/ffmpeg-8.0.1-essentials_build/bin/` 下的 `ffmpeg.exe` 和 `ffprobe.exe` 打进安装包，构建前需要先把它们放在这个位置，否则打包会报找不到文件。
 
 - ✅ 快捷键可视化（动画显示）
 - ✅ 快捷键功能说明（基于预设库）

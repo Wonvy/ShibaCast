@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -246,12 +247,12 @@ const formatKeyName = (key: string): string => {
   const keyMap: Record<string, string> = {
     'ControlLeft': 'Ctrl',
     'ControlRight': 'Ctrl',
-    'AltLeft': 'Alt',
-    'AltRight': 'Alt',
+    'AltLeft': altKeyLabel,
+    'AltRight': altKeyLabel,
     'ShiftLeft': 'Shift',
     'ShiftRight': 'Shift',
-    'MetaLeft': 'Win',
-    'MetaRight': 'Win',
+    'MetaLeft': metaKeyLabel,
+    'MetaRight': metaKeyLabel,
     'Escape': 'Esc',
     'Enter': 'Enter',
     'Space': 'Space',

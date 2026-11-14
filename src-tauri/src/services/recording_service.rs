@@ -80,12 +80,7 @@ impl RecordingService {
         if !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err("不支持该视频编码器".into()); }
         let lossless = encoder == "ffv1" || encoder == "lossless";
         let vp9 = encoder == "vp9" || encoder == "libvpx-vp9";
-        let mut output = PathBuf::from(output_path);
-        if !output.is_absolute() {
-            let cwd = std::env::current_dir()?;
-            let base = if cwd.ends_with("src-tauri") { cwd.parent().unwrap_or(&cwd) } else { &cwd };
-            output = base.join(output);
-        }
+        let mut output = crate::platform::paths::resolve_user_path(output_path);
         if lossless { output.set_extension("mkv"); }
         else if vp9 { output.set_extension("webm"); }
         else if !matches!(output.extension().and_then(|x| x.to_str()), Some("mkv") | Some("mp4")) { output.set_extension("mp4"); }
@@ -218,8 +213,13 @@ impl RecordingService {
             if audio_mode == "system" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.system.wav", output.display())), true, origin)?); }
             if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.microphone.wav", output.display())), false, origin)?); }
         }
-        // 音频采集目前只有 Windows（WASAPI）实现；其它平台先录制无声视频，而不是让整次录制失败。
-        #[cfg(not(target_os = "windows"))]
+        // macOS：麦克风通过 FFmpeg 录制；系统声音暂不支持，请求时只录麦克风或录成无声，而不是让整次录制失败。
+        #[cfg(target_os = "macos")]
+        {
+            if audio_mode == "system" || audio_mode == "both" { log::warn!("macOS 暂不支持采集系统声音（请求的模式: {audio_mode}）"); }
+            if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start_microphone(&self.ffmpeg_path, Path::new(&format!("{}.microphone.wav", output.display())), origin)?); }
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         if audio_mode != "none" { log::warn!("当前平台暂不支持音频采集（请求的模式: {audio_mode}），本次录制不包含音频"); }
         #[cfg_attr(target_os = "windows", allow(unused_variables))]
         let first_frame_ms = match ready_rx.recv_timeout(Duration::from_secs(10)) {

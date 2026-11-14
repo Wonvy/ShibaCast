@@ -99,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
 import MouseVisualization from "@/shared/components/MouseVisualization.vue"
 import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -806,12 +807,12 @@ const formatModifierKey = (key: string): string => {
   const map: Record<string, string> = {
     'ControlLeft': 'Ctrl',
     'ControlRight': 'Ctrl',
-    'AltLeft': 'Alt',
-    'AltRight': 'Alt',
+    'AltLeft': altKeyLabel,
+    'AltRight': altKeyLabel,
     'ShiftLeft': 'Shift',
     'ShiftRight': 'Shift',
-    'MetaLeft': 'Win',
-    'MetaRight': 'Win'
+    'MetaLeft': metaKeyLabel,
+    'MetaRight': metaKeyLabel
   }
   return map[key] || key
 }

@@ -8,6 +8,7 @@
         </div>
       </div>
     </header>
+    <SetupGuide />
     <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? '正在结束录制并保存，请稍候…' : '正在录制 · 切换页面或关闭主窗口不会停止录制' }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? '保存中…' : '停止并保存' }}</button></div>
     <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">打开编辑器</button></div>
 
@@ -53,6 +54,7 @@ import PresetManager from '../components/PresetManager.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
 import VideoList from '../components/VideoList.vue'
 import RecordingEditor from '../components/RecordingEditor.vue'
+import SetupGuide from '../components/SetupGuide.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { Video as VideoCameraIcon, Terminal as CommandLineIcon, Settings as Cog6ToothIcon, Box as CubeTransparentIcon, Play as PlayIcon } from '@lucide/vue'

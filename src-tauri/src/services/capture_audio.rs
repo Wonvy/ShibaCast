@@ -69,10 +69,171 @@ mod tests {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
 fn capture(_: &Path, _: bool, _: Instant, _: Arc<AtomicBool>, ready: mpsc::SyncSender<Result<(), String>>) -> Result<(), String> {
-    let error = "独立音频轨录制目前支持 Windows 10/11".to_string();
+    let error = "系统声音采集目前只支持 Windows 10/11".to_string();
     let _ = ready.send(Err(error.clone()));
     Err(error)
+}
+
+// ---------- macOS：通过 FFmpeg avfoundation 录制麦克风 ----------
+//
+// 与 Windows 实现保持同一约定：最终 WAV 的第 0 秒对应录制的 `origin` 时刻，
+// 这样合并音轨时用同一个首帧偏移就能和画面对齐。
+
+#[cfg(target_os = "macos")]
+impl AudioRecording {
+    /// 录制系统默认麦克风。
+    pub fn start_microphone(ffmpeg: &Path, path: &Path, origin: Instant) -> Result<Self, String> {
+        Self::start_ffmpeg_input(ffmpeg, path, origin, vec!["-f".into(), "avfoundation".into(), "-i".into(), ":default".into()], "microphone")
+    }
+
+    fn start_ffmpeg_input(ffmpeg: &Path, path: &Path, origin: Instant, input: Vec<String>, label: &str) -> Result<Self, String> {
+        let running = Arc::new(AtomicBool::new(true));
+        let flag = running.clone();
+        let (ffmpeg, output) = (ffmpeg.to_path_buf(), path.to_path_buf());
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || capture_with_ffmpeg(&ffmpeg, &output, input, origin, flag, ready_tx));
+        let mut recording = Self { running, worker: Some(worker), path: path.to_string_lossy().into_owned(), label: label.into() };
+        // 首次使用时系统会弹出麦克风授权提示，等待时间放宽一些。
+        match ready_rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(Ok(())) => Ok(recording),
+            Ok(Err(error)) => { let _ = recording.stop(); Err(error) }
+            Err(_) => { let _ = recording.stop(); Err("麦克风启动超时：请确认已在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast".into()) }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin: Instant, running: Arc<AtomicBool>, ready: mpsc::SyncSender<Result<(), String>>) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    let fail = |message: String| { let _ = ready.send(Err(message.clone())); Err(message) };
+    let raw = output.with_extension("raw.wav");
+    // origin 时刻对应的主机时钟读数，用来换算采集起点相对 origin 的偏移。
+    let origin_host = crate::platform::macos::host_clock_seconds() - origin.elapsed().as_secs_f64();
+    let spawned_at = origin.elapsed();
+    let mut child = match Command::new(ffmpeg)
+        .args(["-y", "-hide_banner", "-loglevel", "info"]).args(&input)
+        .args(["-vn", "-c:a", "pcm_s16le", "-ar", "48000"]).arg(&raw)
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
+        Ok(child) => child,
+        Err(error) => return fail(format!("无法启动 FFmpeg 录制麦克风: {error}")),
+    };
+    let stderr = child.stderr.take().ok_or("FFmpeg 错误输出不可用")?;
+    let (start_tx, start_rx) = mpsc::channel::<f64>();
+    let log = thread::spawn(move || {
+        let mut text = String::new();
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if let Some(start) = input_start_seconds(&line) { let _ = start_tx.send(start); }
+            if text.len() < 4000 { text.push_str(&line); text.push('\n'); }
+        }
+        text
+    });
+    // 等到 FFmpeg 打开设备（打印输入信息）才算就绪；进程提前退出说明设备不可用。
+    let deadline = Instant::now() + Duration::from_secs(14);
+    let start = loop {
+        if let Ok(start) = start_rx.recv_timeout(Duration::from_millis(50)) { break start; }
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            let detail = log.join().unwrap_or_default();
+            return fail(format!("无法打开麦克风：未检测到可用的音频输入设备，或没有麦克风权限。请把音频源改为“静音”，或在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast。\n{detail}"));
+        }
+        if Instant::now() > deadline || !running.load(Ordering::SeqCst) {
+            let _ = child.kill(); let _ = child.wait();
+            return fail("麦克风启动超时".into());
+        }
+    };
+    // 采集起点相对 origin 的偏移；时间戳不是主机时钟（或明显不合理）时退回到进程启动时刻。
+    let offset = start - origin_host;
+    let offset = if (0.0..=60.0).contains(&offset) { offset } else { spawned_at.as_secs_f64() };
+    let _ = ready.send(Ok(()));
+
+    while running.load(Ordering::SeqCst) {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() { break; }
+        thread::sleep(Duration::from_millis(20));
+    }
+    if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(b"q\n"); let _ = stdin.flush(); }
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() { break; }
+        if Instant::now() > deadline { let _ = child.kill(); let _ = child.wait(); break; }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = log.join();
+    if !raw.is_file() { return Err("麦克风没有录到音频数据".into()); }
+
+    // 在开头补上 [origin, 采集起点) 的静音，使 WAV 的时间轴从 origin 开始。
+    let delay_ms = (offset * 1000.0).round() as u64;
+    let padded = Command::new(ffmpeg).args(["-y", "-loglevel", "error", "-i"]).arg(&raw)
+        .args(["-af", &format!("adelay={delay_ms}:all=1"), "-c:a", "pcm_s16le"]).arg(output)
+        .output().map_err(|e| format!("麦克风音轨对齐失败: {e}"))?;
+    if !padded.status.success() {
+        return Err(format!("麦克风音轨对齐失败，原始录音已保留在 {}: {}", raw.display(), String::from_utf8_lossy(&padded.stderr)));
+    }
+    let _ = std::fs::remove_file(&raw);
+    Ok(())
+}
+
+/// 解析 FFmpeg 输入信息行 “Duration: N/A, start: 104337.282167, bitrate: …” 里的起始时间。
+#[cfg(any(target_os = "macos", test))]
+fn input_start_seconds(line: &str) -> Option<f64> {
+    if !line.contains("Duration:") { return None; }
+    let value = line.split("start:").nth(1)?.split(',').next()?.trim().parse::<f64>().ok()?;
+    value.is_finite().then_some(value)
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    #[test]
+    fn parses_input_start_timestamp() {
+        assert_eq!(input_start_seconds("  Duration: N/A, start: 104337.282167, bitrate: 1536 kb/s"), Some(104337.282167));
+        assert_eq!(input_start_seconds("  Duration: N/A, start: 0.000000, bitrate: 705 kb/s"), Some(0.0));
+        assert_eq!(input_start_seconds("size=      94KiB time=00:00:00.50"), None);
+    }
+
+    /// 用 FFmpeg 的合成音源代替真实麦克风，验证“录制 → 停止 → 补静音对齐”的完整流程。
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires ffmpeg/bin in the project"]
+    fn macos_ffmpeg_audio_track_is_padded_to_recording_origin() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let ffmpeg = root.join("ffmpeg/bin/ffmpeg");
+        let folder = std::env::temp_dir().join(format!("shibacast-audio-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("capture.mp4.microphone.wav");
+        let origin = Instant::now();
+        thread::sleep(Duration::from_millis(300));
+        // 关闭 -re 默认的 0.5 秒初始突发，让合成音源像真实设备一样按实时速度出数据。
+        let input = ["-re", "-readrate_initial_burst", "0.001", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"].map(String::from).to_vec();
+        let mut capture = AudioRecording::start_ffmpeg_input(&ffmpeg, &path, origin, input, "microphone").unwrap();
+        thread::sleep(Duration::from_millis(1000));
+        capture.stop().unwrap();
+        let elapsed = origin.elapsed().as_secs_f64();
+        let wave = std::fs::read(&path).unwrap();
+        assert_eq!(&wave[..4], b"RIFF");
+        // 48 kHz、16 位、单声道：时长 = 数据字节数 / 96000。应覆盖从 origin 到停止的整段时间。
+        let seconds = (wave.len() - 78) as f64 / 96000.0;
+        println!("wav covers {seconds:.3}s of {elapsed:.3}s since origin");
+        assert!(seconds > 1.1 && seconds < elapsed + 0.3, "{seconds} vs {elapsed}");
+        // 开头是补上的静音。
+        assert!(wave[200..2000].iter().all(|b| *b == 0));
+        assert!(!folder.join("capture.mp4.microphone.raw.wav").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires ffmpeg/bin in the project"]
+    fn macos_missing_audio_device_fails_with_guidance() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let path = std::env::temp_dir().join(format!("shibacast-audio-missing-{}.wav", std::process::id()));
+        let input = ["-f", "avfoundation", "-i", ":shibacast-no-such-device"].map(String::from).to_vec();
+        let error = AudioRecording::start_ffmpeg_input(&root.join("ffmpeg/bin/ffmpeg"), &path, Instant::now(), input, "microphone").err().unwrap();
+        assert!(error.contains("静音"), "{error}");
+    }
 }
 
 #[cfg(target_os = "windows")]

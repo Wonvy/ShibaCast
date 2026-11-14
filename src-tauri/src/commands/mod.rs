@@ -8,3 +8,4 @@ pub mod recording;
 pub mod cursor;
 pub mod editor;
 
+pub mod system;

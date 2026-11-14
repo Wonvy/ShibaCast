@@ -233,6 +233,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::system::get_setup_status,
+            commands::system::request_system_permission,
+            commands::system::restart_app,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
             commands::editor::load_editor_project,

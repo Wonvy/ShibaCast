@@ -245,3 +245,17 @@ export const convertMkvToMp4 = (inputPath: string): Promise<string> =>
 export const transcodeToPlayableMp4 = (inputPath: string): Promise<string> =>
   invoke('transcode_to_playable_mp4', { inputPath })
 
+
+// ---------- 运行环境自检 ----------
+export interface ToolStatus { name: string; available: boolean; path: string; version: string | null }
+export interface PermissionStatus { id: string; label: string; description: string; granted: boolean }
+export interface SetupStatus {
+  platform: 'windows' | 'macos' | 'linux' | string
+  tools: ToolStatus[]
+  permissions: PermissionStatus[]
+  audio: { system: boolean; microphone: boolean }
+  ready: boolean
+}
+export const getSetupStatus = (): Promise<SetupStatus> => invoke('get_setup_status')
+export const requestSystemPermission = (id: string): Promise<void> => invoke('request_system_permission', { id })
+export const restartApp = (): Promise<void> => invoke('restart_app')
