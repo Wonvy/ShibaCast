@@ -749,54 +749,80 @@ pub fn open_folder_and_select_file(file_path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 一段录屏的附属文件：和视频同目录、名字是“视频文件名 + .后缀”的文件
+/// （鼠标/键盘记录、采集信息、单独的音轨、自动保存的工程）。
+fn sidecar_files(video: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let (Some(parent), Some(name)) = (video.parent(), video.file_name().map(|name| name.to_string_lossy().into_owned())) else { return Vec::new() };
+    let prefix = format!("{name}.");
+    std::fs::read_dir(parent).map(|entries| entries.flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix) && entry.path().is_file())
+        .map(|entry| entry.path()).collect()).unwrap_or_default()
+}
+
 #[tauri::command]
 pub fn delete_video(video_path: String, mouse_data_path: Option<String>) -> Result<(), String> {
     use std::fs;
     use std::path::Path;
-    
-    // 删除视频文件
-    if Path::new(&video_path).exists() {
-        fs::remove_file(&video_path)
-            .map_err(|e| format!("Failed to delete video file: {}", e))?;
+    let video = Path::new(&video_path);
+    // 先收集附属文件，再删视频
+    let mut extras = sidecar_files(video);
+    if let Some(mouse_path) = mouse_data_path { let mouse_path = std::path::PathBuf::from(mouse_path); if !extras.contains(&mouse_path) { extras.push(mouse_path); } }
+    if video.exists() {
+        fs::remove_file(video).map_err(|e| crate::tr!("无法删除视频文件：{}", "Could not delete the video file: {}", e))?;
         log::info!("已删除视频文件: {}", video_path);
     }
-    
-    // 删除对应的鼠标数据文件（如果存在）
-    if let Some(ref mouse_path) = mouse_data_path {
-        if Path::new(mouse_path).exists() {
-            fs::remove_file(mouse_path)
-                .map_err(|e| format!("Failed to delete mouse data file: {}", e))?;
-            log::info!("已删除鼠标数据文件: {}", mouse_path);
+    // 附属文件删不掉不算失败：视频已经删了，只记日志
+    for extra in extras {
+        if !extra.exists() { continue; }
+        match fs::remove_file(&extra) {
+            Ok(()) => log::info!("已删除附属文件: {}", extra.display()),
+            Err(error) => log::warn!("删除附属文件失败（跳过）: {} - {}", extra.display(), error),
         }
     }
-    
-    // 尝试删除其他可能的json文件（如 video.json, video_actions.json 等）
-    if let Some(parent) = Path::new(&video_path).parent() {
-        if let Some(stem) = Path::new(&video_path).file_stem() {
-            let possible_json_names = [
-                format!("{}.json", stem.to_string_lossy()),
-                format!("{}_actions.json", stem.to_string_lossy()),
-                format!("{}_action.json", stem.to_string_lossy()),
-                format!("actions_{}.json", stem.to_string_lossy()),
-            ];
-            
-            for json_name in &possible_json_names {
-                let json_path = parent.join(json_name);
-                if json_path.exists() && json_path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    // 跳过 .mouse.json 文件（已经在上面处理了）
-                    if !json_path.to_string_lossy().ends_with(".mouse.json") {
-                        if let Err(e) = fs::remove_file(&json_path) {
-                            log::warn!("删除JSON文件失败（跳过）: {} - {}", json_path.display(), e);
-                        } else {
-                            log::info!("已删除JSON文件: {}", json_path.display());
-                        }
-                    }
+    Ok(())
+}
+
+/// 重命名一段录屏：视频和它的附属文件一起改名，返回新的视频路径。
+/// `new_name` 不含扩展名，扩展名保持不变。
+#[tauri::command]
+pub fn rename_video(video_path: String, new_name: String) -> Result<String, String> {
+    use std::fs;
+    use std::path::Path;
+    let video = Path::new(&video_path);
+    let new_name = new_name.trim();
+    if new_name.is_empty() { return Err(crate::tr!("名称不能为空", "The name cannot be empty")); }
+    if new_name.starts_with('.') || new_name.ends_with('.') || new_name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return Err(crate::tr!("名称不能包含 / \\ : * ? \" < > | 这些字符，也不能以点开头或结尾", "The name cannot contain / \\ : * ? \" < > | and cannot start or end with a dot"));
+    }
+    if !video.is_file() { return Err(crate::tr!("找不到这个视频文件", "The video file could not be found")); }
+    let parent = video.parent().ok_or_else(|| crate::tr!("找不到这个视频文件", "The video file could not be found"))?;
+    let old_file = video.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let new_file = match video.extension() { Some(extension) => format!("{new_name}.{}", extension.to_string_lossy()), None => new_name.to_string() };
+    if new_file == old_file { return Ok(video_path); }
+    let target = parent.join(&new_file);
+    // 只改大小写时目标“存在”其实是同一个文件（Windows 和 macOS 默认不区分大小写）
+    if target.exists() && new_file.to_lowercase() != old_file.to_lowercase() {
+        return Err(crate::tr!("已经有一个叫“{}”的文件", "A file named \"{}\" already exists", new_file));
+    }
+    let extras = sidecar_files(video);
+    fs::rename(video, &target).map_err(|e| crate::tr!("无法重命名：{}", "Could not rename: {}", e))?;
+    let new_path = target.to_string_lossy().into_owned();
+    for extra in extras {
+        let suffix = extra.file_name().map(|name| name.to_string_lossy()[old_file.len()..].to_string()).unwrap_or_default();
+        let renamed = parent.join(format!("{new_file}{suffix}"));
+        if let Err(error) = fs::rename(&extra, &renamed) { log::warn!("附属文件改名失败（跳过）: {} - {}", extra.display(), error); continue; }
+        // 自动保存的工程里记着视频路径，一起改过来，免得打开时要重新定位
+        if suffix.ends_with(".shibacast.json") {
+            if let Ok(mut project) = fs::read(&renamed).map_err(|e| e.to_string()).and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| e.to_string())) {
+                if project.pointer("/source/path").and_then(|value| value.as_str()).is_some() {
+                    project["source"]["path"] = serde_json::Value::String(new_path.clone());
+                    if let Ok(bytes) = serde_json::to_vec_pretty(&project) { let _ = fs::write(&renamed, bytes); }
                 }
             }
         }
     }
-    
-    Ok(())
+    log::info!("已重命名视频: {} -> {}", video_path, new_path);
+    Ok(new_path)
 }
 
 #[tauri::command] 
@@ -1384,3 +1410,36 @@ fn capture_screen_region_raw_gdi_padded(
     }
 }
 #[tauri::command] pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> { use std::fs; use std::io::{BufRead, BufReader}; let path = crate::core::logging::get_log_file_path(&app).map_err(|e| e.to_string())?; if !path.exists() { return Ok(vec!["No log".into()]); } let file = fs::File::open(&path).map_err(|e| e.to_string())?; let all: Vec<String> = BufReader::new(file).lines().collect::<Result<_, _>>().map_err(|e| e.to_string())?; let n = lines.unwrap_or(100); let start = all.len().saturating_sub(n); Ok(all[start..].to_vec()) }
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    #[test]
+    fn renaming_a_recording_moves_its_sidecar_files_and_deleting_removes_them() {
+        let dir = std::env::temp_dir().join(format!("shibacast-library-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("a.mp4");
+        std::fs::write(&video, b"video").unwrap();
+        std::fs::write(dir.join("a.mp4.mouse.json"), b"[]").unwrap();
+        std::fs::write(dir.join("a.mp4.shibacast.json"), format!(r#"{{"source":{{"path":{:?}}}}}"#, video.to_string_lossy())).unwrap();
+        // 名字相近的另一段录屏不能被牵连
+        std::fs::write(dir.join("a.mp4x.mp4"), b"other").unwrap();
+        std::fs::write(dir.join("b.mp4"), b"taken").unwrap();
+
+        assert!(rename_video(video.to_string_lossy().into_owned(), "b".into()).is_err());
+        assert!(rename_video(video.to_string_lossy().into_owned(), "x/y".into()).is_err());
+        let renamed = rename_video(video.to_string_lossy().into_owned(), " 演示 ".into()).unwrap();
+        assert_eq!(std::path::Path::new(&renamed), dir.join("演示.mp4"));
+        assert!(!video.exists() && dir.join("演示.mp4.mouse.json").is_file() && dir.join("a.mp4x.mp4").is_file());
+        let project: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("演示.mp4.shibacast.json")).unwrap()).unwrap();
+        assert_eq!(project["source"]["path"], renamed);
+
+        delete_video(renamed, None).unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["a.mp4x.mp4", "b.mp4"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

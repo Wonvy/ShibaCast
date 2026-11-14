@@ -317,6 +317,7 @@ fn main() {
             commands::recording::open_folder,
             commands::recording::open_folder_and_select_file,
             commands::recording::delete_video,
+            commands::recording::rename_video,
             commands::recording::get_video_list,
             commands::recording::open_video_player,
             commands::recording::read_file,

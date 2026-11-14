@@ -58,13 +58,17 @@
 
     <!-- 网格视图 -->
     <div v-else-if="viewMode === 'grid'" class="video-grid">
+      <template v-for="group in groupedVideos" :key="group.key">
+      <h4 v-if="group.label" class="group-heading">{{ group.label }}</h4>
       <div
-        v-for="video in visibleVideos"
+        v-for="video in group.videos"
         :key="video.path"
         class="video-card"
-        @click="playVideo(video)"
+        @click="activate(video)"
         @contextmenu.prevent="showContextMenu($event, video)"
+        :class="{ selected: selectedPaths.has(video.path) }"
       >
+        <label class="select-box" :title="t('library.select')" @click.stop><input type="checkbox" :aria-label="t('library.select')" :checked="selectedPaths.has(video.path)" @change="toggleSelected(video)" /></label>
         <div class="video-thumbnail">
           <video
             v-if="video.url"
@@ -110,17 +114,22 @@
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <!-- 列表视图 -->
     <div v-else class="video-list-view">
+      <template v-for="group in groupedVideos" :key="group.key">
+      <h4 v-if="group.label" class="group-heading">{{ group.label }}</h4>
       <div
-        v-for="video in visibleVideos"
+        v-for="video in group.videos"
         :key="video.path"
         class="video-list-item"
-        @click="playVideo(video)"
+        @click="activate(video)"
         @contextmenu.prevent="showContextMenu($event, video)"
+        :class="{ selected: selectedPaths.has(video.path) }"
       >
+        <label class="select-box" :title="t('library.select')" @click.stop><input type="checkbox" :aria-label="t('library.select')" :checked="selectedPaths.has(video.path)" @change="toggleSelected(video)" /></label>
         <div class="list-thumbnail">
           <video
             v-if="video.url"
@@ -170,6 +179,15 @@
           </div>
         </div>
       </div>
+      </template>
+    </div>
+
+    <!-- 已选择若干个时底部出现的操作条 -->
+    <div v-if="selectedPaths.size" class="selection-bar" role="toolbar">
+      <span>{{ t('library.selectedCount', { count: selectedPaths.size }) }}</span>
+      <button type="button" @click="selectAllVisible">{{ t('library.selectAll') }}</button>
+      <button type="button" @click="clearSelection">{{ t('library.clearSelection') }}</button>
+      <button type="button" class="danger" @click="askDeleteSelected"><TrashIcon :size="14" />{{ t('library.deleteSelected') }}</button>
     </div>
 
     <!-- 右键菜单 -->
@@ -187,6 +205,14 @@
         <FolderIcon class="context-menu-icon" />
         <span>{{ t('common.openFolder') }}</span>
       </div>
+      <div class="context-menu-item" @click="handleContextMenuRename">
+        <PencilIcon class="context-menu-icon" />
+        <span>{{ t('library.rename') }}</span>
+      </div>
+      <div class="context-menu-item" @click="handleContextMenuSelect">
+        <CheckSquareIcon class="context-menu-icon" />
+        <span>{{ t('library.select') }}</span>
+      </div>
       <div class="context-menu-divider"></div>
       <div class="context-menu-item danger" @click="handleContextMenuDelete">
         <TrashIcon class="context-menu-icon" />
@@ -199,15 +225,27 @@
       <div class="modal-dialog">
         <h3 class="modal-title">{{ t('library.deleteTitle') }}</h3>
         <p class="modal-message">
-          {{ t('library.deleteQuestion') }}<br>
-          <strong>{{ videoToDelete?.name }}</strong><br><br>
-          {{ t('library.deleteNote') }}
+          <template v-if="pathsToDelete.length > 1">{{ t('library.deleteManyQuestion', { count: pathsToDelete.length }) }}</template>
+          <template v-else>{{ t('library.deleteQuestion') }}<br><strong>{{ videoToDelete?.name }}</strong></template><br><br>
+          {{ t('library.deleteAllNote') }}
         </p>
         <div class="modal-actions">
           <button class="modal-btn cancel" @click="showDeleteDialog = false">{{ t('common.cancel') }}</button>
-          <button class="modal-btn confirm" @click="confirmDelete">{{ t('library.deleteConfirm') }}</button>
+          <button class="modal-btn confirm" :disabled="isDeleting" @click="confirmDelete">{{ t('library.deleteConfirm') }}</button>
         </div>
       </div>
+    </div>
+
+    <!-- 重命名对话框 -->
+    <div v-if="videoToRename" class="modal-overlay" @click.self="videoToRename = null">
+      <form class="modal-dialog" @submit.prevent="confirmRename">
+        <h3 class="modal-title">{{ t('library.renameTitle') }}</h3>
+        <div class="rename-field"><input ref="renameInput" v-model="renameValue" type="text" spellcheck="false" :aria-label="t('library.renameTitle')" @keydown.esc="videoToRename = null" /><span>{{ renameExtension }}</span></div>
+        <div class="modal-actions">
+          <button type="button" class="modal-btn cancel" @click="videoToRename = null">{{ t('common.cancel') }}</button>
+          <button type="submit" class="modal-btn confirm rename" :disabled="!renameValue.trim() || isRenaming">{{ t('library.rename') }}</button>
+        </div>
+      </form>
     </div>
   </div>
 </template>
@@ -215,10 +253,10 @@
 <script setup lang="ts">
 import { showToast } from '@/shared/toast'
 import { t, locale } from '@/shared/i18n'
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
-import { Scissors as ScissorsIcon, Search as MagnifyingGlassIcon, Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon } from '@lucide/vue'
+import { Scissors as ScissorsIcon, Search as MagnifyingGlassIcon, Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon, Pencil as PencilIcon, SquareCheck as CheckSquareIcon } from '@lucide/vue'
 
 export interface VideoInfo {
   path: string
@@ -257,6 +295,63 @@ const visibleVideos = computed(() => {
     default: return list.sort((a, b) => b.modified - a.modified)
   }
 })
+// 按时间排序时分组显示：今天、昨天、过去 7 天，再早的按月份。按名称或大小排序时不分组。
+const groupedVideos = computed(() => {
+  if (sortMode.value !== 'newest' && sortMode.value !== 'oldest') return [{ key: 'all', label: '', videos: visibleVideos.value }]
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0)
+  const groups: { key: string; label: string; videos: VideoInfo[] }[] = []
+  for (const video of visibleVideos.value) {
+    const date = new Date(video.modified)
+    const days = Math.floor((startOfToday.getTime() - new Date(date).setHours(0, 0, 0, 0)) / 86400000)
+    const [key, label] = days <= 0 ? ['today', t('library.groupToday')] : days === 1 ? ['yesterday', t('library.groupYesterday')] : days < 7 ? ['week', t('library.groupWeek')]
+      : [`${date.getFullYear()}-${date.getMonth()}`, date.toLocaleDateString(locale.value, { year: 'numeric', month: 'long' })]
+    const last = groups[groups.length - 1]
+    if (last?.key === key) last.videos.push(video); else groups.push({ key, label, videos: [video] })
+  }
+  // 只有一组时标题是多余的
+  return groups.length === 1 ? [{ ...groups[0], label: '' }] : groups
+})
+
+// 多选：勾选后点击卡片变成切换选择，底部出现操作条
+const selectedPaths = ref(new Set<string>())
+const toggleSelected = (video: VideoInfo) => {
+  const next = new Set(selectedPaths.value)
+  if (!next.delete(video.path)) next.add(video.path)
+  selectedPaths.value = next
+}
+const clearSelection = () => { selectedPaths.value = new Set() }
+const selectAllVisible = () => { selectedPaths.value = new Set(visibleVideos.value.map(video => video.path)) }
+const activate = (video: VideoInfo) => { if (selectedPaths.value.size) toggleSelected(video); else playVideo(video) }
+// 列表刷新后，已经不存在的录屏从选择里去掉
+watch(videos, list => {
+  const existing = new Set(list.map(video => video.path))
+  if ([...selectedPaths.value].some(path => !existing.has(path))) selectedPaths.value = new Set([...selectedPaths.value].filter(path => existing.has(path)))
+})
+
+// 重命名
+const videoToRename = ref<VideoInfo | null>(null)
+const renameValue = ref(''), renameExtension = ref(''), isRenaming = ref(false)
+const renameInput = ref<HTMLInputElement | null>(null)
+const startRename = async (video: VideoInfo) => {
+  const dot = video.name.lastIndexOf('.')
+  renameValue.value = dot > 0 ? video.name.slice(0, dot) : video.name
+  renameExtension.value = dot > 0 ? video.name.slice(dot) : ''
+  videoToRename.value = video
+  await nextTick()
+  renameInput.value?.focus(); renameInput.value?.select()
+}
+const confirmRename = async () => {
+  const video = videoToRename.value
+  if (!video || isRenaming.value || !renameValue.value.trim()) return
+  isRenaming.value = true
+  try {
+    await ipc.renameVideo(video.path, renameValue.value)
+    videoToRename.value = null
+    await refreshVideos()
+  } catch (error) { showToast(t('library.renameFailed', { error: String(error) })) }
+  finally { isRenaming.value = false }
+}
+
 const unsupportedMp4Paths = ref(new Set<string>())
 const contextMenu = ref<{ show: boolean; x: number; y: number; video: VideoInfo | null }>({
   show: false,
@@ -498,26 +593,41 @@ const handleContextMenuOpenFolder = async () => {
   hideContextMenu()
 }
 
+const handleContextMenuRename = () => { const video = contextMenu.value.video; hideContextMenu(); if (video) startRename(video) }
+const handleContextMenuSelect = () => { const video = contextMenu.value.video; hideContextMenu(); if (video && !selectedPaths.value.has(video.path)) toggleSelected(video) }
+
+// 要删除的录屏：右键删除是一个，批量删除是所选的全部
+const pathsToDelete = ref<string[]>([])
+const isDeleting = ref(false)
 const handleContextMenuDelete = () => {
   if (contextMenu.value.video) {
     videoToDelete.value = contextMenu.value.video
+    pathsToDelete.value = [contextMenu.value.video.path]
     showDeleteDialog.value = true
   }
   hideContextMenu()
 }
+const askDeleteSelected = () => {
+  pathsToDelete.value = [...selectedPaths.value]
+  videoToDelete.value = videos.value.find(video => video.path === pathsToDelete.value[0]) || null
+  showDeleteDialog.value = pathsToDelete.value.length > 0
+}
 
 const confirmDelete = async () => {
-  if (!videoToDelete.value) return
-  
-  try {
-    await ipc.deleteVideo(videoToDelete.value.path, videoToDelete.value.mouseDataPath || null)
-    showDeleteDialog.value = false
-    videoToDelete.value = null
-    await refreshVideos()
-  } catch (error) {
-    console.error('删除失败:', error)
-    showToast(t('library.deleteFailed', { error: (error as Error).message }))
+  if (!pathsToDelete.value.length || isDeleting.value) return
+  isDeleting.value = true
+  const failures: string[] = []
+  for (const path of pathsToDelete.value) {
+    const video = videos.value.find(item => item.path === path)
+    try { await ipc.deleteVideo(path, video?.mouseDataPath || null) } catch (error) { failures.push(String(error)) }
   }
+  isDeleting.value = false
+  showDeleteDialog.value = false
+  videoToDelete.value = null
+  pathsToDelete.value = []
+  clearSelection()
+  if (failures.length) showToast(t('library.deletePartlyFailed', { count: failures.length, error: failures[0] }))
+  await refreshVideos()
 }
 
 onMounted(() => {
@@ -1101,4 +1211,26 @@ onUnmounted(() => {
 .video-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
 .editor-btn { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.7rem; flex-shrink: 0; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .editor-btn:hover { border-color: var(--accent); color: var(--accent); }
+/* 日期分组标题：在网格里独占一行 */
+.group-heading { grid-column: 1 / -1; margin: 0.5rem 0 -0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); }
+.group-heading:first-child { margin-top: 0; }
+.video-list-view .group-heading { margin: 0.75rem 0 0.4rem; }
+/* 多选 */
+.video-card, .video-list-item { position: relative; }
+.select-box { position: absolute; top: 8px; left: 8px; z-index: 3; display: flex; padding: 4px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity 0.12s; cursor: pointer; }
+.select-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.video-card:hover .select-box, .video-list-item:hover .select-box, .selected .select-box, .select-box:focus-within { opacity: 1; }
+.video-card.selected, .video-list-item.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.selection-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 0.5rem; margin-top: 1rem; padding: 0.6rem 0.9rem; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); font-size: 0.8125rem; color: var(--text-primary); }
+.selection-bar > span { flex: 1; font-weight: 600; }
+.selection-bar button { display: inline-flex; align-items: center; gap: 0.35rem; height: 30px; padding: 0 0.7rem; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; cursor: pointer; }
+.selection-bar button:hover { border-color: var(--accent); }
+.selection-bar button.danger { background: var(--record); border-color: var(--record); color: #fff; }
+/* 重命名 */
+.rename-field { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 1.25rem; }
+.rename-field input { flex: 1; min-width: 0; height: 36px; padding: 0 0.6rem; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.875rem; }
+.rename-field input:focus { outline: none; border-color: var(--accent); }
+.rename-field span { color: var(--text-tertiary); font-size: 0.875rem; }
+.modal-btn.confirm.rename { background: var(--accent); color: var(--accent-contrast); }
+.modal-btn:disabled { opacity: 0.5; cursor: default; }
 </style>

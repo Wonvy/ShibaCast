@@ -94,6 +94,9 @@ export const getRecordingStatus = (): Promise<RecordingStatus> => invoke('get_re
 export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
 export const openFolderAndSelectFile = (filePath: string): Promise<void> => 
   invoke('open_folder_and_select_file', { filePath })
+/** 重命名录屏（附属文件一起改名）；newName 不含扩展名。返回新的路径。 */
+export const renameVideo = (videoPath: string, newName: string): Promise<string> => invoke('rename_video', { videoPath, newName })
+
 export const deleteVideo = (videoPath: string, mouseDataPath: string | null): Promise<void> => 
   invoke('delete_video', { videoPath, mouseDataPath: mouseDataPath || null })
 
