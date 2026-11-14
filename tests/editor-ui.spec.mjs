@@ -446,7 +446,7 @@ test('overview remains fixed while camera parameters scroll and preview controls
   const button = page.getByRole('button', { name: '应用到全部', exact: true })
   expect(await button.evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('0px')
   const color = await button.evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(color).toBe('rgb(53, 53, 53)')
+  expect(color).toBe('rgb(53, 52, 57)')
   await page.mouse.move(600, 40)
   await settings.evaluate(el => { el.scrollTop = 0 })
   await page.screenshot({ path: testInfo.outputPath('editor-clean-controls.png'), fullPage: true })

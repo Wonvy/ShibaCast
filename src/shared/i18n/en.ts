@@ -321,7 +321,7 @@ export default {
   "editor.propertiesPanel": "Properties panel",
   "editor.hidePropertiesPanel": "Hide properties panel",
   "editor.zoom": "Zoom",
-  "editor.cursorMotion": "Cursor motion",
+  "editor.cursorMotion": "Motion",
   "editor.cursor": "Cursor",
   "editor.shortcuts": "Shortcuts",
   "editor.discardPendingChanges": "Discard pending changes",

@@ -1008,12 +1008,12 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 
 <style scoped>
 .recording-editor {
-  --ed-bg: #181818; --ed-panel: #232323; --ed-border: #393939; --ed-muted: #929292;
+  --ed-bg: #18171c; --ed-panel: #232227; --ed-border: #39383d; --ed-muted: #929292;
   --ed-accent: #f29a38; --ed-status-height: 32px;
   position: relative; isolation: isolate; display: flex; flex-direction: column;
   width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
   padding-bottom: var(--ed-status-height); background: var(--ed-bg); color: #d6d6d6;
-  font: 12px/1.5 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
 }
 .recording-editor * { box-sizing: border-box; }
 .recording-editor button, .recording-editor input, .recording-editor select, .recording-editor textarea { font: inherit; }
@@ -1023,7 +1023,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
   color: #bbc3d8; border: 1px solid transparent; border-radius: 6px; background: transparent;
   transition: background .12s, color .12s, border-color .12s;
 }
-.recording-editor button:hover { background: #353535; color: #f1f1f1; }
+.recording-editor button:hover { background: #353439; color: #f1f1f1; }
 .recording-editor button:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 2px; }
 .recording-editor button:disabled { opacity: .35; cursor: default; }
 .recording-editor button.primary { background: #365f90; color: #fff; border-color: #577ca6; }
@@ -1031,10 +1031,10 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor button.active { background: #f29a381c; color: #ffd9a8; border-color: #f29a382c; }
 .recording-editor button.danger { color: #fba3b0; border-color: #703744; }
 .recording-editor svg { flex-shrink: 0; }
-.editor-header { display: flex; align-items: center; gap: 20px; min-height: 60px; padding: 9px 18px; flex-shrink: 0; border-bottom: 1px solid var(--ed-border); background: #202020; }
+.editor-header { display: flex; align-items: center; gap: 20px; min-height: 60px; padding: 9px 18px; flex-shrink: 0; border-bottom: 1px solid var(--ed-border); background: #201f24; }
 .editor-brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; color: #a5caff; }
 .editor-brand strong { color: #edeaf9; font-size: 14px; letter-spacing: -.3px; }
-.editor-brand>span { color: #929292; font-size: 12px; padding-left: 10px; border-left: 1px solid #444444; }
+.editor-brand>span { color: #929292; font-size: 12px; padding-left: 10px; border-left: 1px solid #444348; }
 .project-title { min-width: 0; flex: 1; border-left: 1px solid var(--ed-border); padding-left: 20px; }
 .project-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
 .project-title small { color: var(--ed-muted); font-size: 12px; }
@@ -1044,20 +1044,20 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .editor-workspace { flex: 1 1 0; min-height: 0; min-width: 0; display: grid; grid-template-columns: var(--navigation-width,200px) var(--ed-divider) minmax(0,1fr) var(--ed-divider) var(--inspector-width,288px); overflow: hidden; }
 .preview-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0 16px; }
 .preview-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 50px; flex-shrink: 0; }
-.tool-group { display: flex; align-items: center; gap: 2px; border: 1px solid #393939; padding: 2px; border-radius: 7px; background: #272727; }
+.tool-group { display: flex; align-items: center; gap: 2px; border: 1px solid #39383d; padding: 2px; border-radius: 7px; background: #27262b; }
 .tool-group button { padding: 5px 8px; min-height: 28px; font-size: 12px; }
 .preview-options { display: flex; align-items: center; gap: 4px; }
 .preview-options>button { font-size: 12px; }
 .recording-editor .preview-quality { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; color: #7f8aa2; font-size: 12px; }
-.recording-editor .preview-quality select { width: 78px; height: 29px; background: #232323; padding: 4px; }
-.preview-stage { position: relative; flex: 1; min-height: 80px; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; border: 1px solid #353535; border-radius: 9px; background: #101010; }
+.recording-editor .preview-quality select { width: 78px; height: 29px; background: #232227; padding: 4px; }
+.preview-stage { position: relative; flex: 1; min-height: 80px; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden; border: 1px solid #353439; border-radius: 9px; background: #100f14; }
 .preview-frame { position: relative; flex-shrink: 0; overflow: hidden; max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 6px 28px #0005; }
 .preview-frame>canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .preview-frame>canvas.drawing { cursor: crosshair; }
 .decode-video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .selection-box { position: absolute; border: 2px solid #b6a5ff; background: #8b6fee22; pointer-events: none; }
 .preview-loading { position: absolute; inset: 0; display: grid; place-content: center; background: #151724; color: var(--ed-muted); }
-.overview { position: absolute; right: 14px; top: 14px; z-index: 3; width: 154px; background: #242424; border: 1px solid #56506f; border-radius: 7px; overflow: hidden; box-shadow: 0 4px 16px #0005; pointer-events: none; }
+.overview { position: absolute; right: 14px; top: 14px; z-index: 3; width: 154px; background: #242328; border: 1px solid #56506f; border-radius: 7px; overflow: hidden; box-shadow: 0 4px 16px #0005; pointer-events: none; }
 .overview>div { display: flex; align-items: center; gap: 5px; padding: 5px 7px; color: #a6bbd5; font-size: 12px; }
 .overview output { margin-left: auto; font: 12px Consolas,monospace; color: #c4d7ed; }
 .overview canvas { display: block; width: 100%; height: auto; }
@@ -1071,15 +1071,15 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-heading { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 12px 15px 8px; color: #a4a4a4; }
 .inspector-heading strong { color: #d0d0d0; font-size: 12px; font-weight: 500; }
 .inspector-heading button { margin-left: auto; padding: 0; min-height: 20px; }
-.inspector-tabs { display: flex; flex-shrink: 0; gap: 3px; padding: 6px 10px 10px; background: var(--ed-panel); border-bottom: 1px solid #353535; }
+.inspector-tabs { display: flex; flex-shrink: 0; gap: 3px; padding: 6px 10px 10px; background: var(--ed-panel); border-bottom: 1px solid #353439; }
 .inspector-tabs button { flex: 1; padding: 5px 6px; min-height: 29px; font-size: 12px; gap: 4px; }
 .inspector-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 18px; }
 .inspector-body h3 { color: #d4d4d4; font-size: 12px; font-weight: 500; margin: 19px 0 9px; }
 .inspector-body h3 small { float: right; font-size: 12px; color: #ae9de8; border: 1px solid #493b67; padding: 0 5px; border-radius: 4px; }
 .recording-editor label { display: flex; flex-direction: column; gap: 5px; margin: 11px 0; color: #adadad; font-size: 12px; }
-.recording-editor input[type=number], .recording-editor select, .recording-editor textarea { width: 100%; min-width: 0; border: 1px solid #414141; border-radius: 5px; padding: 7px 8px; color: #d8d8d8; background: #191919; font-size: 12px; }
+.recording-editor input[type=number], .recording-editor select, .recording-editor textarea { width: 100%; min-width: 0; border: 1px solid #414045; border-radius: 5px; padding: 7px 8px; color: #d8d8d8; background: #19181d; font-size: 12px; }
 .recording-editor input:not([type=range]):focus-visible, .recording-editor select:focus-visible, .recording-editor textarea:focus-visible { outline: 1px solid #f29a38; }
-.recording-editor input[type=color] { width: 100%; height: 32px; background: #191919; border: 1px solid #414141; padding: 3px; border-radius: 5px; }
+.recording-editor input[type=color] { width: 100%; height: 32px; background: #19181d; border: 1px solid #414045; padding: 3px; border-radius: 5px; }
 .recording-editor input[type=checkbox] { accent-color: #f29a38; }
 .recording-editor label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 13px 0; }
 .field-pair { display: flex; gap: 10px; }
@@ -1088,7 +1088,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .wide { width: 100%; margin-top: 10px; }
 .key-description { font-family: Consolas,monospace; background: #3a3124; border: 1px solid #5a4b34; color: #edcc8f; padding: 12px; border-radius: 6px; overflow-wrap: anywhere; }
 .click-effect-settings { margin-top: 15px; border-top: 1px solid var(--ed-border); }
-.timeline { display: flex; flex-direction: column; flex: 0 0 var(--timeline-height,272px); min-height: 150px; max-height: 60%; background: #202020; border-top: 1px solid #3a3a3a; position: relative; overflow: hidden; }
+.timeline { display: flex; flex-direction: column; flex: 0 0 var(--timeline-height,272px); min-height: 150px; max-height: 60%; background: #201f24; border-top: 1px solid #3a393e; position: relative; overflow: hidden; }
 .timeline-resizer { display: flex; align-items: center; justify-content: center; height: 7px; flex-shrink: 0; cursor: ns-resize; touch-action: none; color: #58627c; }
 .timeline-resizer:hover { background: #f29a3825; color: #c3b3ff; }
 .timeline-toolbar { display: flex; align-items: center; gap: 10px; height: 35px; padding: 0 16px 5px; flex-shrink: 0; }
@@ -1099,12 +1099,12 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .timeline-toolbar input { width: 100px; height: 3px; accent-color: #f29a38; }
 .timeline-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 6px; outline: none; }
 /* Suppress the browser auto outline after marquee focus; keep a quiet keyboard focus cue. */
-.timeline-scroll:focus-visible { box-shadow: inset 0 0 0 1px #414141; }
+.timeline-scroll:focus-visible { box-shadow: inset 0 0 0 1px #414045; }
 .timeline-inner { min-width: 0; }
 .track { display: grid; grid-template-columns: var(--track-label-width,112px) minmax(0,1fr); min-height: 30px; }
-.track-label { display: flex; align-items: center; gap: 6px; position: sticky; left: 0; z-index: 4; background: #202020; padding: 0 8px; font-size: 12px; color: #8e9bb6; border-right: 1px solid #343b50; }
+.track-label { display: flex; align-items: center; gap: 6px; position: sticky; left: 0; z-index: 4; background: #201f24; padding: 0 8px; font-size: 12px; color: #8e9bb6; border-right: 1px solid #343b50; }
 .track-label svg { flex-shrink: 0; }
-.track-content { position: relative; margin: 2px 10px 2px 0; min-width: 0; border: 1px solid #383838; border-radius: 4px; background: #181818; touch-action: none; }
+.track-content { position: relative; margin: 2px 10px 2px 0; min-width: 0; border: 1px solid #38373c; border-radius: 4px; background: #18171c; touch-action: none; }
 .ruler { min-height: 24px; }
 .ruler .track-content { border: 0; background: transparent; }
 .tick { position: absolute; top: 3px; height: 18px; padding-left: 4px; border-left: 1px solid #343d51; color: #72809e; font: 12px Consolas,monospace; }
@@ -1123,15 +1123,15 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .resize-handle.left { left: 0; }.resize-handle.right { right: 0; }
 .footage { min-height: 47px; }
 .filmstrip { display: flex; width: 100%; height: 42px; overflow: hidden; border-radius: 4px; background: #232a3c; pointer-events: none; }
-.filmstrip img { flex: 1; min-width: 0; height: 100%; object-fit: cover; border-right: 2px solid #181818; }
+.filmstrip img { flex: 1; min-width: 0; height: 100%; object-fit: cover; border-right: 2px solid #18171c; }
 .filmstrip span { color: #a0a0a0; padding: 11px; font-size: 12px; }
-.editor-statusbar { position: fixed; z-index: 12; bottom: 0; left: 0; right: 0; height: var(--ed-status-height); display: flex; align-items: center; gap: 0; padding: 0 12px; background: #242424; border-top: 1px solid #3a3a3a; color: #989898; font-size: 12px; white-space: nowrap; }
+.editor-statusbar { position: fixed; z-index: 12; bottom: 0; left: 0; right: 0; height: var(--ed-status-height); display: flex; align-items: center; gap: 0; padding: 0 12px; background: #242328; border-top: 1px solid #3a393e; color: #989898; font-size: 12px; white-space: nowrap; }
 .status-feedback { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 70px; padding-right: 12px; color: #a5a5a5; }
 .status-feedback>svg { color: #9d91ce; }.status-feedback.error { color: #ffb0bc; }.status-feedback.error>svg { color: #ff8097; }
 .status-feedback>span { overflow: hidden; text-overflow: ellipsis; }
 .status-feedback button { min-height: 20px; padding: 0 3px; }
 .status-metrics { display: flex; align-items: center; gap: 0; }
-.status-metrics>span, .status-save, .status-shortcuts { display: inline-flex; align-items: center; gap: 5px; padding: 0 11px; border-left: 1px solid #3a3a3a; }
+.status-metrics>span, .status-save, .status-shortcuts { display: inline-flex; align-items: center; gap: 5px; padding: 0 11px; border-left: 1px solid #3a393e; }
 .status-time { font-family: Consolas,monospace; color: #b9cbe1; }.status-camera { color: #9fc2eb; }
 .status-save { color: #a5bdab; }.status-save.pending { color: #d7b980; }.save-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .status-shortcuts { padding-right: 0; color: #7888a6; cursor: help; }
@@ -1168,7 +1168,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
   .editor-statusbar { padding: 0 9px; }.inspector { top: 95px; }
 }
 
-.inspector-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#202020;z-index:3}
+.inspector-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#201f24;z-index:3}
 .inspector-resizer:hover,.inspector-resizer:focus-visible{background:#f29a382a;color:#ffd9a8;outline:0}
 .inspector{border-left:0}.tool-group button span,.preview-options>button>span{display:none}
 .tool-group button{width:32px;height:30px;padding:5px}.header-actions button:not(.primary){width:32px}
@@ -1177,7 +1177,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .size-slider{display:flex;align-items:center;gap:6px;min-height:32px}
 .size-slider input[type=range]{width:100%;min-width:20px;accent-color:#f29a38;cursor:ew-resize}
 .size-slider output{min-width:34px;font:12px Consolas,monospace;text-align:right;color:#c0c0c0}
-.transport .preview-quality{padding:0 6px;border-left:1px solid #414141;margin-left:4px;flex-shrink:0}
+.transport .preview-quality{padding:0 6px;border-left:1px solid #414045;margin-left:4px;flex-shrink:0}
 @media(max-width:800px){.inspector-resizer{display:none;position:absolute;right:calc(min(var(--inspector-width,288px),85%) + 8px);top:108px;bottom:44px;width:7px;z-index:11}.inspector-open .inspector-resizer{display:flex}}
 @media(max-width:550px){.transport .preview-quality{padding:0 3px;margin-left:1px}.transport .preview-quality>svg{display:none}.transport .preview-quality select{width:58px!important}.transport output{font-size:12px}.inspector-resizer{top:95px}}
 
@@ -1187,11 +1187,11 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-heading{height:50px;display:flex;align-items:center;gap:8px;color:#a8bfd9}
 .navigation-heading strong{font-size:12px;font-weight:500;color:#d0d0d0}
 .navigation-close{display:none!important;margin-left:auto}
-.navigation-panel .overview{position:static;width:100%;margin:0;border:1px solid #424242;border-radius:6px;box-shadow:none;pointer-events:none}
+.navigation-panel .overview{position:static;width:100%;margin:0;border:1px solid #424146;border-radius:6px;box-shadow:none;pointer-events:none}
 .navigation-panel .overview>div{font-size:12px;padding:7px}.navigation-panel .overview output{font-size:12px}
 .navigation-details{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:12px 0;color:#999999;font-size:12px}
 .navigation-details output{font:12px Consolas,monospace;color:#b5b5b5}
-.navigation-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#202020;z-index:3}
+.navigation-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#201f24;z-index:3}
 .navigation-resizer:hover,.navigation-resizer:focus-visible{background:#f29a382a;color:#ffd9a8;outline:0}
 .editor-workspace.navigation-collapsed{grid-template-columns:minmax(0,1fr) var(--ed-divider) var(--inspector-width,288px)}
 @container(max-width:270px){.inspector-tabs button{flex-direction:column;line-height:1.2;gap:5px}}
@@ -1215,7 +1215,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor button{border-radius:3px}.recording-editor input[type=number],.recording-editor textarea{border-radius:3px}
 .inspector-tabs{padding:0 8px;gap:0;min-height:38px}.inspector-tabs button{border-radius:0;border:0;border-bottom:2px solid transparent;min-height:38px;color:#a6a6a6;background:transparent}
 .inspector-tabs button.active{color:#ffd9a8;background:transparent;border-color:#f29a38}
-.inspector-body{padding:0 12px 16px}.inspector-body h3{margin-top:16px;padding-bottom:8px;border-bottom:1px solid #353535}
+.inspector-body{padding:0 12px 16px}.inspector-body h3{margin-top:16px;padding-bottom:8px;border-bottom:1px solid #353439}
 .timeline-toolbar{min-height:36px}.timeline-toolbar label{white-space:nowrap;flex-shrink:0}.timeline-toolbar label input{flex:0 0 100px}.timeline-clip,.filmstrip{border-radius:2px}.editor-statusbar{height:var(--ed-status-height)}
 .track.keys{min-height:58px}.recording-editor .keys .marker{top:30px;bottom:4px;height:20px;border-radius:3px}
 .recording-editor .keys .marker.modifier-key{max-width:none;top:4px;bottom:auto;background:#91b4d91c;border-color:#91b4d955;color:#b7d1ed}
@@ -1228,7 +1228,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .camera-value{display:flex;align-items:center;gap:7px}.camera-value input{flex:1;min-width:0}.camera-value>span{min-width:20px;color:#999;font:12px Consolas,monospace}
 .recording-editor .safe-zone-label{flex-direction:row;align-items:center;justify-content:space-between;margin-bottom:4px}
 .safe-zone-label output{font:12px Consolas,monospace;color:#b6d4f5}.camera-hint{font-size:12px;line-height:1.6;color:#929292;margin:4px 0 12px}
-.timeline-toolstrip{flex-shrink:0;border-bottom:1px solid var(--ed-border);padding:0 12px;background:#252525}
+.timeline-toolstrip{flex-shrink:0;border-bottom:1px solid var(--ed-border);padding:0 12px;background:#252429}
 .timeline-toolstrip .preview-tools{min-height:36px;margin:0;border:0}.timeline-toolstrip .tool-group{gap:3px}
 .preview-panel{padding-top:10px}.timeline{min-height:185px}
 @media(max-width:550px){.timeline-toolstrip{padding:0 8px}.timeline-toolstrip .preview-tools{min-height:34px}.timeline-toolbar{gap:5px}.timeline-toolbar>button{font-size:12px}.timeline-toolbar>button svg{width:14px}.timeline-toolbar label input{flex-basis:65px}}
@@ -1237,20 +1237,20 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor{--ed-divider:18px}
 .editor-workspace{padding:8px 10px 0}
 .editor-header{border-bottom-color:transparent}
-.navigation-panel,.preview-panel,.inspector{border:1px solid #303030;border-radius:4px}
-.preview-panel{padding:10px 10px 0;background:#1e1e1e}
+.navigation-panel,.preview-panel,.inspector{border:1px solid #302f34;border-radius:4px}
+.preview-panel{padding:10px 10px 0;background:#1e1d22}
 .preview-stage{border:0;border-radius:2px}
-.navigation-heading,.inspector-heading{border-bottom-color:#303030}
+.navigation-heading,.inspector-heading{border-bottom-color:#302f34}
 .navigation-resizer,.inspector-resizer{background:transparent;color:#8a9bb0}
 .navigation-resizer svg,.inspector-resizer svg,.timeline-resizer svg{opacity:0;transition:opacity .12s}
 .navigation-resizer:hover,.inspector-resizer:hover,.navigation-resizer:focus-visible,.inspector-resizer:focus-visible{background:#f7b15c12;border-radius:4px}
 .navigation-resizer:hover svg,.inspector-resizer:hover svg,.navigation-resizer:focus-visible svg,.inspector-resizer:focus-visible svg,.timeline-resizer:hover svg{opacity:1}
 .timeline-resizer{height:18px;min-height:18px;background:transparent;align-self:stretch;margin:0 10px}
 .timeline-resizer:hover{background:#f7b15c12;border-radius:4px}
-.timeline{margin:0 10px 8px;border:1px solid #303030;border-radius:4px}
-.timeline-toolstrip{border-bottom-color:#303030;background:#232323}
+.timeline{margin:0 10px 8px;border:1px solid #302f34;border-radius:4px}
+.timeline-toolstrip{border-bottom-color:#302f34;background:#232227}
 .transport{padding-top:8px;padding-bottom:8px}
-@media(max-width:800px){.editor-workspace{padding:6px 8px 0}.timeline{margin-left:8px;margin-right:8px}.navigation-resizer,.inspector-resizer{background:#181818}}
+@media(max-width:800px){.editor-workspace{padding:6px 8px 0}.timeline{margin-left:8px;margin-right:8px}.navigation-resizer,.inspector-resizer{background:#18171c}}
 @media(max-width:550px){.recording-editor{--ed-divider:18px}.editor-workspace{padding:5px 6px 0}.preview-panel{padding:8px 6px 0}.timeline{margin:0 6px 6px}.timeline-resizer{height:18px;min-height:18px;margin:0 6px}}
 
 /* Timeline geometry represents recorded time, independent of label length. */
@@ -1265,9 +1265,9 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-heading{position:static;border:0;min-height:36px;height:36px}
 .navigation-panel .overview{margin:0 10px 8px;border:0;background:transparent}
 .navigation-panel .overview>div{padding:2px 0 6px;color:#a6a6a6}
-.navigation-panel .overview canvas{max-height:150px;object-fit:contain;background:#141414}
+.navigation-panel .overview canvas{max-height:150px;object-fit:contain;background:#141318}
 .navigation-details{padding:0 12px 10px;color:#858585}
-.camera-controls{flex:1;min-height:0;overflow-y:auto;padding:0 12px 12px;border-top:1px solid #303030;overscroll-behavior:contain}
+.camera-controls{flex:1;min-height:0;overflow-y:auto;padding:0 12px 12px;border-top:1px solid #302f34;overscroll-behavior:contain}
 .camera-controls h3{margin:10px 0;color:#aaa}.camera-controls label{margin:8px 0;gap:4px}
 .camera-controls .camera-hint{font-size:12px;line-height:1.4;margin:3px 0 8px;color:#858585}
 .preview-toolstrip{flex-shrink:0;padding-top:4px}
@@ -1276,8 +1276,8 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .divider-line.vertical{transform:rotate(90deg)}
 .navigation-resizer:hover,.inspector-resizer:hover,.timeline-resizer:hover,.navigation-resizer:focus-visible,.inspector-resizer:focus-visible{background:transparent}
 .recording-editor .header-actions>button,.recording-editor .tool-group>button,.recording-editor .preview-options>button,.recording-editor .transport>button,.recording-editor .inspector-body>button,.recording-editor .editor-modal button{border:0;box-shadow:none}
-.recording-editor button.primary{border:0;background:#343434;color:#eee;box-shadow:none}
-.recording-editor button.primary:hover{background:#414141}
+.recording-editor button.primary{border:0;background:#343338;color:#eee;box-shadow:none}
+.recording-editor button.primary:hover{background:#414045}
 .recording-editor .tool-group button.active,.recording-editor .transport>button:is([aria-label="播放"],[aria-label="暂停"]),.recording-editor .preview-options button.active{background:#333;color:#c8d9ee;border:0}
 .transport .preview-quality{border-left:0;padding-left:0;margin-left:2px}
 @media(max-width:800px){.navigation-panel{display:none}.navigation-open .navigation-panel{display:flex}}
@@ -1354,7 +1354,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-tabs button{min-width:0}
 @container(max-width:330px){.inspector-tabs button{flex-direction:row;gap:0}.inspector-tabs button>span{display:none}}
 .shortcut-style-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:0}
-.recording-editor .shortcut-style-card{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:6px;min-width:0;border:0;background:#292929;color:#b4b4b4;border-radius:3px}
+.recording-editor .shortcut-style-card{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:6px;min-width:0;border:0;background:#29282d;color:#b4b4b4;border-radius:3px}
 .recording-editor .shortcut-style-card.active{background:#2d3b4b;color:#c8e1ff;border:0}
 .recording-editor .shortcut-style-card:hover{background:#353a42}
 .shortcut-style-card canvas{display:block;width:100%;height:88px;object-fit:contain;pointer-events:none}
@@ -1364,34 +1364,34 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-section{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 .animation-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .animation-settings-heading h3{flex:1}.animation-settings-heading button{padding:3px;min-height:26px}
-.animation-targets{display:flex;gap:4px;padding:3px;background:#191919;border-radius:3px;margin:6px 0 12px}
+.animation-targets{display:flex;gap:4px;padding:3px;background:#19181d;border-radius:3px;margin:6px 0 12px}
 .animation-targets button{flex:1;min-width:0;border:0}
 .animation-settings .camera-slider{display:flex;flex-direction:row;justify-content:space-between;gap:8px;margin:12px 0 0}
 .animation-parameters{min-width:0}.animation-settings input[type=range]{display:block;cursor:ew-resize}
-.animation-generation-rules{border-top:1px solid #343434;margin-top:14px;padding-top:10px;font-size:12px;color:#aaa}
+.animation-generation-rules{border-top:1px solid #343338;margin-top:14px;padding-top:10px;font-size:12px;color:#aaa}
 .animation-generation-rules summary{cursor:pointer}.draft-note{color:#8d8d8d;font-size:12px;line-height:1.6}
-.animation-apply-footer{flex-shrink:0;border-top:1px solid #333;background:#242424;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12px}
+.animation-apply-footer{flex-shrink:0;border-top:1px solid #333;background:#242328;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12px}
 .animation-apply-footer>output{color:#b2cbe9}.animation-apply-footer>div{display:flex;gap:6px}
-.animation-apply-footer button{flex:1;min-width:0;border:0;background:#353535;padding:6px 4px;font-size:12px}
+.animation-apply-footer button{flex:1;min-width:0;border:0;background:#353439;padding:6px 4px;font-size:12px}
 .animation-apply-footer>span{font-size:12px;line-height:1.5;color:#919191}
 .selection-summary{display:flex;align-items:center;gap:3px;font-size:12px;color:#acc9e9}
 .recording-editor .selection-summary button{padding:0;min-height:20px;border:0}
 .timeline-scroll{position:relative}.timeline-marquee{position:absolute;pointer-events:none;z-index:10;background:#f7b15c20;border:1px solid #ffc37a}
 
 /* Quiet single-line lanes. The image strip never contributes intrinsic row height. */
-.timeline .track:not(.ruler){border-bottom:1px solid #343434;box-sizing:border-box}
+.timeline .track:not(.ruler){border-bottom:1px solid #343338;box-sizing:border-box}
 .timeline .track .track-content{margin:0 10px 0 0;border:0;border-radius:0;background:transparent;min-height:0;overflow:visible}
 .timeline .track-height-resizer{background:transparent;border:0;height:5px;bottom:-3px}
 .timeline .track-height-resizer::after{content:'';position:absolute;inset:2px 0 auto;height:1px;background:transparent}
 .timeline .track-height-resizer:hover::after,.timeline .track-height-resizer:focus-visible::after{background:#628ab6}
 .timeline .footage .track-content{display:block;position:relative;min-height:0;overflow:hidden}
-.timeline .footage .filmstrip{position:absolute;inset:4px 0;width:100%;height:auto;min-height:0;display:flex;overflow:hidden;background:#181818}
-.timeline .filmstrip img{flex:1 1 0%;min-width:0;height:100%;object-fit:cover;align-self:stretch;border-right:1px solid #181818}
+.timeline .footage .filmstrip{position:absolute;inset:4px 0;width:100%;height:auto;min-height:0;display:flex;overflow:hidden;background:#18171c}
+.timeline .filmstrip img{flex:1 1 0%;min-width:0;height:100%;object-fit:cover;align-self:stretch;border-right:1px solid #18171c}
 .timeline .track.ruler{height:38px;min-height:38px}
 .timeline .ruler .track-content{overflow:hidden}
 .timeline .tick{top:6px;height:calc(100% - 6px);border:0;font-size:12px;color:#97979e;padding-left:4px;white-space:nowrap}
-.timeline .tick::after{content:'';position:absolute;bottom:0;left:0;height:9px;width:1px;background:#5b5b60}
-.timeline .minor-tick{position:absolute;bottom:0;height:5px;width:1px;background:#414146;pointer-events:none}
+.timeline .tick::after{content:'';position:absolute;bottom:0;left:0;height:9px;width:1px;background:#5d5c61}
+.timeline .minor-tick{position:absolute;bottom:0;height:5px;width:1px;background:#434247;pointer-events:none}
 .timeline .playhead{top:0;bottom:-1px;width:1px;background:#f29a38;z-index:7}
 .timeline .ruler .playhead{top:24px}
 .timeline .ruler .playhead::before{content:'';position:absolute;width:12px;height:14px;top:-4px;left:-5.5px;background:#f29a38;border:0;border-radius:0;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
@@ -1405,30 +1405,30 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-body .field-pair>label{width:100%;margin:0 0 8px;min-width:0}
 .inspector-body label:not(.check){font-size:12px;color:#a5a5ae}
 .inspector-body label:has(>select){display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.inspector-body label>select{width:auto;min-width:0;max-width:75%;flex:1;border:0!important;border-radius:7px;background-color:#19191c!important}
+.inspector-body label>select{width:auto;min-width:0;max-width:75%;flex:1;border:0!important;border-radius:7px;background-color:#1a191e!important}
 .recording-editor .inspector-body label.check{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;margin:0 0 10px;gap:8px;font-size:12px;color:#b6b6be}
 .inspector-body input[type=checkbox]{appearance:none;-webkit-appearance:none;width:28px!important;height:16px!important;min-height:16px;padding:0!important;flex-shrink:0;border:0!important;border-radius:20px!important;background:#444!important;position:relative;cursor:pointer}
 .inspector-body input[type=checkbox]::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#b7b7bd;transition:transform .12s}
 .inspector-body input[type=checkbox]:checked{background:#d9d9df!important}
-.inspector-body input[type=checkbox]:checked::after{transform:translateX(12px);background:#202023}
+.inspector-body input[type=checkbox]:checked::after{transform:translateX(12px);background:#212025}
 .inspector-body input[type=checkbox]:focus-visible{outline:1px solid #f7b15c;outline-offset:3px}
-.cursor-style-preview{flex-shrink:0;margin:10px 12px 0;overflow:hidden;border-radius:7px;background:#151518}
+.cursor-style-preview{flex-shrink:0;margin:10px 12px 0;overflow:hidden;border-radius:7px;background:#16151a}
 .cursor-style-preview canvas{display:block;width:100%;height:96px;cursor:pointer}
 .cursor-style-preview>div{display:flex;align-items:center;gap:4px;padding:2px 8px 5px;color:#8e8e98;font-size:12px}
 .cursor-style-preview>div>span{margin-right:auto}
 .cursor-style-preview button{min-height:24px;padding:2px 8px;font-size:12px}
 .cursor-properties{padding-top:12px}
-.cursor-properties .click-effect-settings{border-top:1px solid #343437;padding-top:12px;margin-top:4px}
+.cursor-properties .click-effect-settings{border-top:1px solid #353439;padding-top:12px;margin-top:4px}
 .effect-heading{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
 .effect-heading h3{margin:0!important;padding:0!important;border:0!important;font-size:12px;color:#d6d6de}
 .effect-heading .check{gap:0;margin:0}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;font-size:12px}
-.footage-hover-preview{position:fixed;z-index:10000;background:#17171b;border:1px solid #46464d;box-shadow:0 8px 28px #0009;border-radius:5px;overflow:hidden;pointer-events:none;color:#ccc;font:12px 'Segoe UI','Microsoft YaHei',sans-serif}
+.footage-hover-preview{position:fixed;z-index:10000;background:#18171c;border:1px solid #46464d;box-shadow:0 8px 28px #0009;border-radius:5px;overflow:hidden;pointer-events:none;color:#ccc;font:12px 'Segoe UI','Microsoft YaHei',sans-serif}
 .footage-hover-preview canvas{display:block;width:100%;height:auto;background:#111}
 .footage-hover-preview output{display:block;text-align:center;padding:6px;font-variant-numeric:tabular-nums}
 .footage-hover-preview .hover-loading{position:absolute;top:40%;left:0;right:0;text-align:center;color:#999}
 
-.inspector-body label:has(>input[type=color]){display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;background:#19191c;border-radius:7px;height:36px;padding:0 10px}
+.inspector-body label:has(>input[type=color]){display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;background:#1a191e;border-radius:7px;height:36px;padding:0 10px}
 .inspector-body label>input[type=color]{width:28px;height:20px;border:0;border-radius:4px;background:transparent;padding:0;flex-shrink:0}
 .inspector-body label>input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 .inspector-body label>input[type=color]::-webkit-color-swatch{border:0;border-radius:4px}
@@ -1439,10 +1439,10 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .timeline-toolbar .tool-group button>span{display:none}
 .inspector-tabs .inspector-dismiss{flex:0 0 28px;order:10}
 .timeline .track-label{justify-content:center;text-align:center}
-.recording-editor .timeline .track-toggle{display:grid;grid-template-columns:18px minmax(0,1fr) 18px;gap:0;width:auto;height:100%;min-height:0;padding:0 8px;border:0;border-right:1px solid #343b50;border-radius:0;background:#202020;color:var(--track-color);opacity:1;text-align:center}
+.recording-editor .timeline .track-toggle{display:grid;grid-template-columns:18px minmax(0,1fr) 18px;gap:0;width:auto;height:100%;min-height:0;padding:0 8px;border:0;border-right:1px solid #343b50;border-radius:0;background:#201f24;color:var(--track-color);opacity:1;text-align:center}
 .timeline .track-toggle>span{grid-column:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recording-editor .timeline .track-toggle[aria-pressed=false]{color:#757575}
-.recording-editor .timeline .track-toggle:hover{background:#282828}
+.recording-editor .timeline .track-toggle:hover{background:#28272c}
 .recording-editor .timeline .track-toggle:focus-visible{outline:1px solid #739dce;outline-offset:-2px}
 .timeline-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center}
 .timeline-toolbar .preview-toolstrip{grid-column:2;grid-row:1;justify-self:center}
@@ -1474,7 +1474,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .inspector-body .animation-generation-rules[open]>:not(summary){margin-top:8px}
 .recording-editor .inspector-body .draft-note{line-height:18px}
 .timeline-right-controls{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:12px;min-width:0}
-.timeline-history{display:flex;align-items:center;gap:2px;padding-right:12px;border-right:1px solid #383838}
+.timeline-history{display:flex;align-items:center;gap:2px;padding-right:12px;border-right:1px solid #38373c}
 .recording-editor .timeline-history button{width:28px;min-height:28px;padding:4px;border:0}
 .timeline-right-controls>label{margin:0}
 @media(max-width:650px){.timeline-right-controls{gap:6px}.timeline-history{padding-right:6px}.timeline-toolbar .timeline-right-controls label input{flex-basis:55px;width:55px}}
@@ -1487,9 +1487,9 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .inspector-body .parameter-group{display:grid;gap:8px;grid-auto-rows:max-content;min-width:0}
 .recording-editor .inspector-body .parameter-group+.parameter-group,
 .recording-editor .inspector-body .click-effect-settings,
-.recording-editor .inspector-body .cursor-position{border-top:1px solid #343434;padding-top:12px;margin-top:4px}
-.recording-editor .inspector-body .animation-parameters{border-top:1px solid #343434;padding-top:12px;margin-top:4px}
-.recording-editor .inspector-body .animation-generation-rules{border-top:1px solid #343434;margin-top:4px;padding-top:4px}
+.recording-editor .inspector-body .cursor-position{border-top:1px solid #343338;padding-top:12px;margin-top:4px}
+.recording-editor .inspector-body .animation-parameters{border-top:1px solid #343338;padding-top:12px;margin-top:4px}
+.recording-editor .inspector-body .animation-generation-rules{border-top:1px solid #343338;margin-top:4px;padding-top:4px}
 .recording-editor .inspector-body .animation-generation-rules summary{padding:0 10px 0 11px}
 .recording-editor .inspector-body .draft-note{padding:0 10px 0 11px}
 .recording-editor .inspector-body>h3,.recording-editor .animation-settings-heading>h3{padding-left:11px;padding-right:10px}
@@ -1504,13 +1504,13 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .inspector-body .cursor-position{padding-top:16px;margin-top:4px}
 .recording-editor .inspector-body .animation-generation-rules[open]>:not(summary){margin-top:12px}
 .timeline-toolbar{height:44px;min-height:44px;padding-top:6px;padding-bottom:6px}
-.editor-statusbar>.selection-summary{display:flex;align-items:center;gap:6px;flex-shrink:0;margin:0;padding:0 10px;border-left:1px solid #383838;color:#aab9ce;font-size:12px;white-space:nowrap}
+.editor-statusbar>.selection-summary{display:flex;align-items:center;gap:6px;flex-shrink:0;margin:0;padding:0 10px;border-left:1px solid #38373c;color:#aab9ce;font-size:12px;white-space:nowrap}
 .editor-statusbar>.selection-summary button{width:20px;height:20px;min-height:20px;padding:2px}
 /* Match dropdown edges to the full-width parameter bars. */
 .recording-editor .inspector-body label:has(>select){display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;padding-right:0}
 .recording-editor .inspector-body label>select{width:100%;max-width:none;box-sizing:border-box}
 .track.clicks .timeline-clip,.track.motions .timeline-clip{cursor:pointer}
-.navigation-panel .selection-properties{flex:1;min-height:0;overflow-y:auto;border-top:1px solid #343434;padding:12px;overscroll-behavior:contain}
+.navigation-panel .selection-properties{flex:1;min-height:0;overflow-y:auto;border-top:1px solid #343338;padding:12px;overscroll-behavior:contain}
 .navigation-panel .selection-properties .field-pair{grid-template-columns:minmax(0,1fr)}
 .navigation-panel .selection-properties h3{display:flex;flex-wrap:wrap;gap:6px}
 .navigation-panel .selection-properties p{overflow-wrap:anywhere;line-height:1.5}
@@ -1527,12 +1527,12 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .selection-details{margin:0;display:grid;gap:10px;padding:0 11px}
 .selection-details>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:baseline}
 .selection-details dt{color:#969ca6}.selection-details dd{margin:0;text-align:right;color:#c5d0df;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.click-effect-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;background:#191919;border-radius:6px}
+.click-effect-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;background:#19181d;border-radius:6px}
 .recording-editor .click-effect-tabs button{border:0;border-radius:4px;min-height:30px;background:transparent}
 .recording-editor .click-effect-tabs button.active{background:#29343f;color:#c5ddfa}
 .recording-editor .cursor-properties .click-effect-tabs+.click-effect-settings{border-top:0;padding-top:0;margin-top:0}
 .recording-editor .inspector-tabs>button:focus-visible,.recording-editor .click-effect-tabs>button:focus-visible{outline:none;box-shadow:none}
-.timeline-ruler-viewport{flex:0 0 38px;min-height:38px;overflow:hidden;background:#202020}
+.timeline-ruler-viewport{flex:0 0 38px;min-height:38px;overflow:hidden;background:#201f24}
 .recording-editor .navigation-panel .selection-properties{padding:12px 10px}
 .recording-editor .navigation-panel .selection-properties>h3,.navigation-panel .selection-details{padding-left:0;padding-right:0}
 .timeline .footage .filmstrip img{position:absolute;top:0;flex:none;object-fit:contain;object-position:left center;border:0}
@@ -1542,4 +1542,16 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .timeline .clicks .marker[data-gesture=hold]{height:18px}
 .recording-editor .timeline .track:not(.ruler){min-height:30px}
 .recording-editor .timeline .track:not(.ruler)>.track-content{overflow:hidden}
+
+/* ---------- 界面打磨：与主窗口统一的圆角，窄面板下保留标签文字，快捷键标签不再被截断 ---------- */
+.recording-editor button, .recording-editor select, .recording-editor input:not([type=range]):not([type=checkbox]):not([type=color]) { border-radius: 6px; }
+.recording-editor .primary { border-radius: 8px; }
+.navigation-panel, .preview-panel, .inspector, .timeline, .editor-modal > div, .empty-editor { border-radius: 10px; }
+/* 属性面板较窄时，图标下面仍然显示名称（之前只剩图标，看不出每个标签是什么） */
+@container (max-width: 330px) {
+  .inspector-tabs button { flex-direction: column; gap: 3px; padding: 6px 2px 5px; min-height: 46px; font-size: 11px; line-height: 1.2; }
+  .inspector-tabs button > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* 快捷键片段的宽度表示按住的时长，往往比文字窄：片段至少和文字一样宽，不再截成 “Ctr…” */
+.recording-editor .timeline .keys .marker:not(.modifier-key) { min-width: max-content; }
 </style>
