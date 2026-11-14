@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- README 截图用：加载真实界面代码，后端调用换成示例数据。由 scripts/capture-screenshots.mjs 打开。
+     参数 view = recording | library | setup | editor -->
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>ShibaCast screenshots</title>
+<style>
+/* 与 src/App.vue 的全局样式一致（这里不经过 App.vue）。 */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background: #1a1a1a; color: #e0e0e0; }
+#app { width: 100%; height: 100vh; }
+/* 无界面浏览器不推进动画帧：关掉过渡和动画，避免截到淡入淡出的中间状态。 */
+*, *::before, *::after { transition: none !important; animation: none !important; }
+</style></head>
+<body><div id="app"></div>
+<script>
+(() => {
+  const view = new URLSearchParams(location.search).get('view') || 'recording'
+  const demoVideo = '/tests/harness/.tmp/product-demo.mp4'
+  const sourcePath = '/Users/demo/Movies/ShibaCast/recordings/产品功能演示.mp4'
+  const video = { width: 1280, height: 720, duration: 8 }
+  const mouseEvents = [
+    { event_type: 'move', x: 200, y: 400, timestamp: 0 },
+    { event_type: 'click', x: 400, y: 172, timestamp: 1200 },
+    { event_type: 'click', x: 740, y: 172, timestamp: 2900 },
+    { event_type: 'right_click', button: 'right', x: 620, y: 500, timestamp: 4600 },
+    { event_type: 'click', x: 1135, y: 356, timestamp: 6300 },
+  ]
+  const keyboardEvents = [
+    { key: 'Ctrl+C', is_down: true, timestamp_ms: 3300 }, { key: 'Ctrl+C', is_down: false, timestamp_ms: 3550 },
+    { key: 'Ctrl+V', is_down: true, timestamp_ms: 5200 }, { key: 'Ctrl+V', is_down: false, timestamp_ms: 5450 },
+    { key: 'Ctrl+S', is_down: true, timestamp_ms: 6900 }, { key: 'Ctrl+S', is_down: false, timestamp_ms: 7150 },
+  ]
+  const copy = value => JSON.parse(JSON.stringify(value))
+  const projects = {}
+  const now = Date.now()
+  const videos = ['产品功能演示', '第 3 课 · 快捷键入门', '新手引导录屏', '周报讲解'].map((name, index) => ({
+    path: `/Users/demo/Movies/ShibaCast/recordings/${name}.mp4`, name: `${name}.mp4`, size: (38 + index * 21) * 1024 * 1024,
+    modified: now - (index * 86400 + 3600) * 1000, has_mouse_data: true, mouse_data_path: `/Users/demo/Movies/ShibaCast/recordings/${name}.mp4.mouse.json`,
+  }))
+  const ready = view !== 'setup'
+  let nextCallback = 1
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+    convertFileSrc: () => demoVideo,
+    transformCallback: () => nextCallback++,
+    unregisterCallback() {},
+    async invoke(command, args = {}) {
+      if (command.startsWith('plugin:event|')) return 1
+      if (command.startsWith('plugin:')) return null
+      switch (command) {
+        case 'get_recording_status': return { recording: false, paused: false, output_path: null, capture_rect: null, busy: false }
+        case 'get_screens': return [{ id: 0, name: '主显示器', x: 0, y: 0, width: 2560, height: 1440, is_primary: true }]
+        case 'get_windows': case 'get_apps': case 'list_presets': return []
+        case 'get_video_list': return videos
+        case 'get_setup_status': return {
+          platform: 'macos',
+          tools: [{ name: 'ffmpeg', available: true, path: 'ffmpeg', version: '9.0.2' }, { name: 'ffprobe', available: true, path: 'ffprobe', version: '9.0.2' }],
+          permissions: [
+            { id: 'screen-recording', label: '屏幕录制', description: '录制屏幕画面需要此权限', granted: ready },
+            { id: 'input-monitoring', label: '输入监控', description: '记录鼠标点击和快捷键、显示按键需要此权限', granted: ready },
+          ],
+          audio: { system: false, microphone: true }, ready,
+        }
+        case 'load_editor_source': return { videoPath: sourcePath, width: video.width, height: video.height, duration: video.duration, fps: 30, cursorBaked: false,
+          mouseEvents: copy(mouseEvents), keyboardEvents: copy(keyboardEvents),
+          capture: { width: video.width, height: video.height, fps: 30, cursorBaked: false, audioTracks: [{ label: 'microphone' }] }, audioTracks: 1 }
+        case 'load_editor_project': if (!projects[args.path]) throw new Error('尚无保存工程'); return copy(projects[args.path])
+        case 'save_editor_project': projects[args.path] = copy(args.project); return args.path
+        default: return null
+      }
+    },
+  }
+  window.__screenshotView = view
+  window.__screenshotSource = sourcePath
+})()
+</script>
+<script type="module">
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import '/src/style.css'
+
+const view = window.__screenshotView
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const until = async (test, timeout = 15000) => { const end = Date.now() + timeout; while (Date.now() < end) { const value = test(); if (value) return value; await wait(100) } }
+const clickTab = async label => (await until(() => [...document.querySelectorAll('.tab-button')].find(button => button.textContent.includes(label))))?.click()
+
+if (view === 'editor') {
+  history.replaceState(null, '', `${location.pathname}?view=editor&video=${encodeURIComponent(window.__screenshotSource)}`)
+  const { default: VideoPlayer } = await import('/src/video-player/VideoPlayer.vue')
+  createApp(VideoPlayer).use(createPinia()).mount('#app')
+  await until(() => document.querySelector('.filmstrip img'))
+  await until(() => !document.querySelector('.preview-loading'))
+  ;(await until(() => document.querySelectorAll('.cameras .timeline-clip')[1]))?.click()
+} else {
+  const { default: MainView } = await import('/src/app/views/MainView.vue')
+  createApp(MainView).use(createPinia()).mount('#app')
+  if (view === 'library') await clickTab('视频库')
+}
+await wait(1500)
+document.title = 'ready'
+</script></body></html>
