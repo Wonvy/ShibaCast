@@ -34,9 +34,8 @@
       <div class="tabs-content">
         <Transition name="fade" mode="out-in">
           <div :key="activeTab" class="tab-panel">
-            <RecordingPanel v-if="activeTab === 'recording'" />
+            <RecordingPanel v-if="activeTab === 'recording'" @view-library="activeTab = 'playback'" />
             <VideoList v-else-if="activeTab === 'playback'" />
-            <RecordingEditor v-else-if="activeTab === 'editor'" />
             <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
             <PresetManager v-else-if="activeTab === 'presets'" />
             <GeneralSettings v-else-if="activeTab === 'general'" />
@@ -60,14 +59,13 @@ import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
 import VideoList from '../components/VideoList.vue'
-import RecordingEditor from '../components/RecordingEditor.vue'
 import SetupGuide from '../components/SetupGuide.vue'
 import GeneralSettings from '../components/GeneralSettings.vue'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import ToastHost from '@/shared/components/ToastHost.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
-import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Scissors as CubeTransparentIcon, Play as PlayIcon } from '@lucide/vue'
+import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
@@ -91,11 +89,11 @@ async function stopCurrentRecording() {
 const activeTab = ref<TabId>('recording')
 
 // 顶部导航：label 是多语言键名。“设置”包含通用、按键显示（shortcuts）和快捷键预设（presets）三个子页面。
-type TabId = 'recording' | 'general' | 'shortcuts' | 'presets' | 'playback' | 'editor'
+// 编辑器在独立窗口里打开（从视频库进入），主窗口不再内嵌一份
+type TabId = 'recording' | 'general' | 'shortcuts' | 'presets' | 'playback'
 const tabs: Array<{ id: TabId; matches: TabId[]; label: string; icon: unknown }> = [
   { id: 'recording', matches: ['recording'], label: 'nav.recording', icon: VideoCameraIcon },
   { id: 'playback', matches: ['playback'], label: 'nav.library', icon: PlayIcon },
-  { id: 'editor', matches: ['editor'], label: 'nav.editor', icon: CubeTransparentIcon },
   { id: 'general', matches: ['general', 'shortcuts', 'presets'], label: 'nav.settings', icon: Cog6ToothIcon },
 ]
 

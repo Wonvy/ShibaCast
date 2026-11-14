@@ -1,8 +1,18 @@
 <template>
   <div class="video-list">
     <div class="header-section">
-      <h2 class="section-title">{{ t('library.title') }}</h2>
+      <h2 class="section-title">{{ t('library.title') }}<span v-if="videos.length" class="section-count">{{ t('library.count', { count: videos.length }) }}</span></h2>
       <div class="header-actions">
+        <label class="search-box">
+          <MagnifyingGlassIcon :size="14" />
+          <input v-model="searchQuery" type="search" :placeholder="t('library.search')" :aria-label="t('library.search')" />
+        </label>
+        <select v-model="sortMode" class="sort-select" :aria-label="t('library.sort')" :title="t('library.sort')">
+          <option value="newest">{{ t('library.sortNewest') }}</option>
+          <option value="oldest">{{ t('library.sortOldest') }}</option>
+          <option value="name">{{ t('library.sortName') }}</option>
+          <option value="size">{{ t('library.sortSize') }}</option>
+        </select>
         <div class="view-toggle">
           <button 
             @click="viewMode = 'grid'" 
@@ -21,6 +31,9 @@
             <ListBulletIcon class="view-icon" />
           </button>
         </div>
+        <button @click="openEditorWindow" class="editor-btn" :title="t('library.openEditorTip')">
+          <ScissorsIcon :size="15" /><span>{{ t('library.openEditor') }}</span>
+        </button>
         <button @click="refreshVideos" class="refresh-btn" :title="t('library.refreshList')">
           <ArrowPathIcon class="refresh-icon" :class="{ spinning: isRefreshing }" />
         </button>
@@ -38,10 +51,15 @@
       <p class="empty-hint">{{ t('library.emptyHint') }}</p>
     </div>
 
+    <div v-else-if="visibleVideos.length === 0" class="empty-state">
+      <MagnifyingGlassIcon class="empty-icon" />
+      <p>{{ t('library.noMatch', { query: searchQuery.trim() }) }}</p>
+    </div>
+
     <!-- 网格视图 -->
     <div v-else-if="viewMode === 'grid'" class="video-grid">
       <div
-        v-for="video in videos"
+        v-for="video in visibleVideos"
         :key="video.path"
         class="video-card"
         @click="playVideo(video)"
@@ -97,7 +115,7 @@
     <!-- 列表视图 -->
     <div v-else class="video-list-view">
       <div
-        v-for="video in videos"
+        v-for="video in visibleVideos"
         :key="video.path"
         class="video-list-item"
         @click="playVideo(video)"
@@ -197,10 +215,10 @@
 <script setup lang="ts">
 import { showToast } from '@/shared/toast'
 import { t, locale } from '@/shared/i18n'
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
-import { Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon } from '@lucide/vue'
+import { Scissors as ScissorsIcon, Search as MagnifyingGlassIcon, Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon } from '@lucide/vue'
 
 export interface VideoInfo {
   path: string
@@ -218,7 +236,27 @@ export interface VideoInfo {
 const videos = ref<VideoInfo[]>([])
 const isLoading = ref(false)
 const isRefreshing = ref(false)
-const viewMode = ref<'grid' | 'list'>('list')
+// 默认用缩略图网格；记住用户上次选的视图和排序
+const viewMode = ref<'grid' | 'list'>(localStorage.getItem('library_view_mode') === 'list' ? 'list' : 'grid')
+watch(viewMode, mode => localStorage.setItem('library_view_mode', mode))
+type SortMode = 'newest' | 'oldest' | 'name' | 'size'
+const sortMode = ref<SortMode>((['newest', 'oldest', 'name', 'size'] as const).find(mode => mode === localStorage.getItem('library_sort')) || 'newest')
+watch(sortMode, mode => localStorage.setItem('library_sort', mode))
+const searchQuery = ref('')
+// 不带视频打开编辑器窗口：用户可以在里面打开其它视频或工程文件
+const openEditorWindow = async () => {
+  try { await ipc.openVideoPlayer('', null) } catch (error) { showToast(t('library.openEditorFailed', { error: String(error) })) }
+}
+const visibleVideos = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
+  const list = query ? videos.value.filter(video => video.name.toLowerCase().includes(query)) : [...videos.value]
+  switch (sortMode.value) {
+    case 'oldest': return list.sort((a, b) => a.modified - b.modified)
+    case 'name': return list.sort((a, b) => a.name.localeCompare(b.name, locale.value, { numeric: true }))
+    case 'size': return list.sort((a, b) => b.size - a.size)
+    default: return list.sort((a, b) => b.modified - a.modified)
+  }
+})
 const unsupportedMp4Paths = ref(new Set<string>())
 const contextMenu = ref<{ show: boolean; x: number; y: number; video: VideoInfo | null }>({
   show: false,
@@ -1048,5 +1086,19 @@ onUnmounted(() => {
   background: #d32f2f;
   border-color: #d32f2f;
 }
-</style>
 
+/* ---------- 布局调整：紧凑的标题栏（搜索 + 排序），缩略图网格更密 ---------- */
+.video-list { padding: 1.25rem; }
+.header-section { gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.section-title { display: flex; align-items: baseline; gap: 0.5rem; font-size: 1.05rem; white-space: nowrap; }
+.section-count { font-size: 0.75rem; font-weight: 500; color: var(--text-tertiary); }
+.header-actions { gap: 0.5rem; flex: 1; justify-content: flex-end; min-width: 0; }
+.search-box { display: flex; align-items: center; gap: 0.4rem; flex: 1; min-width: 110px; max-width: 220px; height: 34px; padding: 0 0.6rem; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-tertiary); }
+.search-box:focus-within { border-color: var(--accent); }
+.search-box input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text-primary); font-size: 0.8125rem; }
+.search-box input::placeholder { color: var(--text-tertiary); }
+.sort-select { height: 34px; max-width: 130px; flex-shrink: 0; }
+.video-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
+.editor-btn { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.7rem; flex-shrink: 0; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.editor-btn:hover { border-color: var(--accent); color: var(--accent); }
+</style>

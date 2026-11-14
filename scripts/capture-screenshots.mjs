@@ -73,11 +73,17 @@ function shot(browser, profile, view, width, height, settle, variant = '') {
   // variant 形如 'lang=en&theme=light'：英文和亮色的截图文件名带后缀，例如 recording-en-light.png
   const suffix = variant ? '-' + variant.split('&').map(part => part.split('=')[1]).join('-') : ''
   const file = path.join(outDir, `${view}${suffix}.png`)
-  fs.rmSync(file, { force: true })
-  const result = spawnSync(browser, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--force-device-scale-factor=2',
-    `--window-size=${width},${height}`, `--timeout=${settle}`, `--screenshot=${file}`, `--user-data-dir=${profile}`,
-    `${base}/tests/harness/screenshots.html?view=${view}${variant ? '&' + variant : ''}`], { timeout: settle + 60000, stdio: 'ignore' })
-  if (!fs.existsSync(file)) throw new Error(`截图失败: ${view}（浏览器退出码 ${result.status}）`)
+  // 无界面浏览器偶尔会在页面画出来之前就截图，得到一张纯色的图（文件很小）：遇到就重试。
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    fs.rmSync(file, { force: true })
+    const result = spawnSync(browser, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--force-device-scale-factor=2',
+      `--window-size=${width},${height}`, `--timeout=${settle}`, `--screenshot=${file}`, `--user-data-dir=${profile}`,
+      `${base}/tests/harness/screenshots.html?view=${view}${variant ? '&' + variant : ''}`], { timeout: settle + 60000, stdio: 'ignore' })
+    if (!fs.existsSync(file)) throw new Error(`截图失败: ${view}（浏览器退出码 ${result.status}）`)
+    if (fs.statSync(file).size > 60000) break
+    if (attempt === 4) throw new Error(`截图是空白的: ${view}`)
+    console.log('截图空白，重试', view)
+  }
   console.log('已生成', path.relative(root, file))
 }
 

@@ -4,6 +4,7 @@
       <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>{{ t('editor.editor') }}</span></div>
       <div class="project-title"><strong>{{ project?.name || t('editor.recordingEditor') }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : t('editor.turnARecordingIntoA') }}{{ dirty ? t('editor.unsaved') : '' }}</small></div>
       <div class="header-actions">
+        <button v-if="project" :title="t('editor.toggleNavigator')" :aria-label="t('editor.toggleNavigator')" :class="{ active: showOverview }" @click="toggleNavigation"><Map :size="16" /></button>
         <button :title="t('editor.openRecording')" :aria-label="t('editor.openRecording')" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
         <button :title="t('editor.openProject')" :aria-label="t('editor.openProject')" :disabled="busy || exporting" @click="openProject"><FolderOpen :size="16" /></button>
         <button :title="t('editor.saveProjectCtrlS')" :aria-label="t('editor.saveProject')" :disabled="!project || busy || exporting" @click="saveProject"><Save :size="16" /></button>
@@ -43,10 +44,11 @@
           </div>
           <div class="transport">
             <div class="transport-center" :aria-label="t('editor.playbackControls')">
-            <button :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
+            <button class="transport-play" :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
             <button :title="t('editor.stop')" :aria-label="t('editor.stop')" :disabled="!videoReady || exporting" @click="stopPlayback"><Square :size="14" /></button>
+            <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span></output>
             </div>
-            <input :aria-label="t('editor.playbackPosition')" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
+            <input class="transport-seek" :aria-label="t('editor.playbackPosition')" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
             <div class="transport-right" :aria-label="t('editor.previewOptions')">
             <label class="preview-quality" :title="t('editor.previewQuality')"><select :aria-label="t('editor.previewQuality')" v-model="previewQuality" @change="paint"><option value="source">{{ t('editor.source') }}</option><option value="360">360p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
 
@@ -119,7 +121,7 @@
       </div>
         <div class="timeline-resizer" role="separator" :aria-label="t('editor.resizeTimelineHeight')" aria-orientation="horizontal" @pointerdown="resizeTimeline"><Minus class="divider-line" :size="22" /></div>
       <section class="timeline" :style="{ '--timeline-height': `${timelineHeight}px` }" :aria-label="t('editor.editingTimeline')">
-        <div class="timeline-toolbar"><output class="timeline-timecode" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span></output><div class="preview-toolstrip" :aria-label="t('editor.previewTools')">
+        <div class="timeline-toolbar"><span class="timeline-timecode" aria-hidden="true"></span><div class="preview-toolstrip" :aria-label="t('editor.previewTools')">
           <div class="preview-tools">
             <div class="tool-group" role="toolbar" :aria-label="t('editor.frameTools')">
             <button :title="t('editor.splitTheZoomClipAt')" :aria-label="t('editor.splitZoomClip')" :disabled="!splitCameraTarget || exporting" @click="splitSelectedCamera"><Scissors :size="15" /></button>
@@ -156,9 +158,6 @@
       </div>
       <span v-if="selectedItems.length" class="selection-summary">{{ t('editor.selectedCount', { count: selectedItems.length }) }}<button :title="t('editor.clearSelectionEsc')" :aria-label="t('editor.clearSelection')" @click="clearSelection"><X :size="12" /></button></span>
       <div v-if="project" class="status-metrics">
-        <span class="status-time" :title="t('editor.currentTimeTotalDuration')"><Clock3 :size="12" />{{ clock(time) }} / {{ clock(duration) }}</span>
-        <span class="status-source" :title="t('editor.sourceSizeAndFrameRate')">{{ project.source.width }} × {{ project.source.height }} · {{ project.source.fps.toFixed(0) }} fps</span>
-        <span class="status-preview" :title="t('editor.previewQualityIndependentOfExport')">{{ t('editor.previewLabel', { quality: previewQuality === 'source' ? t('editor.source') : `${previewQuality}p` }) }}</span>
         <span class="status-camera" :title="t('editor.currentZoomLevel')"><ZoomIn :size="12" />{{ overviewZoom.toFixed(2) }}×</span>
       </div>
       <span v-if="project" class="status-save" :class="{ pending: dirty && !draftSaved }"><span class="save-dot" />{{ savingDraft ? t('editor.autosaving') : dirty ? draftSaved ? t('editor.autosaved') : t('editor.unsavedChanges') : t('editor.projectReady') }}</span>
@@ -196,7 +195,7 @@ type Selection = { kind: TrackKind; id: string }
 const project = ref<EditorProject | null>(null)
 const projectPath = ref('')
 const video = ref<HTMLVideoElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
-const overviewCanvas = ref<HTMLCanvasElement | null>(null), showOverview = ref(true), overviewZoom = ref(1)
+const overviewCanvas = ref<HTMLCanvasElement | null>(null), showOverview = ref(localStorage.getItem('editor_show_navigator') === 'true'), overviewZoom = ref(1)
 const previewQuality = ref(localStorage.getItem('editor_preview_quality') || '720')
 const previewStage = ref<HTMLElement | null>(null), stageSize = ref({ width: 640, height: 360 })
 let stageObserver: ResizeObserver | undefined
@@ -755,6 +754,7 @@ function resizeNavigation(e: PointerEvent) {
 function toggleNavigation() {
   if (compactWorkspace.value) { showOverview.value = true; navigationExpanded.value = !navigationExpanded.value }
   else showOverview.value = !showOverview.value
+  localStorage.setItem('editor_show_navigator', String(showOverview.value))
   nextTick(paint)
 }
 function resizeInspector(e: PointerEvent) {
@@ -1064,7 +1064,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .overview small { display: block; padding: 3px 7px; font-size: 12px; color: #7f8aa2; }
 .transport { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 49px; padding: 7px 0; flex-shrink: 0; }
 .transport>button { padding: 4px 7px; font-size: 12px; }
-.transport>button:is([aria-label="播放"],[aria-label="暂停"]) { background: #3d2c18; color: #ffd9a8; min-width: 64px; }
+.transport>button.transport-play { background: #3d2c18; color: #ffd9a8; min-width: 64px; }
 .transport output { font: 12px Consolas,monospace; color: #b7c7d9; white-space: nowrap; padding: 0 5px; }
 .transport input { flex: 1; min-width: 30px; height: 4px; accent-color: #f29a38; }
 .inspector { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--ed-border); background: var(--ed-panel); }
@@ -1162,7 +1162,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
   .editor-header { flex-wrap: wrap; gap: 4px 10px; padding: 7px 10px; }.editor-brand { display: none; }.project-title { border: 0; padding: 0; min-width: 110px; }
   .project-title strong { max-width: 140px; }.project-title small { display: none; }.header-actions { margin-left: auto; gap: 1px; }.header-actions button { font-size: 12px; gap: 0; padding: 5px 8px; }.header-actions button.primary { font-size: 12px; gap: 4px; }
   .preview-tools { min-height: 46px; gap: 4px; }.tool-group button { padding: 5px 7px; }.preview-options { gap: 1px; }.preview-options>button { padding: 5px; font-size: 12px; gap: 0; }.preview-quality select { width: 66px !important; font-size: 12px !important; }
-  .transport { gap: 3px; }.transport>button { font-size: 12px; padding: 4px; gap: 0; }.transport>button:is([aria-label="播放"],[aria-label="暂停"]) { min-width: 32px; }.transport output { font-size: 12px; padding: 0 3px; }
+  .transport { gap: 3px; }.transport>button { font-size: 12px; padding: 4px; gap: 0; }.transport>button.transport-play { min-width: 32px; }.transport output { font-size: 12px; padding: 0 3px; }
   .overview { width: 105px; }.overview small { display: none; }.timeline-toolbar>span { display: none; }.timeline-toolbar input { width: 75px; }
   .status-feedback { padding-right: 7px; min-width: 50px; }.status-metrics .status-time { display: none; }.status-camera { padding: 0 6px !important; }.status-save { font-size: 12px; padding-left: 7px; }
   .editor-statusbar { padding: 0 9px; }.inspector { top: 95px; }
@@ -1173,7 +1173,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector{border-left:0}.tool-group button span,.preview-options>button>span{display:none}
 .tool-group button{width:32px;height:30px;padding:5px}.header-actions button:not(.primary){width:32px}
 .inspector-body>.muted{display:none}.timeline-toolbar>button{font-size:12px;gap:0;padding:3px 6px}
-.status-shortcuts{font-size:12px;gap:0}.transport>button:is([aria-label="播放"],[aria-label="暂停"]){min-width:32px}
+.status-shortcuts{font-size:12px;gap:0}.transport>button.transport-play{min-width:32px}
 .size-slider{display:flex;align-items:center;gap:6px;min-height:32px}
 .size-slider input[type=range]{width:100%;min-width:20px;accent-color:#f29a38;cursor:ew-resize}
 .size-slider output{min-width:34px;font:12px Consolas,monospace;text-align:right;color:#c0c0c0}
@@ -1195,7 +1195,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-resizer:hover,.navigation-resizer:focus-visible{background:#f29a382a;color:#ffd9a8;outline:0}
 .editor-workspace.navigation-collapsed{grid-template-columns:minmax(0,1fr) var(--ed-divider) var(--inspector-width,288px)}
 @container(max-width:270px){.inspector-tabs button{flex-direction:column;line-height:1.2;gap:5px}}
-.inspector{container-type:inline-size}.transport{flex-wrap:wrap}.transport input[aria-label="播放位置"]{flex:1;min-width:40px;width:0}
+.inspector{container-type:inline-size}.transport{flex-wrap:wrap}.transport input.transport-seek{flex:1;min-width:40px;width:0}
 @media(max-width:800px){
  .navigation-panel{display:none;position:absolute;left:8px;top:108px;bottom:44px;width:min(var(--navigation-width,200px),70%);z-index:10;border:1px solid #484158;border-radius:9px;box-shadow:12px 8px 45px #0009}
  .navigation-open .navigation-panel{display:block}.navigation-close{display:inline-flex!important}
@@ -1278,7 +1278,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .header-actions>button,.recording-editor .tool-group>button,.recording-editor .preview-options>button,.recording-editor .transport>button,.recording-editor .inspector-body>button,.recording-editor .editor-modal button{border:0;box-shadow:none}
 .recording-editor button.primary{border:0;background:#343338;color:#eee;box-shadow:none}
 .recording-editor button.primary:hover{background:#414045}
-.recording-editor .tool-group button.active,.recording-editor .transport>button:is([aria-label="播放"],[aria-label="暂停"]),.recording-editor .preview-options button.active{background:#333;color:#c8d9ee;border:0}
+.recording-editor .tool-group button.active,.recording-editor .transport>button.transport-play,.recording-editor .preview-options button.active{background:#333;color:#c8d9ee;border:0}
 .transport .preview-quality{border-left:0;padding-left:0;margin-left:2px}
 @media(max-width:800px){.navigation-panel{display:none}.navigation-open .navigation-panel{display:flex}}
 
@@ -1306,7 +1306,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .transport .preview-toolstrip{flex:0 0 auto;padding:0 5px 0 0;margin-right:2px;border-right:1px solid #333}
 .transport .preview-tools{min-height:28px;gap:0}.transport .preview-options{gap:0}
 .transport .tool-group button,.transport .preview-options>button{width:26px;min-height:28px;height:28px;padding:4px}
-.transport input[aria-label="播放位置"]{order:-1;flex:0 0 100%;width:100%;min-width:0}
+.transport input.transport-seek{order:-1;flex:0 0 100%;width:100%;min-width:0}
 .transport{gap:4px;justify-content:flex-start}
 .transport output{padding:0 2px}.transport>button{padding:3px 4px}
 .timeline-toolbar label>output{font:12px Consolas,monospace;min-width:32px;color:#a6bdd8;text-align:right}
@@ -1326,12 +1326,12 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 /* Playback remains centered between tools and preview options. */
 .preview-panel{container-type:inline-size}
 .transport{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px;row-gap:4px;align-items:center}
-.transport input[aria-label="播放位置"]{grid-column:1/-1;grid-row:1;order:initial;width:100%}
+.transport input.transport-seek{grid-column:1/-1;grid-row:1;order:initial;width:100%}
 .transport .preview-toolstrip{grid-column:1;grid-row:2;justify-self:start;border:0;padding:0;margin:0;min-width:0}
 .transport-center{grid-column:2;grid-row:2;display:flex;align-items:center;justify-content:center;gap:4px}
 .transport-right{grid-column:3;grid-row:2;display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
 .transport .transport-center>button,.transport .transport-right>button{border:0;padding:4px;min-height:28px;width:28px;box-shadow:none}
-.transport-center>button:is([aria-label="播放"],[aria-label="暂停"]){background:#333;color:#c8d9ee}
+.transport-center>button.transport-play{background:#333;color:#c8d9ee}
 .transport-center output{margin:0;padding:0;white-space:nowrap}
 .transport .preview-quality{margin:0;padding:0}
 @container(max-width:620px){.transport-center{max-width:144px;flex-wrap:wrap;gap:2px}.transport-center output{flex:0 0 100%;text-align:center}.transport .tool-group button,.transport .preview-options>button{width:22px;padding:3px}.transport-right{gap:2px}.transport .transport-right>button{width:22px}}
@@ -1554,4 +1554,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 }
 /* 快捷键片段的宽度表示按住的时长，往往比文字窄：片段至少和文字一样宽，不再截成 “Ctr…” */
 .recording-editor .timeline .keys .marker:not(.modifier-key) { min-width: max-content; }
+/* 时间码放在播放按钮旁边 */
+.transport-time { margin-left: 8px; font: 12px ui-monospace, 'SF Mono', Consolas, monospace; white-space: nowrap; color: #ffd9a8; }
+.transport-time .transport-total { color: #8e9bb6; }
 </style>

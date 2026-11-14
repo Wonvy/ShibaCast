@@ -86,6 +86,9 @@
             <span class="record-dot" aria-hidden="true"></span>
             <span>{{ t('rec.start') }}</span>
           </button>
+          <button v-if="!isRecording && !isPaused && !isStarting" type="button" class="save-location" :title="t('rec.saveToTip')" @click="openOutputFolder">
+            <FolderIcon :size="13" /><span>{{ t('rec.saveTo', { path: resolvedOutputFolder || outputFolder }) }}</span>
+          </button>
           
           <div v-else class="recording-state-btns">
             <span role="status" class="capture-phase">{{ isStopping ? t('rec.savingState') : isStarting ? t('rec.startingState') : isSwitchingPause ? t(isPaused ? 'rec.resuming' : 'rec.pausing') : isPaused ? t('rec.pausedState') : t('rec.inProgress') }}</span>
@@ -249,10 +252,13 @@
         </div>
       </div>
     </fieldset>
+
+    <RecentRecordings :folder="outputFolder" @view-all="emit('view-library')" />
   </div>
 </template>
 
 <script setup lang="ts">
+import RecentRecordings from './RecentRecordings.vue'
 import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
@@ -328,6 +334,8 @@ const syncFullscreenRect = async (newScreenId: number | null = selectedScreenId.
 }
 watch(selectedScreenId, syncFullscreenRect)
 
+// “最近录制”里的“查看全部”交给主窗口切换到视频库
+const emit = defineEmits<{ (event: 'view-library'): void }>()
 const outputFolder = ref('recordings')
 // 界面上显示保存位置的完整路径，让用户知道录屏实际存到了哪里。
 const resolvedOutputFolder = ref('')
@@ -1480,6 +1488,9 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
 .stop-btn { height: 56px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid rgba(var(--record-rgb), 0.6); box-shadow: none; }
 .stop-btn:hover { background: rgba(var(--record-rgb), 0.16); transform: none; }
 .stop-btn .action-icon { color: var(--record); width: 20px; height: 20px; }
+.save-location { display: flex; align-items: center; justify-content: center; gap: 0.35rem; width: 100%; padding: 2px 0; background: none; border: 0; color: var(--text-tertiary); font-size: 0.75rem; cursor: pointer; min-width: 0; }
+.save-location span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-location:hover { color: var(--accent); }
 .pause-btn { height: 48px; border-radius: var(--radius-md); font-size: 0.9375rem; }
 .pause-btn .action-icon { width: 18px; height: 18px; color: var(--accent); }
 .pause-btn:disabled, .stop-btn:disabled { opacity: 0.6; cursor: wait; }
