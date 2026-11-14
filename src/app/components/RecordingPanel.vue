@@ -88,11 +88,15 @@
           </button>
           
           <div v-else class="recording-state-btns">
-            <span role="status" class="capture-phase">{{ isStopping ? t('rec.savingState') : isStarting ? t('rec.startingState') : t('rec.inProgress') }}</span>
+            <span role="status" class="capture-phase">{{ isStopping ? t('rec.savingState') : isStarting ? t('rec.startingState') : isSwitchingPause ? t(isPaused ? 'rec.resuming' : 'rec.pausing') : isPaused ? t('rec.pausedState') : t('rec.inProgress') }}</span>
             
+            <button v-if="isRecording && !isStarting" @click="handleTogglePause" :disabled="isStopping || isSwitchingPause" class="action-btn pause-btn">
+              <component :is="isPaused ? PlayIcon : PauseIcon" class="action-icon" />
+              <span>{{ isPaused ? t('rec.resume') : t('rec.pause') }}</span>
+            </button>
             <button
               @click="handleStopRecording"
-            :disabled="isStopping"
+            :disabled="isStopping || isSwitchingPause"
               class="action-btn stop-btn active"
             >
               <StopIcon class="action-icon" />
@@ -467,6 +471,7 @@ const handleStartRecording = async () => {
   try {
     const status = await ipc.getRecordingStatus()
     isRecording.value = status.recording
+    isPaused.value = status.recording && status.paused
     if (status.recording) return
   // 直接开始录制，区域选择器会在 startRecording 中隐藏
   await startRecording()
@@ -596,40 +601,18 @@ const startRecording = async () => {
   }
 }
 
-const handlePauseRecording = async () => {
+// 暂停 / 继续：后端会把当前这一段收尾，继续时开始新的一段，停止时自动拼成一个视频。
+const isSwitchingPause = ref(false)
+const handleTogglePause = async () => {
+  if (isSwitchingPause.value || isStopping.value) return
+  const pausing = !isPaused.value
+  isSwitchingPause.value = true
   try {
-    // 统一切换到暂停状态
-    await ipc.setRecordingUiState(true, true)
-    
-    // 暂停时如果是在全屏/区域模式，显示区域选择器方便微调
-    if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
-      try {
-        await ipc.showRegionSelector()
-        isSelectingRegion.value = true
-      } catch (err) {
-        console.error('暂停时显示区域选择器失败:', err)
-      }
-    }
-  } catch (error: any) {
-    console.error('暂停录制失败:', error)
-  }
-}
-
-const handleResumeRecording = async () => {
-  try {
-    // 统一切换到继续录制状态
-    await ipc.setRecordingUiState(true, false)
-    
-    // 继续录制时隐藏区域选择器，避免干扰
-    try {
-      await ipc.closeRegionSelector()
-      isSelectingRegion.value = false
-    } catch (err) {
-      console.error('继续录制时隐藏区域选择器失败:', err)
-    }
-  } catch (error: any) {
-    console.error('恢复录制失败:', error)
-  }
+    await ipc.setRecordingUiState(true, pausing)
+    isPaused.value = pausing
+  } catch (error) {
+    showToast(t(pausing ? 'rec.pauseFailed' : 'rec.resumeFailed', { error: String(error) }))
+  } finally { isSwitchingPause.value = false }
 }
 
 const handleStopRecording = async () => {
@@ -663,7 +646,7 @@ const syncRecordingStatus = async () => {
   try {
     const status = await ipc.getRecordingStatus()
     isRecording.value = status.recording
-    isPaused.value = false
+    isPaused.value = status.recording && status.paused
   } catch (error) { console.error('同步录制状态失败:', error) }
   finally { statusQueryPending = false }
 }
@@ -1497,6 +1480,9 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
 .stop-btn { height: 56px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid rgba(var(--record-rgb), 0.6); box-shadow: none; }
 .stop-btn:hover { background: rgba(var(--record-rgb), 0.16); transform: none; }
 .stop-btn .action-icon { color: var(--record); width: 20px; height: 20px; }
+.pause-btn { height: 48px; border-radius: var(--radius-md); font-size: 0.9375rem; }
+.pause-btn .action-icon { width: 18px; height: 18px; color: var(--accent); }
+.pause-btn:disabled, .stop-btn:disabled { opacity: 0.6; cursor: wait; }
 .capture-phase { display: flex; align-items: center; justify-content: center; gap: 0.5rem; color: var(--text-secondary); }
 .capture-phase::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--record); }
 

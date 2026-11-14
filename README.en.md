@@ -110,7 +110,7 @@ Download the installer for your system from the [Releases](https://github.com/Wo
 | Window capture follows a moved window | ✅ | ❌ |
 | Capturing the real cursor image | ✅ | ✅ |
 
-Pausing a recording is not supported yet; stop and record in segments instead. Screen recording is not supported on Linux.
+You can pause and resume while recording; paused time is left out of the video. Screen recording is not supported on Linux.
 
 ## Build from source
 

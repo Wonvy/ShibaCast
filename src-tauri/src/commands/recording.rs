@@ -33,18 +33,40 @@ pub async fn get_recording_status(app: AppHandle, state: State<'_, RecordingStat
     }).await.map_err(|e| e.to_string())?
 }
 
+/// 暂停 / 继续录制。暂停会把当前这一段收尾保存，继续时开始新的一段，停止时自动拼成一个文件。
 #[tauri::command]
-pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, crate::core::state::RecordingState>) -> Result<(), String> {
-    Err(crate::tr!("当前录制后端不支持暂停，请停止后开始下一段录制", "Pausing is not supported. Stop and start a new recording instead").into())
+pub async fn toggle_recording_pause(app: AppHandle, state: State<'_, RecordingState>) -> Result<(), String> {
+    set_paused(app, state.service.clone(), None).await
 }
 
+/// 界面请求切换到“录制中”或“暂停”状态。
 #[tauri::command]
 pub async fn set_recording_ui_state(app: AppHandle, state: State<'_, RecordingState>, recording: bool, paused: bool) -> Result<(), String> {
-    if paused { return Err(crate::tr!("当前录制后端不支持暂停，请停止后开始下一段录制", "Pausing is not supported. Stop and start a new recording instead").into()); }
-    let _ = recording;
-    let status = get_recording_status(app.clone(), state).await?;
-    let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: false });
-    Ok(())
+    if !recording {
+        let status = get_recording_status(app.clone(), state).await?;
+        let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: status.paused });
+        return Ok(());
+    }
+    set_paused(app, state.service.clone(), Some(paused)).await
+}
+
+/// `paused` 为 None 时在暂停和继续之间切换。
+async fn set_paused(app: AppHandle, service: Arc<Mutex<crate::services::recording_service::RecordingService>>, paused: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let service = service.lock().map_err(|e| e.to_string())?;
+        let status = service.get_recording_status()?;
+        if !status.recording { return Err(crate::tr!("当前没有正在进行的录制", "No recording is in progress")); }
+        let target = paused.unwrap_or(!status.paused);
+        let result = if target == status.paused { Ok(()) }
+            else if target { service.pause_recording().map_err(|e| e.to_string()) }
+            else { service.resume_recording().map_err(|e| e.to_string()) };
+        // 不管成功与否，都把真实状态告诉界面
+        let actual = service.get_recording_status()?;
+        drop(service);
+        crate::update_recording_icons(&app, actual.recording);
+        let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: actual.recording, paused: actual.paused });
+        result
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

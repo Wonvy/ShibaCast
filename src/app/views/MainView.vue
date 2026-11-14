@@ -20,7 +20,7 @@
     </header>
     <SetupGuide />
     <ToastHost />
-    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
+    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : recordingPaused ? t('main.recordingPaused') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
     <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">{{ t('main.openEditor') }}</button></div>
 
     <div class="tabs-container">
@@ -74,7 +74,7 @@ const presetStore = usePresetStore()
 const settingsStore = useSettingsStore()
 const currentApp = ref<ActiveAppInfo | null>(null)
 const editorStatus = ref(''), lastRecordingPath = ref('')
-const recordingActive = ref(false), recordingStopping = ref(false)
+const recordingActive = ref(false), recordingPaused = ref(false), recordingStopping = ref(false)
 let recordingPoll: ReturnType<typeof setInterval> | undefined
 let unlistenRecordingStatus: (() => void) | null = null
 async function stopCurrentRecording() {
@@ -282,8 +282,8 @@ watch(locale, () => {
 }, { immediate: true })
 
 onMounted(async () => {
-  unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => { recordingActive.value = status.recording })
-  const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); if (status) recordingActive.value = status.recording }
+  unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused })
+  const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); if (status) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
   await refreshRecording()
   recordingPoll = setInterval(refreshRecording, 1500)
   unlistenRecording = await ipc.onRecordingStopped(async ({ output_path }) => {

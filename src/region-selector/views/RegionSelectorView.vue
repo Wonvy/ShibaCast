@@ -46,8 +46,8 @@
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
-          :title="isRecording ? t('region.recordingStopTip') : t('rec.start')"
-          :disabled="isRecording || isStarting || isStopping"
+          :title="!isRecording ? t('rec.start') : isPaused ? t('region.resumeTip') : t('region.pauseTip')"
+          :disabled="isStarting || isStopping"
           @click.stop.prevent="handleRecordOrPause"
         >
           <template v-if="!isRecording">
@@ -476,7 +476,12 @@ const handleRecordOrPause = async () => {
   if (isStarting.value || isStopping.value) return
   if (!selectionRect.value) return
   if (isRecording.value) {
-    return // gdigrab 无可靠的暂停 API，避免仅改变按钮而继续录制
+    // 暂停 / 继续：后端按分段处理，停止时自动拼成一个视频
+    const pausing = !isPaused.value
+    isStarting.value = true
+    try { await ipc.setRecordingUiState(true, pausing); isPaused.value = pausing }
+    catch (err) { alert(t(pausing ? 'rec.pauseFailed' : 'rec.resumeFailed', { error: String(err) })) }
+    finally { isStarting.value = false }
   } else {
     isStarting.value = true
     try {
@@ -580,7 +585,7 @@ let recordingQueryPending = false
 const syncRecordingStatus = async () => {
   if (recordingQueryPending) return
   recordingQueryPending = true
-  try { const status = await ipc.getRecordingStatus(); isRecording.value = status.recording; isPaused.value = false }
+  try { const status = await ipc.getRecordingStatus(); isRecording.value = status.recording; isPaused.value = status.paused }
   catch (error) { console.error('同步录制状态失败:', error) }
   finally { recordingQueryPending = false }
 }

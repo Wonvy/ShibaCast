@@ -41,6 +41,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxyge
     modified: now - (index * 86400 + 3600) * 1000, has_mouse_data: true, mouse_data_path: `/Users/demo/Movies/ShibaCast/recordings/${name}.mp4.mouse.json`,
   }))
   const ready = view !== 'setup'
+  const recordingState = query.get('state') || ''
   let nextCallback = 1
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
   window.__TAURI_INTERNALS__ = {
@@ -52,7 +53,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxyge
       if (command.startsWith('plugin:event|')) return 1
       if (command.startsWith('plugin:')) return null
       switch (command) {
-        case 'get_recording_status': return { recording: false, paused: false, output_path: null, capture_rect: null, busy: false }
+        // 可选参数 state=recording|paused：预览录制中 / 已暂停时的界面
+        case 'get_recording_status': return { recording: !!recordingState, paused: recordingState === 'paused', output_path: recordingState ? sourcePath : null, capture_rect: null, busy: false }
         case 'get_screens': return [{ id: 0, name: '主显示器', x: 0, y: 0, width: 2560, height: 1440, is_primary: true }]
         case 'get_windows': case 'get_apps': case 'list_presets': return []
         case 'get_video_list': return videos

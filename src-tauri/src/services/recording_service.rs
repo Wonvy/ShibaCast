@@ -43,7 +43,21 @@ impl Drop for ActiveRecording {
         if let Some(worker) = self.log_worker.take() { let _ = worker.join(); }
     }
 }
-pub struct RecordingService { ffmpeg_path: PathBuf, active: Mutex<Option<ActiveRecording>> }
+/// 开始录制时的参数。暂停后继续录制时，用同样的参数开始下一段。
+#[derive(Clone)]
+struct StartParams {
+    mode: RecordingMode, show_cursor: bool, quality: Option<String>, screen_id: Option<u32>, record_mouse: bool,
+    record_keyboard: bool, record_all_keys: bool, record_modifier_keys_only: bool, framerate: Option<String>,
+    encoder: Option<String>, bitrate: Option<String>, audio: Option<String>, resolution: Option<String>,
+}
+/// 一次完整的录制。暂停会把当前这一段收尾保存，继续时开始新的一段；停止时把各段拼成一个文件。
+/// 从未暂停过的录制只有一段，直接写到最终文件，流程和以前完全一样。
+struct Session {
+    params: StartParams, final_output: PathBuf, capture_rect: Option<RecordingRect>,
+    /// 已经收尾的分段（按时间顺序）。
+    parts: Vec<PathBuf>, paused: bool,
+}
+pub struct RecordingService { ffmpeg_path: PathBuf, active: Mutex<Option<ActiveRecording>>, session: Mutex<Option<Session>> }
 impl RecordingService {
     pub fn get_recording_status(&self) -> Result<RecordingStatus, String> {
         let mut guard = self.active.lock().map_err(|e| e.to_string())?;
@@ -55,18 +69,160 @@ impl RecordingService {
             }
             return Ok(RecordingStatus { recording: true, paused: false, output_path: Some(active.output.to_string_lossy().into_owned()), capture_rect: Some(active.metadata.capture_rect.clone()), busy: false });
         }
-        Ok(RecordingStatus { recording: false, paused: false, output_path: None, capture_rect: None, busy: false })
+        drop(guard);
+        // 没有正在采集的分段：可能是暂停中，也可能根本没有在录制。
+        let mut session = self.session.lock().map_err(|e| e.to_string())?;
+        match session.as_ref() {
+            Some(current) if current.paused => Ok(RecordingStatus { recording: true, paused: true, output_path: Some(current.final_output.to_string_lossy().into_owned()), capture_rect: current.capture_rect.clone(), busy: false }),
+            _ => { *session = None; Ok(RecordingStatus { recording: false, paused: false, output_path: None, capture_rect: None, busy: false }) }
+        }
     }
     pub fn new(_app_state: AppState, app: AppHandle) -> Self {
-        Self { ffmpeg_path: crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), active: Mutex::new(None) }
+        Self { ffmpeg_path: crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn start_recording(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
         quality: Option<&str>, screen_id: Option<u32>, record_mouse: bool, record_keyboard: bool,
         record_all_keys: bool, record_modifier_keys_only: bool, framerate: Option<&str>,
         encoder: Option<&str>, bitrate: Option<&str>, audio: Option<&str>, resolution: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-        self.get_recording_status()?;
+        // 暂停中的录制也算“正在进行”
+        if self.get_recording_status()?.recording { return Err(crate::tr!("录制正在进行中", "A recording is already in progress").into()); }
+        let owned = |value: Option<&str>| value.map(str::to_string);
+        let params = StartParams { mode, show_cursor, quality: owned(quality), screen_id, record_mouse, record_keyboard, record_all_keys,
+            record_modifier_keys_only, framerate: owned(framerate), encoder: owned(encoder), bitrate: owned(bitrate), audio: owned(audio), resolution: owned(resolution) };
+        self.start_segment_with(&params, output_path)?;
+        let (final_output, capture_rect) = {
+            let active = self.active.lock().map_err(|e| e.to_string())?;
+            let active = active.as_ref().ok_or("录制未能启动")?;
+            (active.output.clone(), Some(active.metadata.capture_rect.clone()))
+        };
+        *self.session.lock().map_err(|e| e.to_string())? = Some(Session { params, final_output, capture_rect, parts: vec![], paused: false });
+        Ok(())
+    }
+
+    fn start_segment_with(&self, params: &StartParams, output_path: &str) -> Result<(), Box<dyn std::error::Error>> {
+        self.start_segment(params.mode.clone(), output_path, params.show_cursor, params.quality.as_deref(), params.screen_id, params.record_mouse,
+            params.record_keyboard, params.record_all_keys, params.record_modifier_keys_only, params.framerate.as_deref(), params.encoder.as_deref(),
+            params.bitrate.as_deref(), params.audio.as_deref(), params.resolution.as_deref())
+    }
+
+    /// 暂停：把当前这一段收尾保存。再次调用无效果。
+    pub fn pause_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let (final_output, part_index) = {
+            let session = self.session.lock().map_err(|e| e.to_string())?;
+            let session = session.as_ref().ok_or_else(|| crate::tr!("当前没有正在进行的录制", "No recording is in progress"))?;
+            if session.paused { return Ok(()); }
+            (session.final_output.clone(), session.parts.len() + 1)
+        };
+        let finished = self.stop_segment()?;
+        if finished.is_empty() {
+            *self.session.lock().map_err(|e| e.to_string())? = None;
+            return Err(crate::tr!("录制已经结束", "The recording has already ended").into());
+        }
+        let finished = PathBuf::from(finished);
+        // 第一段直接写在最终文件的位置上，暂停时把它挪成分段文件，给最后合并腾出位置。
+        let part = if finished == final_output { let part = part_path(&final_output, part_index); move_part(&finished, &part)?; part } else { finished };
+        if let Some(session) = self.session.lock().map_err(|e| e.to_string())?.as_mut() { session.parts.push(part); session.paused = true; }
+        Ok(())
+    }
+
+    /// 继续：用同样的参数开始新的一段。
+    pub fn resume_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let (params, part) = {
+            let session = self.session.lock().map_err(|e| e.to_string())?;
+            let session = session.as_ref().ok_or_else(|| crate::tr!("当前没有正在进行的录制", "No recording is in progress"))?;
+            if !session.paused { return Ok(()); }
+            (session.params.clone(), part_path(&session.final_output, session.parts.len() + 1))
+        };
+        self.start_segment_with(&params, &part.to_string_lossy())?;
+        if let Some(session) = self.session.lock().map_err(|e| e.to_string())?.as_mut() { session.paused = false; }
+        Ok(())
+    }
+
+    /// 停止并保存。暂停过的录制会在这里把各段拼成一个文件。
+    pub fn stop_recording(&self) -> Result<String, Box<dyn std::error::Error>> {
+        let session = self.session.lock().map_err(|e| e.to_string())?.take();
+        let current = self.stop_segment();
+        let Some(mut session) = session else { return current; };
+        if session.parts.is_empty() { return current; }
+        match current {
+            Ok(last) => { if !last.is_empty() { session.parts.push(PathBuf::from(last)); } }
+            // 最后一段出错：前面的分段仍然完整，照常合并，并把问题告诉用户。
+            Err(error) => {
+                let merged = self.merge_parts(&session)?;
+                return Err(crate::tr!("最后一段录制未能正常结束，之前的内容已保存到 {}\n{}", "The last segment did not finish properly. Earlier footage was saved to {}\n{}", merged, error).into());
+            }
+        }
+        self.merge_parts(&session)
+    }
+
+    /// 把各分段的视频无损拼接成最终文件，并把鼠标 / 键盘事件按各段在成片里的起点重新对时。
+    fn merge_parts(&self, session: &Session) -> Result<String, Box<dyn std::error::Error>> {
+        let output = &session.final_output;
+        let extension = output.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();
+        // 每一段在成片里的起点（毫秒）= 之前各段的实际时长之和
+        let mut offsets = Vec::with_capacity(session.parts.len());
+        let mut total_ms = 0u64;
+        for part in &session.parts {
+            offsets.push(total_ms);
+            total_ms += self.media_duration_ms(part).or_else(|| sidecar_duration_ms(part)).ok_or_else(|| crate::tr!("无法读取分段时长：{}", "Could not read the duration of segment {}", part.display()))?;
+        }
+        let list = PathBuf::from(format!("{}.concat.txt", output.display()));
+        let entries: String = session.parts.iter().map(|part| format!("file '{}'\n", part.to_string_lossy().replace('\'', "'\\''"))).collect();
+        std::fs::write(&list, entries)?;
+        let temporary = output.with_extension(format!("merge.{extension}"));
+        let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
+        cmd.args(["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i"]).arg(&list).args(["-map", "0", "-c", "copy"]);
+        if extension == "mp4" { cmd.args(["-movflags", "+faststart"]); }
+        let result = cmd.arg(&temporary).output().map_err(|e| crate::tr!("无法启动 FFmpeg: {e}", "Could not start FFmpeg: {e}"))?;
+        let _ = std::fs::remove_file(&list);
+        if !result.status.success() {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(crate::tr!("分段合并失败，各分段文件已保留在 {}\n{}", "Could not join the segments. The segment files were kept in {}\n{}",
+                output.parent().map(|p| p.display().to_string()).unwrap_or_default(), String::from_utf8_lossy(&result.stderr)).into());
+        }
+        std::fs::rename(&temporary, output)?;
+
+        // 事件时间是各段内部的相对时间，加上该段在成片里的起点
+        let merge_events = |suffix: &str, field: &str| -> Result<(), Box<dyn std::error::Error>> {
+            let mut merged: Vec<serde_json::Value> = Vec::new();
+            for (part, offset) in session.parts.iter().zip(&offsets) {
+                let Ok(bytes) = std::fs::read(format!("{}{suffix}", part.display())) else { continue };
+                let Ok(serde_json::Value::Array(events)) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue };
+                for mut event in events {
+                    if let Some(time) = event.get(field).and_then(serde_json::Value::as_u64) { event[field] = serde_json::Value::from(time + offset); }
+                    merged.push(event);
+                }
+            }
+            write_json(&format!("{}{suffix}", output.display()), &merged)
+        };
+        merge_events(".mouse.json", "timestamp")?;
+        merge_events(".keyboard.json", "timestamp_ms")?;
+        // 录制信息沿用第一段的（尺寸、帧率、音轨名称等），时长改成合并后的总时长
+        if let Some(mut capture) = session.parts.first().and_then(|part| std::fs::read(format!("{}.capture.json", part.display())).ok())
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) {
+            capture["duration"] = serde_json::Value::from(total_ms as f64 / 1000.0);
+            write_json(&format!("{}.capture.json", output.display()), &capture)?;
+        }
+        for part in &session.parts { remove_part(part); }
+        Ok(output.to_string_lossy().into_owned())
+    }
+
+    /// 用 FFmpeg 读取媒体文件的实际时长（毫秒）。
+    fn media_duration_ms(&self, path: &Path) -> Option<u64> {
+        let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
+        let output = cmd.args(["-hide_banner", "-i"]).arg(path).output().ok()?;
+        parse_duration_ms(&String::from_utf8_lossy(&output.stderr))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_segment(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
+        quality: Option<&str>, screen_id: Option<u32>, record_mouse: bool, record_keyboard: bool,
+        record_all_keys: bool, record_modifier_keys_only: bool, framerate: Option<&str>,
+        encoder: Option<&str>, bitrate: Option<&str>, audio: Option<&str>, resolution: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
         let mut guard = self.active.lock().map_err(|e| e.to_string())?;
+        // 上一段的 FFmpeg 已经自行退出时，先清掉残留状态
+        if guard.as_mut().is_some_and(|active| active.process.try_wait().ok().flatten().is_some()) { *guard = None; }
         if guard.is_some() { return Err(crate::tr!("录制正在进行中", "A recording is already in progress").into()); }
         let fps = framerate.unwrap_or("30").parse::<u32>().map_err(|_| crate::tr!("帧率必须是 1–60 的整数", "The frame rate must be a whole number from 1 to 60"))?;
         if !(1..=60).contains(&fps) { return Err(crate::tr!("帧率必须在 1–60 之间", "The frame rate must be between 1 and 60").into()); }
@@ -251,7 +407,8 @@ impl RecordingService {
         *guard = Some(recording);
         Ok(())
     }
-    pub fn stop_recording(&self) -> Result<String, Box<dyn std::error::Error>> {
+    /// 结束当前正在采集的这一段，写出视频和事件文件，返回这一段的路径（没有在采集时返回空字符串）。
+    fn stop_segment(&self) -> Result<String, Box<dyn std::error::Error>> {
         let Some(mut recording) = self.active.lock().map_err(|e| e.to_string())?.take() else { return Ok(String::new()); };
         recording.running.store(false, Ordering::SeqCst);
         let duration = recording.origin.elapsed().as_secs_f64() - recording.startup_ms as f64 / 1000.0;
@@ -297,6 +454,45 @@ impl RecordingService {
         std::fs::rename(&temporary, &recording.output).map_err(|e| crate::tr!("无法替换已合并的录屏: {e}", "Could not replace the merged recording: {e}"))
     }
 }
+/// 第 index 段（从 1 开始）的文件路径：demo.mp4 → demo.part2.mp4
+fn part_path(output: &Path, index: usize) -> PathBuf {
+    let extension = output.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+    output.with_extension(format!("part{index}.{extension}"))
+}
+
+/// 一段录制除了视频本身还有这些附带文件
+const PART_SIDECARS: [&str; 5] = [".capture.json", ".mouse.json", ".keyboard.json", ".system.wav", ".microphone.wav"];
+
+fn move_part(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)?;
+    for suffix in PART_SIDECARS {
+        let source = PathBuf::from(format!("{}{suffix}", from.display()));
+        if source.is_file() { std::fs::rename(&source, format!("{}{suffix}", to.display()))?; }
+    }
+    Ok(())
+}
+
+fn remove_part(part: &Path) {
+    let _ = std::fs::remove_file(part);
+    for suffix in PART_SIDECARS { let _ = std::fs::remove_file(format!("{}{suffix}", part.display())); }
+}
+
+/// 解析 FFmpeg 输出里的 “Duration: 00:01:02.50”。
+fn parse_duration_ms(text: &str) -> Option<u64> {
+    let value = text.split("Duration:").nth(1)?.split(',').next()?.trim();
+    let mut fields = value.split(':');
+    let (hours, minutes, seconds) = (fields.next()?.parse::<u64>().ok()?, fields.next()?.parse::<u64>().ok()?, fields.next()?.parse::<f64>().ok()?);
+    if fields.next().is_some() || !seconds.is_finite() { return None; }
+    Some(hours * 3_600_000 + minutes * 60_000 + (seconds * 1000.0).round() as u64)
+}
+
+/// 读不到视频时长时，退回到录制信息里记录的时长。
+fn sidecar_duration_ms(part: &Path) -> Option<u64> {
+    let bytes = std::fs::read(format!("{}.capture.json", part.display())).ok()?;
+    let seconds = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?.get("duration")?.as_f64()?;
+    (seconds > 0.0).then(|| (seconds * 1000.0).round() as u64)
+}
+
 fn capture_start_offset(line: &str, wall_origin: f64) -> Option<u64> {
     if !line.contains("Duration:") { return None; }
     let value = line.split("start:").nth(1)?.split(',').next()?.trim().parse::<f64>().ok()?;
@@ -436,6 +632,14 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn segment_paths_and_durations() {
+        assert_eq!(part_path(Path::new("/tmp/demo.mp4"), 2), PathBuf::from("/tmp/demo.part2.mp4"));
+        assert_eq!(part_path(Path::new("/tmp/a.b/demo.mkv"), 1), PathBuf::from("/tmp/a.b/demo.part1.mkv"));
+        assert_eq!(parse_duration_ms("  Duration: 00:01:02.50, start: 0.000000, bitrate: 597 kb/s"), Some(62_500));
+        assert_eq!(parse_duration_ms("  Duration: 01:00:00.04, start: 0"), Some(3_600_040));
+        assert_eq!(parse_duration_ms("  Duration: N/A, start: 104337.28"), None);
+        assert_eq!(parse_duration_ms("no duration here"), None);
+    }
     #[test] fn avfoundation_listing_maps_screen_to_device_index() {
         let listing = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] [1] Capture screen 0\n[AVFoundation indev @ 0x1] [2] Capture screen 1\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone";
         assert_eq!(parse_avfoundation_screen(listing, 0), Some(1));
@@ -482,9 +686,54 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     #[test]
     #[cfg(target_os = "macos")]
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
+    fn macos_pause_and_resume_produce_one_joined_recording() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
+        let folder = std::env::temp_dir().join(format!("shibacast-pause-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("capture.mp4");
+        service.start_recording(RecordingMode::Region(RecordingRect { x: 0, y: 100, width: 640, height: 360 }), &output.to_string_lossy(), false, Some("high"), None, true, true, false, true, Some("30"), Some("libx264"), None, Some("none"), Some("source")).unwrap();
+        thread::sleep(Duration::from_millis(1000));
+        service.pause_recording().unwrap();
+        service.pause_recording().unwrap(); // 重复暂停无效果
+        let paused = service.get_recording_status().unwrap();
+        assert!(paused.recording && paused.paused);
+        assert_eq!(paused.output_path.as_deref(), Some(output.to_string_lossy().as_ref()));
+        // 暂停期间不能开始另一段录制；第一段已经挪成分段文件
+        assert!(service.start_recording(RecordingMode::FullScreen, &output.to_string_lossy(), false, None, None, false, false, false, true, None, None, None, None, None).is_err());
+        assert!(folder.join("capture.part1.mp4").is_file() && !output.exists());
+        let first_ms = service.media_duration_ms(&folder.join("capture.part1.mp4")).unwrap();
+        thread::sleep(Duration::from_millis(700)); // 暂停的这段时间不应进入成片
+        service.resume_recording().unwrap();
+        let resumed = service.get_recording_status().unwrap();
+        assert!(resumed.recording && !resumed.paused);
+        thread::sleep(Duration::from_millis(1000));
+        assert_eq!(service.stop_recording().unwrap(), output.to_string_lossy());
+        assert!(!service.get_recording_status().unwrap().recording);
+
+        let total_ms = service.media_duration_ms(&output).unwrap();
+        let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{}.capture.json", output.display())).unwrap()).unwrap();
+        let mouse: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(format!("{}.mouse.json", output.display())).unwrap()).unwrap();
+        println!("first part {first_ms} ms, joined {total_ms} ms, capture duration {}, mouse events {:?}", capture["duration"], mouse.iter().map(|e| e["timestamp"].as_u64().unwrap()).collect::<Vec<_>>());
+        // 成片比第一段长，但不包含暂停的 0.7 秒加上两次启动的等待
+        assert!(total_ms > first_ms + 500, "{total_ms} vs {first_ms}");
+        assert!(total_ms < first_ms + 2500, "{total_ms} vs {first_ms}");
+        assert!((capture["duration"].as_f64().unwrap() * 1000.0 - total_ms as f64).abs() < 120.0);
+        // 每一段开头各有一条指针图像事件：第二段的那条落在第一段的时长之后
+        assert!(mouse.iter().any(|e| e["timestamp"].as_u64().unwrap() >= first_ms));
+        // 分段文件都已清理，只留下成片和它的事件文件
+        let mut names: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["capture.mp4", "capture.mp4.capture.json", "capture.mp4.keyboard.json", "capture.mp4.mouse.json"]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
     fn macos_hardware_encoder_produces_a_playable_h264_file() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
         let folder = std::env::temp_dir().join(format!("shibacast-hardware-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("capture.mp4");
@@ -506,7 +755,7 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
     fn macos_recording_captures_cropped_region_and_writes_sidecars() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
         let folder = std::env::temp_dir().join(format!("shibacast-capture-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("capture.mp4");
@@ -541,7 +790,7 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     #[ignore = "requires a real Windows desktop and default audio endpoint"]
     fn native_recording_recovers_from_failed_start_duplicate_stop_and_dead_process() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe"), active: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe"), active: Mutex::new(None), session: Mutex::new(None) };
         let screens = crate::platform::screen::create_screen_detector().get_screens().unwrap();
         let x = screens.iter().map(|s| s.x).min().unwrap(); let y = screens.iter().map(|s| s.y).min().unwrap();
         let max_x = screens.iter().map(|s| s.x + s.width as i32).max().unwrap();
