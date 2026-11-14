@@ -95,7 +95,7 @@ mod windows_impl {
                 }
             }
         }
-        "未知显示器".to_string()
+        crate::tr!("未知显示器", "Unknown display").to_string()
     }
 
     impl ScreenDetector for WindowsScreenDetector {
@@ -222,7 +222,7 @@ mod macos_impl {
         let (x, y) = display.pixel_origin();
         ScreenInfo {
             id: display.index,
-            name: if display.is_main { "主显示器".to_string() } else { format!("显示器 {}", display.index + 1) },
+            name: if display.is_main { crate::tr!("主显示器", "Main display").to_string() } else { crate::tr!("显示器 {}", "Display {}", display.index + 1) },
             x,
             y,
             width: display.pixel_width,
@@ -234,7 +234,7 @@ mod macos_impl {
     impl ScreenDetector for MacOSScreenDetector {
         fn get_screens(&self) -> Result<Vec<ScreenInfo>, Box<dyn std::error::Error>> {
             let screens: Vec<_> = macos::displays().iter().map(to_info).collect();
-            if screens.is_empty() { return Err("未检测到显示器".into()); }
+            if screens.is_empty() { return Err(crate::tr!("未检测到显示器", "No display detected").into()); }
             Ok(screens)
         }
 

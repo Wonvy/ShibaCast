@@ -19,6 +19,7 @@
       </nav>
     </header>
     <SetupGuide />
+    <ToastHost />
     <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
     <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">{{ t('main.openEditor') }}</button></div>
 
@@ -63,6 +64,7 @@ import RecordingEditor from '../components/RecordingEditor.vue'
 import SetupGuide from '../components/SetupGuide.vue'
 import GeneralSettings from '../components/GeneralSettings.vue'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
+import ToastHost from '@/shared/components/ToastHost.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Scissors as CubeTransparentIcon, Play as PlayIcon } from '@lucide/vue'
@@ -273,8 +275,9 @@ watch(activeTab, async (newTab, oldTab) => {
   }
 })
 
-// 托盘菜单在后端创建，这里把当前语言的文字同步过去；切换语言时再同步一次。
+// 后端的报错和托盘菜单也要跟随界面语言：启动时同步一次，切换语言时再同步一次。
 watch(locale, () => {
+  ipc.setBackendLanguage(locale.value).catch(() => {})
   ipc.setTrayLabels({ show: t('tray.show'), stop: t('tray.stop'), quit: t('tray.quit'), recordingTooltip: t('tray.recordingTooltip') }).catch(() => {})
 }, { immediate: true })
 

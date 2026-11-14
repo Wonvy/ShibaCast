@@ -239,6 +239,7 @@ fn main() {
             commands::system::resolve_output_folder,
             commands::system::save_text_file,
             set_tray_labels,
+            core::i18n::set_backend_language,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
             commands::editor::load_editor_project,

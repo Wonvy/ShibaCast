@@ -195,6 +195,7 @@
 </template>
 
 <script setup lang="ts">
+import { showToast } from '@/shared/toast'
 import { t, locale } from '@/shared/i18n'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
@@ -295,7 +296,7 @@ const loadVideos = async () => {
   } catch (error) {
     console.error('Failed to load videos:', error)
     // 显示错误提示
-    alert(t('library.loadFailed', { error: (error as Error).message }))
+    showToast(t('library.loadFailed', { error: (error as Error).message }))
   } finally {
     isLoading.value = false
     isRefreshing.value = false
@@ -424,7 +425,7 @@ const playVideo = async (video: VideoInfo) => {
   try {
     await ipc.openVideoPlayer(video.path, video.mouseDataPath || null)
   } catch (error) {
-    alert(t('library.openEditorFailed', { error: String(error) }))
+    showToast(t('library.openEditorFailed', { error: String(error) }))
   }
 }
 const showContextMenu = (event: MouseEvent, video: VideoInfo) => {
@@ -453,7 +454,7 @@ const handleContextMenuOpenFolder = async () => {
       await ipc.openFolderAndSelectFile(contextMenu.value.video.path)
     } catch (error) {
       console.error('打开文件夹失败:', error)
-      alert(t('library.openFolderFailed', { error: (error as Error).message }))
+      showToast(t('library.openFolderFailed', { error: (error as Error).message }))
     }
   }
   hideContextMenu()
@@ -477,7 +478,7 @@ const confirmDelete = async () => {
     await refreshVideos()
   } catch (error) {
     console.error('删除失败:', error)
-    alert(t('library.deleteFailed', { error: (error as Error).message }))
+    showToast(t('library.deleteFailed', { error: (error as Error).message }))
   }
 }
 

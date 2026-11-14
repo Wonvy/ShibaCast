@@ -4,4 +4,5 @@ pub mod timeline;
 pub mod preset;
 pub mod logging;
 pub mod state;
+pub mod i18n;
 

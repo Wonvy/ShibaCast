@@ -417,6 +417,7 @@
 </template>
 
 <script setup lang="ts">
+import { showToast } from '@/shared/toast'
 import { t, locale } from '@/shared/i18n'
 import { X } from "@lucide/vue"
 import MouseVisualization from "@/shared/components/MouseVisualization.vue"
@@ -622,7 +623,7 @@ const handleCustomStyleChange = () => {
 
 const handleSaveStyle = () => {
   if (!newStyleName.value.trim()) {
-    alert(t('keys.styleNameRequired'))
+    showToast(t('keys.styleNameRequired'))
     return
   }
   const style = settingsStore.saveCustomStyle(
@@ -716,7 +717,7 @@ const handleStart = async () => {
   } catch (e: any) {
     console.error(e)
     const msg = e?.toString?.() || e?.message || t('common.unknownError')
-    alert(t('keys.startFailed', { error: msg }))
+    showToast(t('keys.startFailed', { error: msg }))
   }
 }
 

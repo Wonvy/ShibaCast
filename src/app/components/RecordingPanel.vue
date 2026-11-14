@@ -247,6 +247,7 @@
 </template>
 
 <script setup lang="ts">
+import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
@@ -261,7 +262,7 @@ const selectedWindowId = ref('')
 const windows = ref<ipc.WindowInfo[]>([])
 const refreshWindows = async () => {
   try { windows.value = (await ipc.getWindows()).filter(w => !w.is_minimized && w.is_visible) }
-  catch (error) { alert(t('rec.readWindowsFailed', { error: String(error) })) }
+  catch (error) { showToast(t('rec.readWindowsFailed', { error: String(error) })) }
 }
 const selectedScreenId = ref<number | null>(null)
 const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
@@ -401,7 +402,7 @@ const handleCustomFramerate = () => {
     if (!isNaN(val) && val >= 1 && val <= 60) {
       recordingOptions.value.framerate = String(val)
     } else {
-      alert(t('rec.framerateInvalid'))
+      showToast(t('rec.framerateInvalid'))
     }
   }
 }
@@ -459,7 +460,7 @@ const handleStartRecording = async () => {
     if (status.recording) return
   // 直接开始录制，区域选择器会在 startRecording 中隐藏
   await startRecording()
-  } catch (error) { alert(t('rec.startFailed', { error: String(error) })) }
+  } catch (error) { showToast(t('rec.startFailed', { error: String(error) })) }
   finally { isStarting.value = false; await syncRecordingStatus() }
 }
 
@@ -475,7 +476,7 @@ const handleCancelRegionSelection = () => {
 
 const startRecording = async () => {
   try {
-    if (recordingMode.value === 'window' && !selectedWindowId.value) { alert(t('rec.windowRequired')); return }
+    if (recordingMode.value === 'window' && !selectedWindowId.value) { showToast(t('rec.windowRequired')); return }
     // 如果区域选择器正在显示，优先使用选择的区域
     // 如果选择了区域，强制使用区域模式录制绿色边框内的画面
     if (recordingMode.value === 'region' && selectedRegion.value) {
@@ -525,7 +526,7 @@ const startRecording = async () => {
     
     // 区域模式必须选择区域
     if (recordingMode.value === 'region' && !selectedRegion.value) {
-      alert(t('rec.regionRequired'))
+      showToast(t('rec.regionRequired'))
       return
     }
 
@@ -579,7 +580,7 @@ const startRecording = async () => {
     console.error('Failed to start recording:', error)
     const errorMessage = error?.toString() || error?.message || t('rec.unknownError')
     
-    alert(t('rec.launchFailed', { error: errorMessage }))
+    showToast(t('rec.launchFailed', { error: errorMessage }))
     isSelectingRegion.value = false
     isRecording.value = false
   }
@@ -640,7 +641,7 @@ const handleStopRecording = async () => {
     }
   } catch (error: any) {
     console.error('Failed to stop recording:', error)
-    alert(t('rec.saveFailed', { error: String(error) }))
+    showToast(t('rec.saveFailed', { error: String(error) }))
   } finally { isStopping.value = false; isStarting.value = false; await syncRecordingStatus() }
 }
 

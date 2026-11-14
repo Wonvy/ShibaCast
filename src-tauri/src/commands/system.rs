@@ -155,7 +155,7 @@ pub fn request_system_permission(id: String) -> Result<(), String> {
             "screen-recording" => Permission::ScreenRecording,
             "input-monitoring" => Permission::InputMonitoring,
             "accessibility" => Permission::Accessibility,
-            _ => return Err(format!("未知权限: {id}")),
+            _ => return Err(crate::tr!("未知权限: {id}", "Unknown permission: {id}")),
         };
         create_permission_checker().request_permission(permission).map_err(|e| e.to_string())
     }

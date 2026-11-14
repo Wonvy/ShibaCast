@@ -26,14 +26,14 @@ impl AudioRecording {
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => Ok(recording),
             Ok(Err(error)) => { let _ = recording.stop(); Err(error) }
-            Err(error) => { let _ = recording.stop(); Err(format!("音频设备启动失败: {error}")) }
+            Err(error) => { let _ = recording.stop(); Err(crate::tr!("音频设备启动失败: {error}", "Could not start the audio device: {error}")) }
         }
     }
 
     pub fn stop(&mut self) -> Result<(), String> {
         self.running.store(false, Ordering::SeqCst);
         match self.worker.take() {
-            Some(worker) => worker.join().map_err(|_| "音频采集线程异常退出".to_string())?,
+            Some(worker) => worker.join().map_err(|_| crate::tr!("音频采集线程异常退出", "The audio capture thread stopped unexpectedly").to_string())?,
             None => Ok(()),
         }
     }
@@ -71,7 +71,7 @@ mod tests {
 #[cfg(not(target_os = "windows"))]
 #[allow(dead_code)]
 fn capture(_: &Path, _: bool, _: Instant, _: Arc<AtomicBool>, ready: mpsc::SyncSender<Result<(), String>>) -> Result<(), String> {
-    let error = "系统声音采集目前只支持 Windows 10/11".to_string();
+    let error = crate::tr!("系统声音采集目前只支持 Windows 10/11", "System audio capture is currently supported only on Windows 10/11").to_string();
     let _ = ready.send(Err(error.clone()));
     Err(error)
 }
@@ -99,7 +99,7 @@ impl AudioRecording {
         match ready_rx.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(())) => Ok(recording),
             Ok(Err(error)) => { let _ = recording.stop(); Err(error) }
-            Err(_) => { let _ = recording.stop(); Err("麦克风启动超时：请确认已在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast".into()) }
+            Err(_) => { let _ = recording.stop(); Err(crate::tr!("麦克风启动超时：请确认已在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast", "The microphone timed out while starting: make sure ShibaCast is allowed in System Settings > Privacy & Security > Microphone").into()) }
         }
     }
 }
@@ -119,9 +119,9 @@ fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin:
         .args(["-vn", "-c:a", "pcm_s16le", "-ar", "48000"]).arg(&raw)
         .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
         Ok(child) => child,
-        Err(error) => return fail(format!("无法启动 FFmpeg 录制麦克风: {error}")),
+        Err(error) => return fail(crate::tr!("无法启动 FFmpeg 录制麦克风: {error}", "Could not start FFmpeg to record the microphone: {error}")),
     };
-    let stderr = child.stderr.take().ok_or("FFmpeg 错误输出不可用")?;
+    let stderr = child.stderr.take().ok_or(crate::tr!("FFmpeg 错误输出不可用", "FFmpeg error output is unavailable"))?;
     let (start_tx, start_rx) = mpsc::channel::<f64>();
     let log = thread::spawn(move || {
         let mut text = String::new();
@@ -137,11 +137,11 @@ fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin:
         if let Ok(start) = start_rx.recv_timeout(Duration::from_millis(50)) { break start; }
         if child.try_wait().map_err(|e| e.to_string())?.is_some() {
             let detail = log.join().unwrap_or_default();
-            return fail(format!("无法打开麦克风：未检测到可用的音频输入设备，或没有麦克风权限。请把音频源改为“静音”，或在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast。\n{detail}"));
+            return fail(crate::tr!("无法打开麦克风：未检测到可用的音频输入设备，或没有麦克风权限。请把音频源改为“静音”，或在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast。\n{detail}", "Could not open the microphone: no audio input device was found, or microphone permission is missing. Set the audio source to “None” (静音), or allow ShibaCast in System Settings > Privacy & Security > Microphone.\n{detail}"));
         }
         if Instant::now() > deadline || !running.load(Ordering::SeqCst) {
             let _ = child.kill(); let _ = child.wait();
-            return fail("麦克风启动超时".into());
+            return fail(crate::tr!("麦克风启动超时", "The microphone timed out while starting").into());
         }
     };
     // 采集起点相对 origin 的偏移；时间戳不是主机时钟（或明显不合理）时退回到进程启动时刻。
@@ -161,15 +161,15 @@ fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin:
         thread::sleep(Duration::from_millis(20));
     }
     let _ = log.join();
-    if !raw.is_file() { return Err("麦克风没有录到音频数据".into()); }
+    if !raw.is_file() { return Err(crate::tr!("麦克风没有录到音频数据", "The microphone recorded no audio data").into()); }
 
     // 在开头补上 [origin, 采集起点) 的静音，使 WAV 的时间轴从 origin 开始。
     let delay_ms = (offset * 1000.0).round() as u64;
     let padded = Command::new(ffmpeg).args(["-y", "-loglevel", "error", "-i"]).arg(&raw)
         .args(["-af", &format!("adelay={delay_ms}:all=1"), "-c:a", "pcm_s16le"]).arg(output)
-        .output().map_err(|e| format!("麦克风音轨对齐失败: {e}"))?;
+        .output().map_err(|e| crate::tr!("麦克风音轨对齐失败: {e}", "Could not align the microphone track: {e}"))?;
     if !padded.status.success() {
-        return Err(format!("麦克风音轨对齐失败，原始录音已保留在 {}: {}", raw.display(), String::from_utf8_lossy(&padded.stderr)));
+        return Err(crate::tr!("麦克风音轨对齐失败，原始录音已保留在 {}: {}", "Could not align the microphone track. The original recording was kept at {}: {}", raw.display(), String::from_utf8_lossy(&padded.stderr)));
     }
     let _ = std::fs::remove_file(&raw);
     Ok(())
@@ -251,18 +251,18 @@ fn capture(path: &Path, loopback: bool, origin: Instant, running: Arc<AtomicBool
         CoInitializeEx(None, COINIT_MULTITHREADED).map_err(|e| e.to_string())?;
         let _com = ComScope;
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
-        let endpoint = enumerator.GetDefaultAudioEndpoint(if loopback { eRender } else { eCapture }, eConsole).map_err(|e| format!("无法打开默认音频设备: {e}"))?;
+        let endpoint = enumerator.GetDefaultAudioEndpoint(if loopback { eRender } else { eCapture }, eConsole).map_err(|e| crate::tr!("无法打开默认音频设备: {e}", "Could not open the default audio device: {e}"))?;
         let client: IAudioClient = endpoint.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?;
         let format_ptr = client.GetMixFormat().map_err(|e| e.to_string())?;
         let format = *format_ptr;
         let format_bytes = std::slice::from_raw_parts(format_ptr.cast::<u8>(), 18 + format.cbSize as usize).to_vec();
         let initialized = client.Initialize(AUDCLNT_SHAREMODE_SHARED, if loopback { AUDCLNT_STREAMFLAGS_LOOPBACK } else { 0 }, 1_000_000, 0, format_ptr, None);
         CoTaskMemFree(Some(format_ptr.cast()));
-        initialized.map_err(|e| format!("无法初始化音频采集: {e}"))?;
+        initialized.map_err(|e| crate::tr!("无法初始化音频采集: {e}", "Could not initialise audio capture: {e}"))?;
         let capture: IAudioCaptureClient = client.GetService().map_err(|e| e.to_string())?;
         let block = format.nBlockAlign as u64;
         let rate = format.nSamplesPerSec as u64;
-        if block == 0 || rate == 0 { return Err("音频设备返回无效格式".into()); }
+        if block == 0 || rate == 0 { return Err(crate::tr!("音频设备返回无效格式", "The audio device returned an invalid format").into()); }
         let mut file = File::create(path).map_err(|e| e.to_string())?;
         let fmt_len = format_bytes.len() as u32;
         let data_offset = 12 + 8 + fmt_len as u64 + 8;
@@ -313,7 +313,7 @@ fn capture(path: &Path, loopback: bool, origin: Instant, running: Arc<AtomicBool
                 let elapsed = origin.elapsed().as_secs_f64();
                 let safe_frames = ((elapsed - 0.2).max(0.0) * rate as f64) as u64;
                 if safe_frames > written_frames { write_silence(&mut file, safe_frames - written_frames)?; written_frames = safe_frames; }
-                if written_frames * block > u32::MAX as u64 - data_offset { return Err("音频源超过 WAV 的 4GB 上限，请分段录制".into()); }
+                if written_frames * block > u32::MAX as u64 - data_offset { return Err(crate::tr!("音频源超过 WAV 的 4GB 上限，请分段录制", "The audio exceeds the 4 GB WAV limit. Record in shorter segments").into()); }
                 thread::sleep(Duration::from_millis(5));
             }
             let end = (origin.elapsed().as_secs_f64() * rate as f64) as u64;

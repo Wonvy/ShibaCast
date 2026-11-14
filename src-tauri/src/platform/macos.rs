@@ -252,7 +252,7 @@ impl EventTap {
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(run_loop)) => Ok(Self { run_loop, thread: Some(thread) }),
             Ok(Err(error)) => { let _ = thread.join(); Err(error) }
-            Err(_) => Err("启动输入监听超时".to_string()),
+            Err(_) => Err(crate::tr!("启动输入监听超时", "Timed out starting input monitoring").to_string()),
         }
     }
 }
@@ -267,7 +267,7 @@ impl Drop for EventTap {
 fn permission_hint() -> String {
     // 触发系统授权提示，方便用户直接在弹窗里跳转到设置。
     request_input_monitoring_access();
-    "无法监听键盘/鼠标：请在“系统设置 > 隐私与安全性”的“输入监控”和“辅助功能”中允许 ShibaCast，然后重新启动应用".to_string()
+    crate::tr!("无法监听键盘/鼠标：请在“系统设置 > 隐私与安全性”的“输入监控”和“辅助功能”中允许 ShibaCast，然后重新启动应用", "Cannot monitor the keyboard/mouse: allow ShibaCast under Input Monitoring (输入监控) and Accessibility in System Settings > Privacy & Security, then restart the app").to_string()
 }
 
 #[cfg(test)]

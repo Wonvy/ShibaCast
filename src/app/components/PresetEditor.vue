@@ -173,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { ref, onUnmounted, watch, nextTick, reactive } from 'vue'
 import loader from '@monaco-editor/loader'
@@ -282,7 +283,7 @@ const switchTab = async (tab: 'visual' | 'json') => {
         Object.assign(localPreset, parsed)
         activeTab.value = tab
       } catch (e) {
-        alert(t('presetEditor.fixJsonFirst'))
+        showToast(t('presetEditor.fixJsonFirst'))
       }
     } else {
       activeTab.value = tab
@@ -301,7 +302,7 @@ const handleSave = async () => {
     try {
       finalPreset = JSON.parse(editorInstance.getValue())
     } catch (e) {
-      alert(t('presetEditor.jsonError'))
+      showToast(t('presetEditor.jsonError'))
       return
     }
   } else {
@@ -311,7 +312,7 @@ const handleSave = async () => {
   try {
     // 验证预设格式
     if (!finalPreset.preset_id || !finalPreset.name || !Array.isArray(finalPreset.mappings)) {
-      alert(t('presetEditor.invalidPreset'))
+      showToast(t('presetEditor.invalidPreset'))
       return
     }
     
@@ -326,7 +327,7 @@ const handleSave = async () => {
     emit('close')
   } catch (error) {
     console.error('Failed to save preset:', error)
-    alert(t('presetEditor.saveFailed', { error: String(error) }))
+    showToast(t('presetEditor.saveFailed', { error: String(error) }))
   }
 }
 

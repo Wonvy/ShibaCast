@@ -516,7 +516,7 @@ const handleRecordOrPause = async () => {
         record_all_keys: localStorage.getItem('recording_record_all_keys') === 'true',
         record_modifier_keys_only: localStorage.getItem('recording_record_modifier_keys_only') !== 'false'
       })
-    } catch (err) { console.error('Start record failed:', err); await ipc.showRegionSelector().catch(() => {}); alert(`录屏启动失败：${String(err)}`) }
+    } catch (err) { console.error('Start record failed:', err); await ipc.showRegionSelector().catch(() => {}); alert(t('rec.launchFailed', { error: String(err) })) }
     finally { isStarting.value = false; await syncRecordingStatus() }
   }
 }
@@ -527,7 +527,7 @@ const handleStopRecording = async () => {
   try {
     await ipc.stopRecording()
   } catch (err) {
-    console.error('Stop recording failed:', err); alert(`录屏保存失败：${String(err)}`)
+    console.error('Stop recording failed:', err); alert(t('rec.saveFailed', { error: String(err) }))
   } finally { isStopping.value = false; isStarting.value = false; await syncRecordingStatus() }
 }
 

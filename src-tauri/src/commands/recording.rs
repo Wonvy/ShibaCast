@@ -35,12 +35,12 @@ pub async fn get_recording_status(app: AppHandle, state: State<'_, RecordingStat
 
 #[tauri::command]
 pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, crate::core::state::RecordingState>) -> Result<(), String> {
-    Err("当前录制后端不支持暂停，请停止后开始下一段录制".into())
+    Err(crate::tr!("当前录制后端不支持暂停，请停止后开始下一段录制", "Pausing is not supported. Stop and start a new recording instead").into())
 }
 
 #[tauri::command]
 pub async fn set_recording_ui_state(app: AppHandle, state: State<'_, RecordingState>, recording: bool, paused: bool) -> Result<(), String> {
-    if paused { return Err("当前录制后端不支持暂停，请停止后开始下一段录制".into()); }
+    if paused { return Err(crate::tr!("当前录制后端不支持暂停，请停止后开始下一段录制", "Pausing is not supported. Stop and start a new recording instead").into()); }
     let _ = recording;
     let status = get_recording_status(app.clone(), state).await?;
     let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: false });
@@ -873,7 +873,7 @@ pub async fn open_video_player(app: AppHandle, video_path: String, mouse_data_pa
         .inner_size(1280.0, 720.0)
         .resizable(true)
         .build()
-        .map_err(|e| format!("无法创建视频播放器窗口: {}", e))?;
+        .map_err(|e| crate::tr!("无法创建视频播放器窗口: {}", "Could not create the editor window: {}", e))?;
         
         // 设置窗口关闭事件处理（隐藏而不是销毁）
         let app_clone = app.clone();
@@ -991,7 +991,7 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
     
     // 执行转换
     let output = cmd.output().map_err(|e| {
-        format!("执行 ffmpeg 失败: {} (请确保 ffmpeg 可用)", e)
+        crate::tr!("执行 ffmpeg 失败: {} (请确保 ffmpeg 可用)", "Could not run ffmpeg: {} (make sure ffmpeg is available)", e)
     })?;
     
     // 检查转换是否成功
@@ -1006,7 +1006,7 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
                 log::info!("已删除不完整的输出文件: {}", output_path.display());
             }
         }
-        return Err(format!("转换失败: {}", stderr));
+        return Err(crate::tr!("转换失败: {}", "Conversion failed: {}", stderr));
     }
     
     // 验证输出文件是否存在且大小合理
@@ -1014,11 +1014,11 @@ pub fn convert_mkv_to_mp4(app: AppHandle, input_path: String) -> Result<String, 
         if metadata.len() == 0 {
             // 删除大小为 0 的文件
             let _ = std::fs::remove_file(&output_path);
-            return Err("转换后的文件大小为 0，转换可能失败".to_string());
+            return Err(crate::tr!("转换后的文件大小为 0，转换可能失败", "The converted file is empty; the conversion may have failed").to_string());
         }
         log::info!("转换完成，文件大小: {} bytes", metadata.len());
     } else {
-        return Err("转换后的文件不存在".to_string());
+        return Err(crate::tr!("转换后的文件不存在", "The converted file does not exist").to_string());
     }
     
     // 如果存在原始的鼠标数据文件，复制一份并重命名为新路径
@@ -1055,13 +1055,13 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
     
     // 检查输入文件是否存在
     if !input.exists() {
-        return Err(format!("输入文件不存在: {}", input_path));
+        return Err(crate::tr!("输入文件不存在: {}", "The input file does not exist: {}", input_path));
     }
     
     // 检查输入文件大小（如果为 0 或太小，可能是损坏的文件）
     if let Ok(metadata) = std::fs::metadata(&input_path) {
         if metadata.len() == 0 {
-            return Err(format!("输入文件大小为 0，文件可能已损坏: {}", input_path));
+            return Err(crate::tr!("输入文件大小为 0，文件可能已损坏: {}", "The input file is empty and may be damaged: {}", input_path));
         }
     }
 
@@ -1113,7 +1113,7 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
 
     log::debug!("执行命令（转码可播放）: {:?}", cmd);
 
-    let output = cmd.output().map_err(|e| format!("执行 ffmpeg 失败: {}", e))?;
+    let output = cmd.output().map_err(|e| crate::tr!("执行 ffmpeg 失败: {}", "Could not run ffmpeg: {}", e))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         log::error!("ffmpeg 转码失败: {}", stderr);
@@ -1125,18 +1125,18 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
                 log::info!("已删除不完整的输出文件: {}", output_path.display());
             }
         }
-        return Err(format!("转码失败: {}", stderr));
+        return Err(crate::tr!("转码失败: {}", "Transcoding failed: {}", stderr));
     }
 
     if let Ok(metadata) = std::fs::metadata(&output_path) {
         if metadata.len() == 0 {
             // 删除大小为 0 的文件
             let _ = std::fs::remove_file(&output_path);
-            return Err("转码后的文件大小为 0，转码可能失败".to_string());
+            return Err(crate::tr!("转码后的文件大小为 0，转码可能失败", "The transcoded file is empty; transcoding may have failed").to_string());
         }
         log::info!("转码完成，文件大小: {} bytes", metadata.len());
     } else {
-        return Err("转码后的文件不存在".to_string());
+        return Err(crate::tr!("转码后的文件不存在", "The transcoded file does not exist").to_string());
     }
 
     Ok(output_path.to_string_lossy().to_string())

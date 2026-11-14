@@ -67,19 +67,19 @@ impl RecordingService {
         encoder: Option<&str>, bitrate: Option<&str>, audio: Option<&str>, resolution: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
         self.get_recording_status()?;
         let mut guard = self.active.lock().map_err(|e| e.to_string())?;
-        if guard.is_some() { return Err("录制正在进行中".into()); }
-        let fps = framerate.unwrap_or("30").parse::<u32>().map_err(|_| "帧率必须是 1–60 的整数")?;
-        if !(1..=60).contains(&fps) { return Err("帧率必须在 1–60 之间".into()); }
+        if guard.is_some() { return Err(crate::tr!("录制正在进行中", "A recording is already in progress").into()); }
+        let fps = framerate.unwrap_or("30").parse::<u32>().map_err(|_| crate::tr!("帧率必须是 1–60 的整数", "The frame rate must be a whole number from 1 to 60"))?;
+        if !(1..=60).contains(&fps) { return Err(crate::tr!("帧率必须在 1–60 之间", "The frame rate must be between 1 and 60").into()); }
         let audio_mode = audio.unwrap_or("none");
-        if !["none", "system", "microphone", "both"].contains(&audio_mode) { return Err("未知音频模式".into()); }
+        if !["none", "system", "microphone", "both"].contains(&audio_mode) { return Err(crate::tr!("未知音频模式", "Unknown audio mode").into()); }
         let rect = capture_rect(&mode, screen_id)?;
         // macOS 的 avfoundation 一次只能采集一台显示器：把录制范围限定到目标显示器内。
         #[cfg(target_os = "macos")]
         let (rect, display) = macos_capture_target(&mode, screen_id, rect)?;
-        if rect.width < 2 || rect.height < 2 { return Err("录制区域至少为 2×2 像素".into()); }
+        if rect.width < 2 || rect.height < 2 { return Err(crate::tr!("录制区域至少为 2×2 像素", "The recording area must be at least 2×2 pixels").into()); }
         let (width, height) = output_dimensions(&rect, resolution.unwrap_or("source"))?;
         let encoder = encoder.unwrap_or("libx264");
-        if !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err("不支持该视频编码器".into()); }
+        if !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err(crate::tr!("不支持该视频编码器", "This video encoder is not supported").into()); }
         let lossless = encoder == "ffv1" || encoder == "lossless";
         let vp9 = encoder == "vp9" || encoder == "libvpx-vp9";
         let mut output = crate::platform::paths::resolve_user_path(output_path);
@@ -105,7 +105,7 @@ impl RecordingService {
             use crate::platform::macos;
             if !macos::has_screen_capture_access() {
                 macos::request_screen_capture_access();
-                return Err("需要“屏幕录制”权限：请在“系统设置 > 隐私与安全性 > 屏幕录制”中允许 ShibaCast，然后重新启动应用".into());
+                return Err(crate::tr!("需要“屏幕录制”权限：请在“系统设置 > 隐私与安全性 > 屏幕录制”中允许 ShibaCast，然后重新启动应用", "Screen Recording permission is required: allow ShibaCast in System Settings > Privacy & Security > Screen Recording, then restart the app").into());
             }
             let device = avfoundation_screen_device(&self.ffmpeg_path, display.index)?;
             cmd.args(["-f", "avfoundation", "-framerate", &fps.to_string(), "-capture_cursor", if record_mouse { "0" } else if show_cursor { "1" } else { "0" },
@@ -113,7 +113,7 @@ impl RecordingService {
             macos_crop_filter(&rect, &display)
         };
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        { let _ = (&mode, show_cursor); return Err("此录屏后端目前支持 Windows 和 macOS".into()); }
+        { let _ = (&mode, show_cursor); return Err(crate::tr!("此录屏后端目前支持 Windows 和 macOS", "Screen recording is currently supported on Windows and macOS").into()); }
         cmd.args(["-an", "-vf", &format!("{crop}scale={width}:{height}:flags=lanczos,setsar=1"), "-r", &fps.to_string()]);
         let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
         if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
@@ -121,7 +121,7 @@ impl RecordingService {
         else {
             cmd.args(["-c:v", encoder, "-preset", "ultrafast", "-crf", crf, "-pix_fmt", "yuv420p"]);
             if let Some(value) = bitrate {
-                let maxrate = match value { "high" => "40M", "medium" => "25M", "low" => "12M", _ => return Err("未知比特率设置".into()) };
+                let maxrate = match value { "high" => "40M", "medium" => "25M", "low" => "12M", _ => return Err(crate::tr!("未知比特率设置", "Unknown bitrate setting").into()) };
                 cmd.args(["-maxrate", maxrate, "-bufsize", "80M"]);
             }
         }
@@ -133,7 +133,7 @@ impl RecordingService {
         let wall_origin = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64();
         #[cfg(target_os = "macos")]
         let wall_origin = crate::platform::macos::host_clock_seconds();
-        let process = cmd.spawn().map_err(|e| format!("无法启动 FFmpeg: {e}"))?;
+        let process = cmd.spawn().map_err(|e| crate::tr!("无法启动 FFmpeg: {e}", "Could not start FFmpeg: {e}"))?;
         let running = Arc::new(AtomicBool::new(true));
         let mut recording = ActiveRecording { process, output: output.clone(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
             mouse_events: Arc::new(Mutex::new(vec![])), keyboard_events: Arc::new(Mutex::new(vec![])), audio: vec![],
@@ -141,7 +141,7 @@ impl RecordingService {
             diagnostics: Arc::new(Mutex::new(String::new())), log_worker: None };
         let diagnostics = recording.diagnostics.clone();
         let (capture_clock_tx, capture_clock_rx) = mpsc::sync_channel(1);
-        let stderr = recording.process.stderr.take().ok_or("FFmpeg 错误输出不可用")?;
+        let stderr = recording.process.stderr.take().ok_or(crate::tr!("FFmpeg 错误输出不可用", "FFmpeg error output is unavailable"))?;
         recording.log_worker = Some(thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 if let Some(startup_ms) = capture_start_offset(&line, wall_origin) { let _ = capture_clock_tx.try_send(startup_ms); }
@@ -149,7 +149,7 @@ impl RecordingService {
                 if let Ok(mut text) = diagnostics.lock() { text.push_str(&line); text.push('\n'); if text.len() > 8192 { *text = text.chars().rev().take(4000).collect::<String>().chars().rev().collect(); } }
             }
         }));
-        let stdout = recording.process.stdout.take().ok_or("FFmpeg 进度输出不可用")?;
+        let stdout = recording.process.stdout.take().ok_or(crate::tr!("FFmpeg 进度输出不可用", "FFmpeg progress output is unavailable"))?;
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         recording.workers.push(thread::spawn(move || {
             let mut sent = false;
@@ -226,18 +226,18 @@ impl RecordingService {
         #[cfg_attr(target_os = "windows", allow(unused_variables))]
         let first_frame_ms = match ready_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(()) => origin.elapsed().as_millis() as u64,
-            Err(error) => { let diagnostic = recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default(); return Err(format!("录屏未能产生视频帧: {error}\n{diagnostic}").into()); }
+            Err(error) => { let diagnostic = recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default(); return Err(crate::tr!("录屏未能产生视频帧: {error}\n{diagnostic}", "The recording produced no video frames: {error}\n{diagnostic}").into()); }
         };
         // gdigrab timestamps packets with av_gettime(). Its input start timestamp
         // identifies the first captured frame even when probing/encoding buffers
         // frames for hundreds of ms before reporting the first output progress.
         let capture_clock = capture_clock_rx.recv_timeout(Duration::from_secs(1));
         #[cfg(target_os = "windows")]
-        { recording.startup_ms = capture_clock.map_err(|_| "无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步")?; }
+        { recording.startup_ms = capture_clock.map_err(|_| crate::tr!("无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步", "Could not determine the time of the first frame. The recording was stopped so the cursor and picture do not drift apart"))?; }
         // 其它平台拿不到采集时钟时退回到“首帧编码完成”的时间，同步精度略低但不中断录制。
         #[cfg(not(target_os = "windows"))]
         { recording.startup_ms = capture_clock.unwrap_or_else(|_| { log::warn!("未获得录屏首帧时间，改用首帧编码时间对齐"); first_frame_ms }); }
-        if let Some(status) = recording.process.try_wait()? { return Err(format!("FFmpeg 提前退出: {status}\n{}", recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
+        if let Some(status) = recording.process.try_wait()? { return Err(crate::tr!("FFmpeg 提前退出: {status}\n{}", "FFmpeg exited early: {status}\n{}", recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
         recording.metadata.audio_wav_offset_ms = recording.startup_ms;
         recording.metadata.audio_tracks = recording.audio.iter().map(|a| AudioTrack { label: a.label.clone(), path: a.path.clone() }).collect();
         write_json(&format!("{}.capture.json", output.display()), &recording.metadata)?;
@@ -251,11 +251,11 @@ impl RecordingService {
         if let Some(mut stdin) = recording.process.stdin.take() { let _ = stdin.write_all(b"q\n"); let _ = stdin.flush(); }
         let deadline = Instant::now() + Duration::from_secs(20); let mut errors = vec![];
         loop {
-            if let Some(status) = recording.process.try_wait()? { if !status.success() { errors.push(format!("FFmpeg 录制失败: {status}")); } break; }
-            if Instant::now() > deadline { let _ = recording.process.kill(); let _ = recording.process.wait(); errors.push("录屏结束超时，源文件可能未完成写入".into()); break; }
+            if let Some(status) = recording.process.try_wait()? { if !status.success() { errors.push(crate::tr!("FFmpeg 录制失败: {status}", "FFmpeg recording failed: {status}")); } break; }
+            if Instant::now() > deadline { let _ = recording.process.kill(); let _ = recording.process.wait(); errors.push(crate::tr!("录屏结束超时，源文件可能未完成写入", "Stopping the recording timed out. The source file may be incomplete").into()); break; }
             thread::sleep(Duration::from_millis(25));
         }
-        for worker in recording.workers.drain(..) { match worker.join() { Ok(Ok(())) => (), Ok(Err(error)) => errors.push(error), Err(_) => errors.push("事件采集线程异常退出".into()) } }
+        for worker in recording.workers.drain(..) { match worker.join() { Ok(Ok(())) => (), Ok(Err(error)) => errors.push(error), Err(_) => errors.push(crate::tr!("事件采集线程异常退出", "The input capture thread stopped unexpectedly").into()) } }
         for track in &mut recording.audio { if let Err(error) = track.stop() { errors.push(format!("{}: {error}", track.label)); } }
         if let Some(worker) = recording.log_worker.take() { let _ = worker.join(); }
         recording.metadata.duration = duration.max(0.0);
@@ -272,7 +272,7 @@ impl RecordingService {
         write_json(&format!("{}.keyboard.json", recording.output.display()), &keyboard_events)?;
         write_json(&format!("{}.capture.json", recording.output.display()), &recording.metadata)?;
         if !recording.audio.is_empty() && errors.is_empty() { if let Err(error) = self.mux_audio(&recording) { errors.push(error); } }
-        if !errors.is_empty() { return Err(format!("{}\n源视频和事件已保留: {}\n{}", errors.join("\n"), recording.output.display(), recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
+        if !errors.is_empty() { return Err(crate::tr!("{}\n源视频和事件已保留: {}\n{}", "{}\nThe source video and events were kept: {}\n{}", errors.join("\n"), recording.output.display(), recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
         Ok(recording.output.to_string_lossy().into_owned())
     }
     fn mux_audio(&self, recording: &ActiveRecording) -> Result<(), String> {
@@ -285,9 +285,9 @@ impl RecordingService {
         for (index, track) in recording.audio.iter().enumerate() { cmd.args(["-map", &format!("{}:a:0", index + 1), &format!("-metadata:s:a:{index}"), &format!("title={}", track.label)]); }
         cmd.args(["-c:a", if extension == "webm" { "libopus" } else if extension == "mkv" { "flac" } else { "aac" }, "-t", &format!("{:.6}", recording.metadata.duration)]);
         if extension == "mp4" { cmd.args(["-movflags", "+faststart"]); }
-        let result = cmd.arg(&temporary).output().map_err(|e| format!("音轨合并失败: {e}"))?;
-        if !result.status.success() { return Err(format!("音轨合并失败，独立 WAV 源已保留: {}", String::from_utf8_lossy(&result.stderr))); }
-        std::fs::rename(&temporary, &recording.output).map_err(|e| format!("无法替换已合并的录屏: {e}"))
+        let result = cmd.arg(&temporary).output().map_err(|e| crate::tr!("音轨合并失败: {e}", "Could not merge the audio tracks: {e}"))?;
+        if !result.status.success() { return Err(crate::tr!("音轨合并失败，独立 WAV 源已保留: {}", "Could not merge the audio tracks. The separate WAV files were kept: {}", String::from_utf8_lossy(&result.stderr))); }
+        std::fs::rename(&temporary, &recording.output).map_err(|e| crate::tr!("无法替换已合并的录屏: {e}", "Could not replace the merged recording: {e}"))
     }
 }
 fn capture_start_offset(line: &str, wall_origin: f64) -> Option<u64> {
@@ -321,7 +321,7 @@ fn hide_console(command: &mut Command) {
 }
 fn output_dimensions(rect: &RecordingRect, resolution: &str) -> Result<(u32, u32), String> {
     if resolution == "source" { return Ok((rect.width / 2 * 2, rect.height / 2 * 2)); }
-    let (mut max_width, mut max_height) = match resolution { "1080p" => (1920, 1080), "1440p" | "2k" => (2560, 1440), "2160p" | "4k" => (3840, 2160), _ => return Err("未知录制分辨率".into()) };
+    let (mut max_width, mut max_height) = match resolution { "1080p" => (1920, 1080), "1440p" | "2k" => (2560, 1440), "2160p" | "4k" => (3840, 2160), _ => return Err(crate::tr!("未知录制分辨率", "Unknown recording resolution").into()) };
     if rect.height > rect.width { std::mem::swap(&mut max_width, &mut max_height); }
     let scale = (max_width as f64 / rect.width as f64).min(max_height as f64 / rect.height as f64);
     let width = ((rect.width as f64 * scale / 2.0).round() as u32 * 2).max(2).min(max_width);
@@ -332,20 +332,20 @@ fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<Recordin
     match mode {
         RecordingMode::Region(rect) => {
             let screens = crate::platform::screen::create_screen_detector().get_screens()?;
-            if screens.is_empty() { return Err("未检测到显示器".into()); }
+            if screens.is_empty() { return Err(crate::tr!("未检测到显示器", "No display detected").into()); }
             let left = screens.iter().map(|s| s.x as i64).min().unwrap();
             let top = screens.iter().map(|s| s.y as i64).min().unwrap();
             let right = screens.iter().map(|s| s.x as i64 + s.width as i64).max().unwrap();
             let bottom = screens.iter().map(|s| s.y as i64 + s.height as i64).max().unwrap();
             let x = (rect.x as i64).max(left); let y = (rect.y as i64).max(top);
             let r = (rect.x as i64 + rect.width as i64).min(right); let b = (rect.y as i64 + rect.height as i64).min(bottom);
-            if r - x < 2 || b - y < 2 { return Err("选择区域不在显示器范围内，请重新选择".into()); }
+            if r - x < 2 || b - y < 2 { return Err(crate::tr!("选择区域不在显示器范围内，请重新选择", "The selected region is outside the display. Please select again").into()); }
             Ok(RecordingRect { x: x as i32, y: y as i32, width: (r - x) as u32, height: (b - y) as u32 })
         }
         RecordingMode::FullScreen => {
             let screens = crate::platform::screen::create_screen_detector().get_screens()?;
-            if screens.is_empty() { return Err("未检测到显示器".into()); }
-            if let Some(id) = screen_id { let s = screens.iter().find(|s| s.id == id).ok_or("选择的显示器已断开连接")?; return Ok(RecordingRect { x: s.x, y: s.y, width: s.width, height: s.height }); }
+            if screens.is_empty() { return Err(crate::tr!("未检测到显示器", "No display detected").into()); }
+            if let Some(id) = screen_id { let s = screens.iter().find(|s| s.id == id).ok_or(crate::tr!("选择的显示器已断开连接", "The selected display is no longer connected"))?; return Ok(RecordingRect { x: s.x, y: s.y, width: s.width, height: s.height }); }
             let x = screens.iter().map(|s| s.x).min().unwrap(); let y = screens.iter().map(|s| s.y).min().unwrap();
             let right = screens.iter().map(|s| s.x + s.width as i32).max().unwrap(); let bottom = screens.iter().map(|s| s.y + s.height as i32).max().unwrap();
             Ok(RecordingRect { x, y, width: (right - x) as u32, height: (bottom - y) as u32 })
@@ -353,19 +353,19 @@ fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<Recordin
         RecordingMode::Window(id) => {
             #[cfg(target_os = "windows")] unsafe {
                 use windows::Win32::{Foundation::{HWND, POINT, RECT}, UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow}, Graphics::Gdi::ClientToScreen};
-                let hwnd = HWND(id.parse::<isize>().map_err(|_| "窗口 ID 无效")?);
-                if !IsWindow(hwnd).as_bool() || IsIconic(hwnd).as_bool() { return Err("目标窗口已关闭或最小化".into()); }
+                let hwnd = HWND(id.parse::<isize>().map_err(|_| crate::tr!("窗口 ID 无效", "Invalid window ID"))?);
+                if !IsWindow(hwnd).as_bool() || IsIconic(hwnd).as_bool() { return Err(crate::tr!("目标窗口已关闭或最小化", "The target window was closed or minimised").into()); }
                 let mut rect = RECT::default(); GetClientRect(hwnd, &mut rect)?;
-                let mut origin = POINT::default(); if !ClientToScreen(hwnd, &mut origin).as_bool() { return Err("无法确定窗口坐标".into()); }
+                let mut origin = POINT::default(); if !ClientToScreen(hwnd, &mut origin).as_bool() { return Err(crate::tr!("无法确定窗口坐标", "Could not determine the window position").into()); }
                 Ok(RecordingRect { x: origin.x, y: origin.y, width: (rect.right - rect.left).max(0) as u32, height: (rect.bottom - rect.top).max(0) as u32 })
             }
             // macOS：录制开始时窗口所在的屏幕范围。
             #[cfg(target_os = "macos")] {
                 let windows = crate::platform::window_detector::create_window_detector().get_windows()?;
-                let window = windows.into_iter().find(|w| &w.id == id).ok_or("目标窗口已关闭或最小化")?;
+                let window = windows.into_iter().find(|w| &w.id == id).ok_or(crate::tr!("目标窗口已关闭或最小化", "The target window was closed or minimised"))?;
                 Ok(window.rect)
             }
-            #[cfg(not(any(target_os = "windows", target_os = "macos")))] { let _ = id; Err("窗口录制目前仅支持 Windows 和 macOS".into()) }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))] { let _ = id; Err(crate::tr!("窗口录制目前仅支持 Windows 和 macOS", "Window recording is currently supported on Windows and macOS").into()) }
         }
     }
 }
@@ -384,7 +384,7 @@ fn macos_capture_target(mode: &RecordingMode, screen_id: Option<u32>, rect: Reco
                 cx >= ox as i64 && cx < ox as i64 + d.pixel_width as i64 && cy >= oy as i64 && cy < oy as i64 + d.pixel_height as i64
             }).or_else(main)
         }
-    }.ok_or("未检测到显示器")?.clone();
+    }.ok_or(crate::tr!("未检测到显示器", "No display detected"))?.clone();
     let (ox, oy) = display.pixel_origin();
     let rect = if matches!((mode, screen_id), (RecordingMode::FullScreen, None)) {
         RecordingRect { x: ox, y: oy, width: display.pixel_width, height: display.pixel_height }
@@ -392,7 +392,7 @@ fn macos_capture_target(mode: &RecordingMode, screen_id: Option<u32>, rect: Reco
         let x = rect.x.max(ox); let y = rect.y.max(oy);
         let right = (rect.x as i64 + rect.width as i64).min(ox as i64 + display.pixel_width as i64);
         let bottom = (rect.y as i64 + rect.height as i64).min(oy as i64 + display.pixel_height as i64);
-        if right - (x as i64) < 2 || bottom - (y as i64) < 2 { return Err("选择区域不在显示器范围内，请重新选择".into()); }
+        if right - (x as i64) < 2 || bottom - (y as i64) < 2 { return Err(crate::tr!("选择区域不在显示器范围内，请重新选择", "The selected region is outside the display. Please select again").into()); }
         RecordingRect { x, y, width: (right - x as i64) as u32, height: (bottom - y as i64) as u32 }
     };
     Ok((rect, display))
@@ -411,10 +411,10 @@ fn macos_crop_filter(rect: &RecordingRect, display: &crate::platform::macos::Dis
 #[cfg(target_os = "macos")]
 fn avfoundation_screen_device(ffmpeg: &Path, screen_index: u32) -> Result<u32, Box<dyn std::error::Error>> {
     let output = Command::new(ffmpeg).args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]).output()
-        .map_err(|e| format!("无法启动 FFmpeg（{}）: {e}。请先安装 FFmpeg", ffmpeg.display()))?;
+        .map_err(|e| crate::tr!("无法启动 FFmpeg（{}）: {e}。请先安装 FFmpeg", "Could not start FFmpeg ({}): {e}. Install FFmpeg first", ffmpeg.display()))?;
     let listing = String::from_utf8_lossy(&output.stderr);
     parse_avfoundation_screen(&listing, screen_index)
-        .ok_or_else(|| format!("FFmpeg 未列出屏幕采集设备 {screen_index}，请确认已授予“屏幕录制”权限\n{listing}").into())
+        .ok_or_else(|| crate::tr!("FFmpeg 未列出屏幕采集设备 {screen_index}，请确认已授予“屏幕录制”权限\n{listing}", "FFmpeg did not list screen capture device {screen_index}. Make sure Screen Recording permission is granted\n{listing}").into())
 }
 
 #[cfg(any(target_os = "macos", test))]
