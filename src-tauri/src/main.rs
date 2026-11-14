@@ -26,10 +26,24 @@ fn main() {
     }
 
     tauri::Builder::default()
+        // Register first so duplicate launches exit before recorder/hooks initialize.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Return from WM_COPYDATA immediately; window operations can send
+            // messages back to the launching process and must not run in its callback.
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            });
+        }))
         // 预先管理一个“占位”的 SessionService，避免前端在 mounted 过早 invoke 导致
         // `state not managed`（setup() 还没跑完时，State 注入会失败）。
         // setup() 里会把 None 填充为 Some(SessionService)。
         .manage(Mutex::new(None::<SessionService>))
+        .manage(commands::editor::EditorExportState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
@@ -188,11 +202,10 @@ fn main() {
                 // 设置居中位置
                 if let Err(e) = center_main_window_internal(app.handle()) {
                     log::warn!("设置窗口居中位置失败: {}", e);
-                } else {
-                    // 位置设置成功后显示窗口
-                    if let Err(e) = main_window.show() {
-                        log::warn!("显示窗口失败: {}", e);
-                    }
+                }
+                // Positioning failure must never leave the recording controls hidden.
+                if let Err(e) = main_window.show() {
+                    log::warn!("显示窗口失败: {}", e);
                 }
             }
             
@@ -220,6 +233,13 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::editor::load_editor_source,
+            commands::editor::save_editor_project,
+            commands::editor::load_editor_project,
+            commands::editor::start_editor_export,
+            commands::editor::push_editor_export_frame,
+            commands::editor::finish_editor_export,
+            commands::editor::cancel_editor_export,
             commands::session::start_listening,
             commands::session::stop_listening,
             commands::session::pause_listening,
@@ -247,6 +267,7 @@ fn main() {
             commands::debug::get_active_app,
             commands::debug::test_key_event,
             commands::recording::start_recording,
+            commands::recording::get_recording_status,
             commands::recording::stop_recording,
             commands::recording::toggle_recording_pause,
             commands::cursor::get_system_cursor_image,
@@ -386,11 +407,12 @@ fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
 fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 创建托盘菜单
     let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop-recording", "停止录制并保存", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &stop, &quit])?;
     
     // 创建托盘图标
-    let _tray = TrayIconBuilder::new()
+    let _tray = TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().unwrap().clone())
         .menu(&menu)
         .tooltip("ShibaCast")
@@ -404,7 +426,27 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
                 }
                 "quit" => {
                     log::info!("从托盘菜单退出应用");
-                    app.exit(0);
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle.state::<crate::core::state::RecordingState>();
+                        if let Err(error) = commands::recording::stop_recording(handle.clone(), state).await {
+                            log::error!("退出前保存录屏失败: {error}");
+                        }
+                        handle.exit(0);
+                    });
+                }
+                "stop-recording" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle.state::<crate::core::state::RecordingState>();
+                        if let Err(error) = commands::recording::stop_recording(handle.clone(), state).await {
+                            log::error!("托盘停止录制失败: {error}");
+                        }
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    });
                 }
                 _ => {}
             }
@@ -426,7 +468,43 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
         })
         .build(app)?;
     
+    // Watch the backend too: recover the idle icon if the encoder exits unexpectedly.
+    let handle = app.handle().clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let state = handle.state::<crate::core::state::RecordingState>();
+        let recording = {
+            match state.service.try_lock() {
+                Ok(service) => service.get_recording_status().ok().map(|s| s.recording),
+                Err(_) => None,
+            }
+        };
+        // Release the recorder lock before sending synchronous window messages.
+        if let Some(recording) = recording { update_recording_icons(&handle, recording); }
+    });
     log::info!("系统托盘已初始化");
     Ok(())
 }
 
+
+/// A solid red dot indicates active recording.
+pub(crate) fn update_recording_icons(app: &tauri::AppHandle, recording: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    if ACTIVE.swap(recording, Ordering::SeqCst) == recording { return; }
+    let icon = if recording {
+        match image::load_from_memory(include_bytes!("../icons/recording-dot.png")) {
+            Ok(image) => { let rgba = image.to_rgba8(); tauri::image::Image::new_owned(rgba.into_raw(), 64, 64) }
+            Err(error) => { log::error!("录制图标加载失败: {error}"); return; }
+        }
+    } else {
+        match app.default_window_icon() { Some(icon) => icon.clone(), None => return }
+    };
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_icon(Some(icon.clone()));
+        let _ = tray.set_tooltip(Some(if recording { "ShibaCast · 正在录制" } else { "ShibaCast" }));
+    }
+    for window in app.webview_windows().values() {
+        let _ = window.set_icon(icon.clone());
+    }
+}

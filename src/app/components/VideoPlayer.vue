@@ -3,7 +3,7 @@
     <!-- 左侧：视频区域 -->
     <div class="video-section">
       <div class="video-container">
-        <button class="window-close-btn" title="关闭（Esc）" @click="closeWindow">×</button>
+        <button class="window-close-btn" title="关闭（Esc）" @click="closeWindow"><X :size="18" /></button>
 
         <video
           v-if="videoUrl"
@@ -71,7 +71,7 @@
           <div class="progress-container">
             <div class="progress-wrapper">
               <input
-                type="range"
+                v-range-style type="range"
                 v-model="currentTime"
                 :max="duration"
                 min="0"
@@ -156,7 +156,7 @@
             <label class="setting-label">鼠标大小</label>
             <div class="slider-container">
               <input 
-                type="range" 
+                v-range-style type="range"
                 v-model.number="mouseSize"
                 min="0.1"
                 max="5"
@@ -263,14 +263,12 @@
 </template>
 
 <script setup lang="ts">
+import { vRangeStyle } from "@/shared/ui/range-style"
+import { X } from "@lucide/vue"
 import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import {
-  PlayIcon,
-  PauseIcon,
-  ArrowsPointingOutIcon
-} from '@heroicons/vue/24/outline'
+import { Play as PlayIcon, Pause as PauseIcon, Maximize as ArrowsPointingOutIcon } from '@lucide/vue'
 import ScreencastKeysDisplay from './ScreencastKeysDisplay.vue'
 import { useSettingsStore } from '@/shared/stores/settings'
 import { listen } from '@tauri-apps/api/event'

@@ -1,0 +1,563 @@
+import { clamp, makeId, normalizeMouseEvents, validateProject, defaultClickEffects } from './model'
+import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle } from './model'
+export * from './model'
+const pointerImages = new Map<string, HTMLImageElement>()
+export async function prepareCursorImages(project: EditorProject): Promise<void> {
+  const images = [...new Set(project.originalEvents.map(e => e.cursorImage?.image_data).filter((s): s is string => !!s))]
+  await Promise.all(images.map(data => {
+    if (pointerImages.has(data)) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => { pointerImages.set(data, img); resolve() }
+      img.onerror = () => reject(new Error('无法解码录制的鼠标指针图像'))
+      img.src = `data:image/png;base64,${data}`
+    })
+  }))
+}
+const cursorTimelineCache = new WeakMap<EditorProject['originalEvents'], { length: number; items: Array<{ time: number; state?: string; image?: CursorSnapshot }> }>()
+function recordedCursor(p: EditorProject, time: number) {
+  let cache = cursorTimelineCache.get(p.originalEvents)
+  if (!cache || cache.length !== p.originalEvents.length) {
+    let state: string | undefined, image: CursorSnapshot | undefined
+    const items: Array<{ time: number; state?: string; image?: CursorSnapshot }> = []
+    for (const event of p.originalEvents) if (event.cursorState || event.cursorImage) {
+      state = event.cursorState ?? state; image = event.cursorImage ?? image
+      items.push({ time: event.time, state, image })
+    }
+    cache = { length: p.originalEvents.length, items }; cursorTimelineCache.set(p.originalEvents, cache)
+  }
+  let lo = 0, hi = cache.items.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (cache.items[mid].time <= time) lo = mid + 1; else hi = mid }
+  return lo ? cache.items[lo - 1] : { state: 'arrow', image: undefined }
+}
+
+export function ease(t: number, easing: Easing): number {
+  t = clamp(t)
+  switch (easing) {
+    case 'linear': return t
+    case 'easeOut': return 1 - Math.pow(1 - t, 3)
+    case 'spring': return t === 0 || t === 1 ? t : 1 - Math.pow(1 - t, 3) * Math.cos(t * Math.PI * 3)
+    default: return t * t * (3 - 2 * t)
+  }
+}
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
+const pointMix = (a: Point, b: Point, t: number): Point => ({ x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) })
+const clickTypes = new Set(['click', 'double_click', 'right_click', 'middle_click', 'x_button1_click', 'x_button2_click'])
+export const clickButton = (event: { button?: string; eventType?: string }) => event.button ?? ({ right_click: 'right', middle_click: 'middle', x_button1_click: 'x_button1', x_button2_click: 'x_button2' }[event.eventType || ''] ?? 'left')
+export const clickLabel = (event: { button?: string; gesture?: string }) => {
+  if (event.gesture === 'wheel-up') return '滚轮上翻'
+  if (event.gesture === 'wheel-down') return '滚轮下翻'
+  const button = ({ left: '左键', right: '右键', middle: '中键', x_button1: '侧键 1', x_button2: '侧键 2' }[clickButton(event)] ?? '鼠标')
+  return button + (event.gesture === 'double' ? '双击' : event.gesture === 'hold' ? '长按' : '单击')
+}
+/** Presentation events preserve the original clicks used by capture and camera generation. */
+export function mouseTrackEvents(project: EditorProject): ClickClip[] {
+  const result: ClickClip[] = []
+  for (const click of [...project.clicks].sort((a, b) => a.time - b.time)) {
+    const button = clickButton(click)
+    const next = project.originalEvents.find(e => e.time > click.time && clickButton(e) === button && (clickTypes.has(e.eventType) || e.eventType === 'drag_end'))
+    const end = next?.eventType === 'drag_end' ? next.time : undefined
+    const item: ClickClip = { ...click, end, gesture: end !== undefined && end - click.time >= .5 ? 'hold' : 'single' }
+    const previous = result[result.length - 1]
+    if (item.gesture === 'single' && previous?.gesture === 'single' && previous.end !== undefined && previous.end <= click.time && clickButton(previous) === button && click.time - previous.time <= .5 && Math.abs(click.x - previous.x) * project.source.width <= 4 && Math.abs(click.y - previous.y) * project.source.height <= 4) {
+      previous.gesture = 'double'; previous.end = end ?? click.time
+    } else result.push(item)
+  }
+  for (const event of project.originalEvents) {
+    if (event.eventType !== 'wheel' || !event.delta || event.time > project.source.duration) continue
+    result.push({ id: `wheel-${event.id}`, time: event.time, x: event.x, y: event.y, delta: event.delta, gesture: event.delta > 0 ? 'wheel-up' : 'wheel-down', enabled: true, origin: 'auto' })
+  }
+  return result.sort((a, b) => a.time - b.time)
+}
+export function mouseTrackColor(event: ClickClip): string {
+  if (event.gesture?.startsWith('wheel')) return '#5ed9ba'
+  const palette = event.button === 'right' ? ['#f59e0b', '#ffd08a', '#c76b18'] : ['#5f93ff', '#a8ceff', '#3560bb']
+  return palette[event.gesture === 'double' ? 1 : event.gesture === 'hold' ? 2 : 0]
+}
+
+export function formatShortcut(key: string): string {
+  return key.split(/\s*\+\s*/).map(token => {
+    const k = token.trim().replace(/^(Key|Digit)(?=\w$)/, '')
+    if (/^(Control|Ctrl)(Left|Right)?$/i.test(k)) return 'Ctrl'
+    if (/^(Alt|Shift|Meta|Win)(Left|Right)?$/i.test(k)) return /^alt/i.test(k) ? 'Alt' : /^shift/i.test(k) ? 'Shift' : 'Win'
+    return k.length === 1 ? k.toUpperCase() : k
+  }).join(' + ')
+}
+
+/** Pair physical key presses once. Repeats do not restart a held interval;
+ * an unmatched press lasts until the recording ends. */
+export function keyIntervals(events: KeyEvent[], duration: number): Array<KeyEvent & { end: number }> {
+  const intervals: Array<KeyEvent & { end: number }> = []
+  const held = new Map<string, typeof intervals[number]>()
+  const physicalKey = (key: string) => (key.trim().split(/\s*\+\s*/).pop() || key).replace(/^(Key|Digit)(?=\w$)/, '').toLowerCase()
+  for (const event of events) {
+    if (event.time > duration) break
+    const identity = physicalKey(event.key)
+    if (event.isDown) {
+      if (held.has(identity)) continue
+      const interval = { ...event, end: duration }
+      intervals.push(interval); held.set(identity, interval)
+    } else {
+      const interval = held.get(identity)
+      if (interval) interval.end = Math.max(interval.time, event.time)
+      held.delete(identity)
+    }
+  }
+  return intervals
+}
+type HeldInterval = { start: number; end: number; release: Point & { time: number; id: string } }
+const heldCache = new WeakMap<EditorProject['originalEvents'], { length: number; duration: number; intervals: HeldInterval[] }>()
+export function heldIntervals(p: EditorProject): HeldInterval[] {
+  const cached = heldCache.get(p.originalEvents)
+  if (cached?.length === p.originalEvents.length && cached.duration === p.source.duration) return cached.intervals
+  const pressed = new Map<string, EditorProject['originalEvents'][number]>(), intervals: HeldInterval[] = []
+  for (const e of p.originalEvents) {
+    if (e.time > p.source.duration) break
+    const button = clickButton(e)
+    if (clickTypes.has(e.eventType) || e.eventType === 'drag_start') { if (!pressed.has(button)) pressed.set(button, e) }
+    else if (e.eventType === 'drag_end' || e.eventType === 'button_up') {
+      const down = pressed.get(button)
+      if (down && e.time >= down.time) intervals.push({ start: down.time, end: e.time, release: e })
+      pressed.delete(button)
+    }
+  }
+  for (const down of pressed.values()) if (down.button || down.eventType === 'drag_start') {
+    const last = p.originalEvents[p.originalEvents.length - 1]
+    intervals.push({ start: down.time, end: p.source.duration, release: { ...last, time: p.source.duration } })
+  }
+  intervals.sort((a, b) => a.start - b.start)
+  heldCache.set(p.originalEvents, { length: p.originalEvents.length, duration: p.source.duration, intervals })
+  return intervals
+}
+
+export function createProject(source: MediaSource, events: RawMouseEvent[] = [], keys: RawKeyEvent[] = []): EditorProject {
+  const originalEvents = normalizeMouseEvents(events, source.width, source.height)
+  const originalKeys = keys.filter(e => Number.isFinite(e.timestamp_ms) && e.timestamp_ms >= 0 && typeof e.key === 'string')
+    .map((e, i) => ({ id: `source-key-${i}`, time: e.timestamp_ms / 1000, key: e.key,
+      isDown: e.is_down ?? e.event_type !== 'key_up' })).sort((a, b) => a.time - b.time)
+  const project: EditorProject = {
+    schemaVersion: 1, id: makeId(), name: source.path.split(/[\\/]/).pop() ?? '录屏工程', source: { ...source },
+    settings: { style: 'natural', movementDuration: 0.4, movementSpeed: 0, easing: 'easeInOut', preserveOriginal: false,
+      cameraMode: 'hold', zoom: 1.8, holdDuration: 1.5, transitionDuration: 0.45, cameraAdvance: 0, cameraSafeZone: 0.6 },
+    cursor: { visible: !source.cursorBaked, size: 28, color: '#ffffff', shape: 'system', shadow: true,
+      ripple: true, keyHints: true, keyHintStyle: 'dark', clickEffects: defaultClickEffects() },
+    clicks: originalEvents.filter(e => clickTypes.has(e.eventType) && e.time <= source.duration)
+      .map(e => ({ id: `click-${e.id}`, time: e.time, x: e.x, y: e.y, button: clickButton(e) as ClickClip['button'], enabled: true, origin: 'auto' })),
+    motions: [], cameras: [], annotations: [], originalEvents, originalKeys,
+  }
+  return regenerate(validateProject(project))
+}
+
+/** Regeneration replaces only generated motion/camera clips. Source events and every manual edit remain intact. */
+export function regenerate(project: EditorProject): EditorProject {
+  const p = JSON.parse(JSON.stringify(project)) as EditorProject
+  const clicks = p.clicks.filter(c => c.enabled).sort((a, b) => a.time - b.time)
+  const manualMotions = p.motions.filter(c => c.origin === 'manual')
+  const manualCameras = p.cameras.filter(c => c.origin === 'manual')
+  const retainedMotionIds = new Set(manualMotions.map(c => c.id))
+  const retainedCameraIds = new Set(manualCameras.map(c => c.id))
+  const motions: MotionClip[] = []
+  const cameras: CameraClip[] = []
+  // The first movement starts at the first recorded point and arrives at the first click.
+  const first = p.originalEvents[0]
+  const held = heldIntervals(p)
+  const points: Array<Point & { time: number; id: string }> = first && clicks[0] && first.time < clicks[0].time
+    ? [{ ...first, id: 'initial' }, ...clicks] : [...clicks]
+  points.push(...held.map(h => ({ ...h.release, id: `release-${h.release.id}` })))
+  points.sort((a, b) => a.time - b.time)
+  for (let i = 1; i < points.length; i++) {
+    const previous = points[i - 1], next = points[i]
+    if (next.time <= previous.time) continue
+    if (held.some(h => h.start <= previous.time && h.end >= next.time)) continue
+    const distance = Math.hypot((next.x - previous.x) * p.source.width, (next.y - previous.y) * p.source.height)
+    const duration = Math.min(next.time - previous.time, Math.max(0.01,
+      (p.settings.movementSpeed > 0 ? distance / p.settings.movementSpeed : p.settings.movementDuration)))
+    if (retainedMotionIds.has(`motion-${next.id}`)) continue
+    motions.push({ id: `motion-${next.id}`, start: next.time - duration, end: next.time,
+      from: { x: previous.x, y: previous.y }, to: { x: next.x, y: next.y }, easing: p.settings.easing, origin: 'auto', enabled: true })
+  }
+  for (let i = 0; i < clicks.length; i++) {
+    const click = clicks[i], next = clicks[i + 1]
+    if (click.time >= p.source.duration) continue
+    const start = Math.max(0, click.time - (p.settings.cameraAdvance ?? 0))
+    const nextStart = next ? Math.max(0, next.time - (p.settings.cameraAdvance ?? 0)) : p.source.duration
+    const available = nextStart - start
+    if (available <= 0) continue
+    const transition = Math.min(p.settings.transitionDuration, available)
+    // A new click interrupts the idle timer, not a compressed zoom-out/zoom-in cycle.
+    // Leave a quiet full-frame interval before another click can start a new zoom.
+    const cycleLength = transition * 2 + p.settings.holdDuration + (click.time - start)
+    const wantsReturn = p.settings.cameraMode === 'auto-return' && available >= cycleLength + 0.75
+    const length = wantsReturn ? cycleLength : available
+    const returnDuration = wantsReturn ? transition : 0
+    if (retainedCameraIds.has(`camera-${click.id}`)) continue
+    const previous = cameras[cameras.length - 1]
+    const safeZone = p.settings.cameraSafeZone ?? 0.6
+    // Test against the held viewport, not the last click. Small repeated steps
+    // must eventually leave the safe region instead of drifting off-screen.
+    if (previous && safeZone > 0 && Math.abs(previous.end - start) < 1e-8 && previous.transitionOut === 0 &&
+      !manualCameras.some(c => c.enabled && c.start < start + length && c.end > previous.start)) {
+      const view = boundCamera(previous), half = safeZone / (2 * view.zoom)
+      const target = boundCamera({ ...click, zoom: p.settings.zoom })
+      const sameView = Math.abs(target.x - view.x) < 1e-9 && Math.abs(target.y - view.y) < 1e-9
+      if (sameView || (Math.abs(click.x - view.x) <= half && Math.abs(click.y - view.y) <= half)) {
+        previous.end = start + length
+        previous.transitionOut = returnDuration
+        previous.transitionIn = Math.min(p.settings.transitionDuration, previous.end - previous.start - returnDuration)
+        continue
+      }
+    }
+    cameras.push({ id: `camera-${click.id}`, start, end: start + length, advance: click.time - start, x: click.x, y: click.y,
+      zoom: p.settings.zoom, transitionIn: Math.min(transition, length - returnDuration), transitionOut: returnDuration,
+      easing: p.settings.easing, origin: 'auto', enabled: true })
+  }
+  p.motions = [...motions, ...manualMotions].sort((a, b) => a.start - b.start)
+  p.cameras = [...cameras, ...manualCameras].sort((a, b) => a.start - b.start)
+  return p
+}
+
+export type AnimationTarget = 'cameras' | 'motions'
+export type AnimationPatch = Partial<EditorProject['settings']>
+/** Undefined IDs explicitly means all automatic clips. An empty selection must
+ * never fall through to a global operation. Selected edits preserve other clips. */
+export function applyAnimationPatch(project: EditorProject, target: AnimationTarget, patch: AnimationPatch, selectedIds?: string[]): EditorProject {
+  const allowed: Array<keyof AnimationPatch> = target === 'cameras'
+    ? ['style', 'zoom', 'transitionDuration', 'cameraAdvance', 'easing', 'cameraSafeZone', 'cameraMode', 'holdDuration']
+    : ['style', 'movementDuration', 'movementSpeed', 'easing', 'preserveOriginal']
+  const filtered = Object.fromEntries(Object.entries(patch).filter(([key]) => allowed.includes(key as keyof AnimationPatch)))
+  const checked = validateProject({ ...project, settings: { ...project.settings, ...filtered } })
+  if (selectedIds === undefined) {
+    const generated = regenerate(checked)
+    if (target === 'cameras') generated.motions = checked.motions
+    else generated.cameras = checked.cameras
+    return generated
+  }
+  if (!selectedIds.length) throw new Error('请先选择要应用的动画片段')
+  const p = validateProject(project), ids = new Set(selectedIds), settings = checked.settings
+  const has = (key: keyof AnimationPatch) => Object.prototype.hasOwnProperty.call(filtered, key)
+  if (target === 'cameras') for (const clip of p.cameras) {
+    if (!ids.has(clip.id)) continue
+    if (has('cameraAdvance')) {
+      const anchor = clip.start + (clip.advance ?? 0)
+      clip.start = Math.min(clip.end - .001, Math.max(0, anchor - (settings.cameraAdvance ?? 0)))
+      clip.advance = anchor - clip.start
+      const total = clip.transitionIn + clip.transitionOut
+      const factor = total > 0 ? Math.min(1, (clip.end - clip.start) / total) : 1
+      clip.transitionIn *= factor; clip.transitionOut *= factor
+    }
+    if (has('zoom')) clip.zoom = settings.zoom
+    if (has('easing')) clip.easing = settings.easing
+    if (has('transitionDuration')) {
+      const returning = clip.transitionOut > 0, maximum = (clip.end - clip.start) / (returning ? 2 : 1)
+      clip.transitionIn = Math.min(settings.transitionDuration, maximum)
+      clip.transitionOut = returning ? clip.transitionIn : 0
+    }
+    if (has('zoom') || has('easing') || has('transitionDuration') || has('cameraAdvance')) clip.origin = 'manual'
+  }
+  else for (const clip of p.motions) {
+    if (!ids.has(clip.id)) continue
+    if (has('easing')) clip.easing = settings.easing
+    if (has('movementDuration') || has('movementSpeed')) {
+      const distance = Math.hypot((clip.to.x - clip.from.x) * p.source.width, (clip.to.y - clip.from.y) * p.source.height)
+      const seconds = Math.max(.01, settings.movementSpeed > 0 ? distance / settings.movementSpeed : settings.movementDuration)
+      const priorClick = p.clicks.reduce((latest, c) => c.enabled && c.time < clip.end - 1e-8 ? Math.max(latest, c.time) : latest, 0)
+      const priorRelease = heldIntervals(p).reduce((latest, held) => held.end < clip.end - 1e-8 ? Math.max(latest, held.end) : latest, 0)
+      clip.start = Math.max(0, priorClick, priorRelease, clip.end - seconds)
+    }
+    if (has('easing') || has('movementDuration') || has('movementSpeed')) clip.origin = 'manual'
+  }
+  return validateProject(p)
+}
+
+/** A selection is expressed against the full source, regardless of current preview zoom. */
+export function cameraForRect(rect: { x: number; y: number; width: number; height: number }, start: number,
+  duration: number, _sourceAspect = 16 / 9): CameraClip {
+  if (![rect.x, rect.y, rect.width, rect.height, start, duration].every(Number.isFinite) || rect.width <= 0 || rect.height <= 0 || start < 0 || duration <= 0)
+    throw new Error('框选区域或时间无效')
+  const x1 = clamp(rect.x), y1 = clamp(rect.y), x2 = clamp(rect.x + rect.width), y2 = clamp(rect.y + rect.height)
+  if (x2 <= x1 || y2 <= y1) throw new Error('框选区域超出视频')
+  const zoom = clamp(Math.min(1 / (x2 - x1), 1 / (y2 - y1)), 1, 20)
+  return { id: makeId(), start, end: start + duration, x: (x1 + x2) / 2, y: (y1 + y2) / 2,
+    zoom, transitionIn: Math.min(0.45, duration / 3), transitionOut: Math.min(0.45, duration / 3),
+    easing: 'easeInOut', origin: 'manual', enabled: true }
+}
+
+export type CropHandle = 'move' | 'nw' | 'ne' | 'sw' | 'se'
+export function cameraCropRect(camera: Point & { zoom: number }) {
+  const view = boundCamera(camera), size = 1 / view.zoom
+  return { x: view.x - size / 2, y: view.y - size / 2, width: size, height: size }
+}
+
+/** Normalized crop dimensions preserve the source aspect ratio. Resizing keeps
+ * the opposite corner fixed and constrains the whole crop to the source. */
+export function adjustCameraCrop(camera: Point & { zoom: number }, handle: CropHandle, delta: Point) {
+  const rect = cameraCropRect(camera), size = rect.width
+  if (handle === 'move') return { x: clamp(rect.x + delta.x, 0, 1 - size) + size / 2,
+    y: clamp(rect.y + delta.y, 0, 1 - size) + size / 2, zoom: 1 / size }
+  const east = handle.includes('e'), south = handle.includes('s')
+  const anchorX = east ? rect.x : rect.x + size, anchorY = south ? rect.y : rect.y + size
+  const dx = delta.x * (east ? 1 : -1), dy = delta.y * (south ? 1 : -1)
+  const next = clamp(size + (Math.abs(dx) >= Math.abs(dy) ? dx : dy), .05,
+    Math.min(east ? 1 - anchorX : anchorX, south ? 1 - anchorY : anchorY))
+  return { x: anchorX + (east ? next / 2 : -next / 2), y: anchorY + (south ? next / 2 : -next / 2), zoom: clamp(1 / next, 1, 20) }
+}
+
+function originalPosition(p: EditorProject, time: number): Point {
+  const events = p.originalEvents
+  if (!events.length) return p.clicks[0] ?? { x: 0.5, y: 0.5 }
+  let lo = 0, hi = events.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (events[mid].time <= time) lo = mid + 1; else hi = mid }
+  if (!lo) return events[0]
+  if (lo === events.length) return events[lo - 1]
+  const a = events[lo - 1], b = events[lo]
+  return pointMix(a, b, b.time > a.time ? clamp((time - a.time) / (b.time - a.time)) : 1)
+}
+
+function motionPosition(p: EditorProject, time: number): Point {
+  if (p.settings.preserveOriginal) return originalPosition(p, time)
+  const held = heldIntervals(p)
+  if (held.some(h => time >= h.start && time <= h.end)) return originalPosition(p, time)
+  let activeManual: MotionClip | undefined, latest: MotionClip | undefined, first: MotionClip | undefined
+  const after = (a: MotionClip, b: MotionClip) => a.start > b.start || (a.start === b.start && (a.origin === 'manual' || b.origin !== 'manual'))
+  for (const clip of p.motions) {
+    if (!clip.enabled) continue
+    if (!first || clip.start < first.start) first = clip
+    if (clip.start > time) continue
+    if (!latest || after(clip, latest)) latest = clip
+    if (clip.origin === 'manual' && time < clip.end && (!activeManual || after(clip, activeManual))) activeManual = clip
+  }
+  const current = activeManual ?? latest
+  const release = held.filter(h => h.end <= time).sort((a, b) => b.end - a.end)[0]
+  if (release && (!current || current.start < release.end)) return release.release
+  if (!current) {
+    let firstClick: ClickClip | undefined
+    for (const click of p.clicks) if (click.enabled && (!firstClick || click.time < firstClick.time)) firstClick = click
+    return first?.from ?? firstClick ?? originalPosition(p, time)
+  }
+  // Clamp spring overshoot to preserve a strict A→B straight segment.
+  return pointMix(current.from, current.to, clamp(ease((time - current.start) / Math.max(0.00001, current.end - current.start), current.easing)))
+}
+
+type Camera = Point & { zoom: number }
+const fullCamera: Camera = { x: 0.5, y: 0.5, zoom: 1 }
+const mixCamera = (a: Camera, b: Camera, t: number): Camera => ({ ...pointMix(a, b, t), zoom: mix(a.zoom, b.zoom, t) })
+const boundCamera = (c: Camera): Camera => {
+  const zoom = clamp(c.zoom, 1, 20), inset = 0.5 / zoom
+  return { zoom, x: clamp(c.x, inset, 1 - inset), y: clamp(c.y, inset, 1 - inset) }
+}
+
+interface CameraSegment {
+  start: number; from: Camera; target: Camera; enterEnd: number; outStart: number; end: number
+  easing: Easing; returning: boolean
+}
+const cameraFields = ['start', 'end', 'x', 'y', 'zoom', 'transitionIn', 'transitionOut', 'easing', 'origin', 'enabled'] as const
+const cameraCache = new WeakMap<CameraClip[], { inputs: CameraClip[]; duration: number; segments: CameraSegment[] }>()
+
+function segmentValue(segment: CameraSegment, time: number): Camera {
+  // Spring overshoot is useful for accents, but makes camera magnification pump.
+  const cameraEasing = segment.easing === 'spring' ? 'easeOut' : segment.easing
+  if (time < segment.enterEnd) return boundCamera(mixCamera(segment.from, segment.target,
+    ease((time - segment.start) / Math.max(1e-9, segment.enterEnd - segment.start), cameraEasing)))
+  if (segment.returning && time > segment.outStart) return boundCamera(mixCamera(segment.target, fullCamera,
+    ease((time - segment.outStart) / Math.max(1e-9, segment.end - segment.outStart), cameraEasing)))
+  return segment.target
+}
+
+/** Compile visible camera intervals once; every scalar is compared before reusing a plan after live edits. */
+function cameraPlan(clips: CameraClip[], duration: number): CameraSegment[] {
+  const cached = cameraCache.get(clips)
+  if (cached && cached.duration === duration && cached.inputs.length === clips.length &&
+    clips.every((clip, i) => cameraFields.every(field => clip[field] === cached.inputs[i][field]))) return cached.segments
+  const inputs = clips.map(c => ({ ...c }))
+  const enabled = inputs.map((clip, index) => ({ clip, index })).filter(({ clip }) => clip.enabled && clip.end > clip.start)
+  const events = enabled.flatMap(({ clip, index }) => [{ time: clip.start, index, start: true }, { time: clip.end, index, start: false }])
+    .sort((a, b) => a.time - b.time)
+  const heap: number[] = []
+  const wins = (a: number, b: number) => inputs[a].origin !== inputs[b].origin ? inputs[a].origin === 'manual'
+    : inputs[a].start !== inputs[b].start ? inputs[a].start > inputs[b].start : a > b
+  const push = (index: number) => {
+    heap.push(index); let i = heap.length - 1
+    while (i > 0) { const parent = (i - 1) >>> 1; if (!wins(heap[i], heap[parent])) break
+      ;[heap[i], heap[parent]] = [heap[parent], heap[i]]; i = parent }
+  }
+  const pop = () => {
+    const last = heap.pop()!; if (!heap.length) return
+    heap[0] = last; let i = 0
+    while (true) { let child = i * 2 + 1; if (child >= heap.length) break
+      if (child + 1 < heap.length && wins(heap[child + 1], heap[child])) child++
+      if (!wins(heap[child], heap[i])) break
+      ;[heap[i], heap[child]] = [heap[child], heap[i]]; i = child }
+  }
+  const segments: CameraSegment[] = []
+  let active = -1
+  for (let e = 0; e < events.length;) {
+    const boundary = events[e].time
+    const outgoing = segments.length ? segmentValue(segments[segments.length - 1], boundary) : fullCamera
+    while (e < events.length && events[e].time === boundary) { if (events[e].start) push(events[e].index); e++ }
+    while (heap.length && inputs[heap[0]].end <= boundary) pop()
+    const next = heap[0] ?? -1
+    if (next === active) continue
+    const previous = active >= 0 ? inputs[active] : undefined
+    active = next
+    if (next < 0) {
+      // At the very last frame, a hold camera retains its final pose.
+      const target = boundary === duration && previous?.transitionOut === 0 ? outgoing : fullCamera
+      segments.push({ start: boundary, from: target, target, enterEnd: boundary, outStart: boundary, end: duration, easing: 'linear', returning: false })
+      continue
+    }
+    const clip = inputs[next], target = boundCamera(clip), outStart = clip.end - clip.transitionOut
+    if (boundary >= outStart && clip.transitionOut > 0) {
+      // Resuming a covered camera during its return phase continues smoothly toward the full frame.
+      segments.push({ start: boundary, from: outgoing, target: fullCamera, enterEnd: clip.end,
+        outStart: clip.end, end: clip.end, easing: clip.easing, returning: false })
+    } else {
+      segments.push({ start: boundary, from: outgoing, target, enterEnd: Math.min(boundary + clip.transitionIn, outStart),
+        outStart, end: clip.end, easing: clip.easing, returning: clip.transitionOut > 0 })
+    }
+  }
+  cameraCache.set(clips, { inputs, duration, segments })
+  return segments
+}
+
+function cameraPosition(clips: CameraClip[], time: number, duration: number): Camera {
+  const plan = cameraPlan(clips, duration)
+  let lo = 0, hi = plan.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (plan[mid].start <= time) lo = mid + 1; else hi = mid }
+  return lo ? segmentValue(plan[lo - 1], time) : fullCamera
+}
+
+export function sampleFrame(project: EditorProject, time: number): FrameState {
+  const t = clamp(Number.isFinite(time) ? time : 0, 0, project.source.duration)
+  const pointer = project.trackVisibility?.motions === false ? originalPosition(project, t) : motionPosition(project, t)
+  const recorded = recordedCursor(project, t)
+  const pressed = new Set<string>()
+  let lastDown = -Infinity
+  for (const e of project.originalKeys) {
+    if (e.time > t) break
+    if (e.isDown) { pressed.add(e.key); lastDown = e.time } else {
+      pressed.delete(e.key)
+      // Older hooks could label a keydown as a chord and its release as the physical key.
+      for (const key of pressed) if (key.endsWith(`+${e.key}`)) pressed.delete(key)
+    }
+  }
+  const recentKeys = project.originalKeys.filter(e => e.isDown && e.time <= t && e.time > t - 0.8)
+  const keys = pressed.size ? [...pressed] : t - lastDown < 0.8 ? [...new Set(recentKeys.map(e => e.key))] : []
+  return {
+    cursor: { x: clamp(pointer.x), y: clamp(pointer.y), visible: project.cursor.visible && (project.cursor.shape !== 'system' || recorded.image?.visible !== false), state: recorded.state, image: recorded.image },
+    camera: project.trackVisibility?.cameras === false ? fullCamera : cameraPosition(project.cameras, t, project.source.duration),
+    clicks: project.trackVisibility?.clicks === false ? [] : project.clicks.filter(c => c.enabled && c.time <= t && t - c.time <= (project.cursor.clickEffects ?? defaultClickEffects())[c.button === 'right' ? 'right' : 'left'].duration),
+    keys: project.cursor.keyHints ? keys : [], annotations: project.trackVisibility?.annotations === false ? [] : project.annotations.filter(a => a.enabled && a.start <= t && t < a.end),
+  }
+}
+
+/** One composition path is used by both live preview and frame-based MP4 export. */
+export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSource, project: EditorProject, time: number,
+  width = ctx.canvas.width, height = ctx.canvas.height): void {
+  const frame = sampleFrame(project, time), camera = frame.camera
+  const sourceW = project.source.width / camera.zoom, sourceH = project.source.height / camera.zoom
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, width, height)
+  ctx.fillStyle = '#121319'; ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(video, camera.x * project.source.width - sourceW / 2, camera.y * project.source.height - sourceH / 2,
+    sourceW, sourceH, 0, 0, width, height)
+  const display = (p: Point) => ({ x: ((p.x - camera.x) * camera.zoom + 0.5) * width,
+    y: ((p.y - camera.y) * camera.zoom + 0.5) * height })
+  // Size scales with output resolution, independently of camera zoom, keeping the pointer easy to read.
+  const scale = width / 1920, size = project.cursor.size * scale
+  if (project.cursor.ripple) for (const click of frame.clicks) {
+    const effect = (project.cursor.clickEffects ?? defaultClickEffects())[click.button === 'right' ? 'right' : 'left']
+    if (!effect.enabled) continue
+    const at = display({ x: click.x, y: click.y }), progress = clamp((time - click.time) / effect.duration)
+    const radius = effect.size * scale * (effect.style === 'pulse' ? 0.5 + Math.sin(progress * Math.PI) * 0.5 : 0.3 + progress)
+    ctx.beginPath(); ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
+    ctx.strokeStyle = effect.color; ctx.fillStyle = effect.color; ctx.lineWidth = Math.max(1.5, 3 * scale); ctx.globalAlpha = (1 - progress) * effect.opacity
+    if (effect.style === 'filled') ctx.fill(); else ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+  if (frame.cursor.visible) {
+    const at = display(frame.cursor); ctx.save(); ctx.translate(at.x, at.y)
+    ctx.fillStyle = project.cursor.color; ctx.strokeStyle = '#111827'; ctx.lineWidth = Math.max(1, size / 15)
+    if (project.cursor.shadow) { ctx.shadowColor = '#00000099'; ctx.shadowBlur = size / 3; ctx.shadowOffsetY = size / 8 }
+    const recordedImage = frame.cursor.image && pointerImages.get(frame.cursor.image.image_data)
+    ctx.beginPath()
+    if (project.cursor.shape === 'system' && recordedImage && frame.cursor.image) {
+      const image = frame.cursor.image, factor = size / 28
+      ctx.drawImage(recordedImage, -image.hotspot_x * factor, -image.hotspot_y * factor, image.width * factor, image.height * factor)
+    }
+    else if (project.cursor.shape === 'system' && /^(i_?beam|text)$/.test(frame.cursor.state || '')) {
+      ctx.strokeStyle = project.cursor.color; ctx.lineWidth = Math.max(1, size / 12)
+      ctx.moveTo(0, -size / 2); ctx.lineTo(0, size / 2); ctx.moveTo(-size / 5, -size / 2); ctx.lineTo(size / 5, -size / 2); ctx.moveTo(-size / 5, size / 2); ctx.lineTo(size / 5, size / 2); ctx.stroke()
+    }
+    else if (project.cursor.shape === 'circle') { ctx.arc(0, 0, size / 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke() }
+    else if (project.cursor.shape === 'crosshair') {
+      ctx.moveTo(-size / 2, 0); ctx.lineTo(size / 2, 0); ctx.moveTo(0, -size / 2); ctx.lineTo(0, size / 2)
+      ctx.strokeStyle = project.cursor.color; ctx.lineWidth = size / 8; ctx.stroke()
+    } else {
+      ctx.moveTo(0, 0); ctx.lineTo(size * 0.08, size); ctx.lineTo(size * 0.35, size * 0.73)
+      ctx.lineTo(size * 0.55, size * 1.12); ctx.lineTo(size * 0.76, size); ctx.lineTo(size * 0.54, size * 0.63)
+      ctx.lineTo(size * 0.94, size * 0.59); ctx.closePath(); ctx.fill(); ctx.stroke()
+    }
+    ctx.restore()
+  }
+  for (const note of frame.annotations) drawAnnotation(ctx, note, display(note), width)
+  drawShortcutHint(ctx, frame.keys, project.cursor.keyHintStyle ?? 'dark', width, height)
+  ctx.restore()
+}
+
+/** Used by video preview, exported frames, and the style picker samples. */
+export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], style: ShortcutStyle, width: number, height: number): void {
+  const tokens = [...new Set(keys.flatMap(key => formatShortcut(key).split(' + ')).filter(Boolean))]
+  if (!tokens.length) return
+  ctx.save()
+  const scale = width / 1920, font = Math.max(12, 24 * scale), padding = Math.max(8, 18 * scale)
+  const boxH = Math.max(28, 48 * scale), gap = Math.max(4, 8 * scale), margin = Math.max(8, 24 * scale)
+  const available = Math.max(20, width - margin * 2), caps = style === 'keycaps-dark' || style === 'keycaps-light'
+  ctx.font = `600 ${font}px "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  const capWidth = (text: string) => Math.min(available, ctx.measureText(text).width + padding * 2)
+  const plusWidth = ctx.measureText('+').width + gap * 2
+  const rowWidth = (row: string[]) => caps ? row.reduce((sum, token) => sum + capWidth(token), 0) + Math.max(0, row.length - 1) * plusWidth
+    : Math.min(available, ctx.measureText(row.join(' + ')).width + padding * 2)
+  const rows: string[][] = [[]]
+  for (const token of tokens) {
+    const row = rows[rows.length - 1], candidate = [...row, token]
+    const natural = caps ? candidate.reduce((sum, key) => sum + capWidth(key), 0) + (candidate.length - 1) * plusWidth
+      : ctx.measureText(candidate.join(' + ')).width + padding * 2
+    if (row.length && natural > available) rows.push([token]); else row.push(token)
+  }
+  const top = Math.max(0, height - margin - rows.length * boxH - (rows.length - 1) * gap)
+  const roundedBox = (x: number, y: number, w: number, radius: number, fill: string, stroke?: string) => {
+    ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius); ctx.fillStyle = fill; ctx.fill()
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1, scale); ctx.stroke() }
+  }
+  rows.forEach((row, line) => {
+    const y = top + line * (boxH + gap), total = rowWidth(row)
+    if (!caps) {
+      if (style === 'dark') roundedBox((width - total) / 2, y, total, boxH / 2, '#111827e8')
+      ctx.fillStyle = '#ffffff'
+      if (style === 'minimal') { ctx.shadowColor = '#000000'; ctx.shadowBlur = Math.max(3, 5 * scale); ctx.shadowOffsetY = Math.max(1, scale) }
+      ctx.fillText(row.join(' + '), width / 2, y + boxH / 2, Math.max(1, available - padding * 2))
+    } else {
+      const light = style === 'keycaps-light'
+      let x = (width - total) / 2
+      row.forEach((token, index) => {
+        if (index) {
+          ctx.save(); ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#000000bb'; ctx.shadowBlur = Math.max(2, 3 * scale)
+          ctx.fillText('+', x + plusWidth / 2, y + boxH / 2); ctx.restore(); x += plusWidth
+        }
+        const w = capWidth(token)
+        roundedBox(x, y, w, Math.max(3, 5 * scale), light ? '#f4f6f9' : '#252b35', light ? '#b8c2cf' : '#626e80')
+        ctx.fillStyle = light ? '#202936' : '#f5f7fb'
+        ctx.fillText(token, x + w / 2, y + boxH / 2, Math.max(1, w - padding * 2)); x += w
+      })
+    }
+  })
+  ctx.restore()
+}
+
+function drawAnnotation(ctx: CanvasRenderingContext2D, note: AnnotationClip, at: Point, width: number) {
+  ctx.save(); ctx.font = `600 ${note.fontSize * width / 1920}px "Segoe UI", sans-serif`
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = note.color
+  ctx.shadowColor = '#000000'; ctx.shadowBlur = 5 * width / 1920
+  const lines = note.text.split('\n'), lineHeight = note.fontSize * width / 1920 * 1.3
+  lines.forEach((line, i) => ctx.fillText(line, at.x, at.y + (i - (lines.length - 1) / 2) * lineHeight))
+  ctx.restore()
+}

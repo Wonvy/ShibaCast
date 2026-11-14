@@ -178,15 +178,7 @@ import loader from '@monaco-editor/loader'
 import type { editor } from 'monaco-editor'
 import type { Preset } from '@/shared/types'
 import * as ipc from '@/shared/ipc'
-import { 
-  XMarkIcon, 
-  PencilIcon, 
-  ExclamationTriangleIcon, 
-  QueueListIcon, 
-  CodeBracketIcon,
-  PlusIcon,
-  TrashIcon
-} from '@heroicons/vue/24/outline'
+import { X as XMarkIcon, Pencil as PencilIcon, TriangleAlert as ExclamationTriangleIcon, ListOrdered as QueueListIcon, Code as CodeBracketIcon, Plus as PlusIcon, Trash2 as TrashIcon } from '@lucide/vue'
 import { open } from '@tauri-apps/plugin-dialog'
 
 const props = defineProps<{
@@ -1100,7 +1092,4 @@ onUnmounted(() => {
 
 .icon-xs { width: 14px; height: 14px; }
 .icon-sm { width: 16px; height: 16px; }
-
-.custom-scrollbar::-webkit-scrollbar { width: 6px; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
 </style>

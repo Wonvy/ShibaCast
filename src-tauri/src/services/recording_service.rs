@@ -1,974 +1,422 @@
 use crate::core::app_state::AppState;
-use crate::platform::mouse_hook::{create_mouse_hook, MouseEvent, MouseEventType, MouseHook};
-use crate::platform::keyboard_hook::{create_keyboard_hook, KeyEvent, KeyboardHook};
+use crate::platform::{keyboard_hook::create_keyboard_hook, mouse_hook::{create_mouse_hook, MouseEvent}};
 use serde::{Deserialize, Serialize};
-use std::process::{Child, Command};
-use std::sync::{Arc, Mutex};
-use std::path::PathBuf;
-use std::fs::File;
-use std::io::Write;
-use std::thread;
+use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, Command, Stdio},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager};
+#[path = "capture_audio.rs"] mod capture_audio;
+#[path = "cursor_capture.rs"] mod cursor_capture;
+use capture_audio::AudioRecording;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RecordingRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
-}
-
+pub struct RecordingRect { pub x: i32, pub y: i32, pub width: u32, pub height: u32 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum RecordingMode {
-    FullScreen,
-    Region(RecordingRect),
-    Window(String), // Window title or ID
+pub enum RecordingMode { FullScreen, Region(RecordingRect), Window(String) }
+#[derive(Debug, Clone, Serialize)]
+pub struct RecordingStatus { pub recording: bool, pub paused: bool, pub output_path: Option<String>, pub capture_rect: Option<RecordingRect>, pub busy: bool }
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CaptureMetadata {
+    width: u32, height: u32, fps: u32, cursor_baked: bool, capture_rect: RecordingRect,
+    duration: f64, coordinate_space: &'static str, audio_tracks: Vec<AudioTrack>, audio_wav_offset_ms: u64,
 }
-
-pub struct RecordingService {
-    #[allow(dead_code)]
-    app_state: AppState,
-    #[allow(dead_code)]
-    app_handle: AppHandle,
-    ffmpeg_process: Arc<Mutex<Option<Child>>>,
-    ffmpeg_stdin: Arc<Mutex<Option<std::process::ChildStdin>>>,
-    ffmpeg_path: PathBuf,
-    mouse_hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
-    mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
-    keyboard_hook: Arc<Mutex<Option<Box<dyn KeyboardHook>>>>,
-    keyboard_events: Arc<Mutex<Vec<KeyEvent>>>, // 键盘事件列表
-    recording_start_time: Arc<Mutex<Option<std::time::Instant>>>, // 录制开始时间（用于计算相对时间戳）
-    current_output_path: Arc<Mutex<Option<String>>>, // 当前录制的输出路径
-    current_recording_rect: Arc<Mutex<Option<RecordingRect>>>, // 当前录制的区域（用于坐标转换）
+#[derive(Debug, Clone, Serialize)]
+struct AudioTrack { label: String, path: String }
+#[derive(Debug, Clone, Serialize)]
+struct KeyboardEventJson { key: String, is_down: bool, timestamp_ms: u64 }
+struct ActiveRecording {
+    process: Child, output: PathBuf, origin: Instant, startup_ms: u64, running: Arc<AtomicBool>,
+    workers: Vec<JoinHandle<Result<(), String>>>, mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
+    keyboard_events: Arc<Mutex<Vec<KeyboardEventJson>>>, audio: Vec<AudioRecording>, metadata: CaptureMetadata,
+    diagnostics: Arc<Mutex<String>>, log_worker: Option<JoinHandle<()>>,
 }
-
+impl Drop for ActiveRecording {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::SeqCst);
+        if let Some(stdin) = self.process.stdin.as_mut() { let _ = stdin.write_all(b"q\n"); }
+        if self.process.try_wait().ok().flatten().is_none() { let _ = self.process.kill(); }
+        let _ = self.process.wait();
+        for worker in self.workers.drain(..) { let _ = worker.join(); }
+        self.audio.clear();
+        if let Some(worker) = self.log_worker.take() { let _ = worker.join(); }
+    }
+}
+pub struct RecordingService { ffmpeg_path: PathBuf, active: Mutex<Option<ActiveRecording>> }
 impl RecordingService {
-    pub fn new(app_state: AppState, app_handle: AppHandle) -> Self {
-        let ffmpeg_path = Self::find_ffmpeg_path(&app_handle);
-        
-        Self {
-            app_state,
-            app_handle,
-            ffmpeg_process: Arc::new(Mutex::new(None)),
-            ffmpeg_stdin: Arc::new(Mutex::new(None)),
-            ffmpeg_path,
-            mouse_hook: Arc::new(Mutex::new(None)),
-            mouse_events: Arc::new(Mutex::new(Vec::new())),
-            keyboard_hook: Arc::new(Mutex::new(None)),
-            keyboard_events: Arc::new(Mutex::new(Vec::new())),
-            recording_start_time: Arc::new(Mutex::new(None)),
-            current_output_path: Arc::new(Mutex::new(None)),
-            current_recording_rect: Arc::new(Mutex::new(None)),
+    pub fn get_recording_status(&self) -> Result<RecordingStatus, String> {
+        let mut guard = self.active.lock().map_err(|e| e.to_string())?;
+        if let Some(active) = guard.as_mut() {
+            if active.process.try_wait().map_err(|e| e.to_string())?.is_some() {
+                drop(guard);
+                if let Err(error) = self.stop_recording() { log::warn!("清理已退出的录制: {error}"); }
+                return Ok(RecordingStatus { recording: false, paused: false, output_path: None, capture_rect: None, busy: false });
+            }
+            return Ok(RecordingStatus { recording: true, paused: false, output_path: Some(active.output.to_string_lossy().into_owned()), capture_rect: Some(active.metadata.capture_rect.clone()), busy: false });
         }
+        Ok(RecordingStatus { recording: false, paused: false, output_path: None, capture_rect: None, busy: false })
     }
-
-    fn find_ffmpeg_path(app_handle: &AppHandle) -> PathBuf {
-        log::debug!("查找 FFmpeg 路径...");
-        
-        // 首先尝试使用项目内的 FFmpeg
-        // 获取资源目录或可执行文件目录
-        let resource_dir = app_handle.path().resource_dir().ok();
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|p| p.to_path_buf()));
-        
-        // 获取当前工作目录（开发模式下通常是项目根目录）
-        let current_dir = std::env::current_dir().ok();
-        
-        // 从当前工作目录查找（开发模式）
-        if let Some(dir) = &current_dir {
-            // 项目根目录下的 ffmpeg
-            let project_ffmpeg = dir.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-            if project_ffmpeg.exists() {
-                log::info!("找到 FFmpeg: {}", project_ffmpeg.display());
-                return project_ffmpeg;
-            }
-            
-            // src-tauri 目录下的 ffmpeg（如果从 src-tauri 运行）
-            let tauri_ffmpeg = dir.join("../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-            if tauri_ffmpeg.exists() {
-                log::info!("找到 FFmpeg: {}", tauri_ffmpeg.display());
-                return tauri_ffmpeg;
-            }
-        }
-        
-        // 从资源目录查找（发布模式）
-        if let Some(resource) = &resource_dir {
-            let resource_ffmpeg = resource.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-            if resource_ffmpeg.exists() {
-                log::info!("找到 FFmpeg: {}", resource_ffmpeg.display());
-                return resource_ffmpeg;
-            }
-        }
-        
-        // 从可执行文件目录查找（发布模式）
-        if let Some(exe) = &exe_dir {
-            let exe_ffmpeg = exe.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-            if exe_ffmpeg.exists() {
-                log::info!("找到 FFmpeg: {}", exe_ffmpeg.display());
-                return exe_ffmpeg;
-            }
-        }
-        
-        // 如果项目内找不到，使用系统 PATH 中的 ffmpeg
-        log::warn!("未找到项目内的 FFmpeg，将使用系统 PATH 中的 ffmpeg");
-        PathBuf::from("ffmpeg")
+    pub fn new(_app_state: AppState, app: AppHandle) -> Self {
+        let mut roots = vec![];
+        if let Ok(root) = std::env::current_dir() { roots.push(root.clone()); if let Some(parent) = root.parent() { roots.push(parent.to_path_buf()); } }
+        if let Ok(root) = app.path().resource_dir() { roots.push(root); }
+        if let Ok(exe) = std::env::current_exe() { if let Some(root) = exe.parent() { roots.push(root.to_path_buf()); } }
+        let ffmpeg_path = roots.iter().map(|r| r.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe")).find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("ffmpeg"));
+        Self { ffmpeg_path, active: Mutex::new(None) }
     }
-
-    pub fn start_recording(
-        &self,
-        mode: RecordingMode,
-        output_path: &str,
-        show_cursor: bool,
-        quality: Option<&str>,
-        screen_id: Option<u32>, // 多显示器支持：屏幕 ID
-        record_mouse: bool, // 是否记录鼠标事件
-        record_keyboard: bool, // 是否记录键盘事件
-        record_all_keys: bool, // 记录所有按键
-        record_modifier_keys_only: bool, // 仅记录组合键（如 Ctrl+C、Alt+Tab）
-        framerate: Option<&str>, // 帧率：30, 60, 24 等
-        encoder: Option<&str>, // 编码器：libx264, libx265, vp9 等
-        bitrate: Option<&str>, // 比特率：high, medium, low
-        audio: Option<&str>, // 音频：system, microphone, both, none
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        use std::fs;
-        use std::path::Path;
-        
-        // 根据质量设置确定 CRF 值
-        // CRF 值越低，质量越高，文件越大
-        // highest: 15-17, high: 18-22, medium: 23, low: 25-27, lowest: 28-30
-        let crf_value = match quality {
-            Some("highest") => {
-                log::info!("使用最高清晰度 (CRF 16)");
-                "16"
-            }
-            Some("high") => {
-                log::info!("使用高清晰度 (CRF 20)");
-                "20"
-            }
-            Some("medium") => {
-                log::info!("使用中等清晰度 (CRF 23)");
-                "23"
-            }
-            Some("low") => {
-                log::info!("使用低清晰度 (CRF 26)");
-                "26"
-            }
-            Some("lowest") => {
-                log::info!("使用最低清晰度 (CRF 30)");
-                "30"
-            }
-            _ => {
-                log::info!("使用默认清晰度 (CRF 23)");
-                "23" // 默认值
-            }
-        };
-        
-        log::info!("开始录制 - 模式: {:?}, 输出路径: {}, 显示光标: {}, 清晰度: CRF {}", mode, output_path, show_cursor, crf_value);
-        
-        // 记录区域录制的坐标信息（用于调试多显示器问题）
-        if let RecordingMode::Region(ref rect) = mode {
-            log::info!("区域录制坐标 - rect: x={}, y={}, width={}, height={}", rect.x, rect.y, rect.width, rect.height);
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_recording(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
+        quality: Option<&str>, screen_id: Option<u32>, record_mouse: bool, record_keyboard: bool,
+        record_all_keys: bool, record_modifier_keys_only: bool, framerate: Option<&str>,
+        encoder: Option<&str>, bitrate: Option<&str>, audio: Option<&str>, resolution: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+        self.get_recording_status()?;
+        let mut guard = self.active.lock().map_err(|e| e.to_string())?;
+        if guard.is_some() { return Err("录制正在进行中".into()); }
+        let fps = framerate.unwrap_or("30").parse::<u32>().map_err(|_| "帧率必须是 1–60 的整数")?;
+        if !(1..=60).contains(&fps) { return Err("帧率必须在 1–60 之间".into()); }
+        let audio_mode = audio.unwrap_or("none");
+        if !["none", "system", "microphone", "both"].contains(&audio_mode) { return Err("未知音频模式".into()); }
+        let rect = capture_rect(&mode, screen_id)?;
+        if rect.width < 2 || rect.height < 2 { return Err("录制区域至少为 2×2 像素".into()); }
+        let (width, height) = output_dimensions(&rect, resolution.unwrap_or("source"))?;
+        let encoder = encoder.unwrap_or("libx264");
+        if !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err("不支持该视频编码器".into()); }
+        let lossless = encoder == "ffv1" || encoder == "lossless";
+        let vp9 = encoder == "vp9" || encoder == "libvpx-vp9";
+        let mut output = PathBuf::from(output_path);
+        if !output.is_absolute() {
+            let cwd = std::env::current_dir()?;
+            let base = if cwd.ends_with("src-tauri") { cwd.parent().unwrap_or(&cwd) } else { &cwd };
+            output = base.join(output);
         }
-        
-        // 检查是否已有录制进程在运行
-        let mut process_guard = self.ffmpeg_process.lock()
-            .map_err(|e| {
-                log::error!("锁定 FFmpeg 进程失败: {}", e);
-                format!("Failed to lock ffmpeg process: {}", e)
-            })?;
-        if process_guard.is_some() {
-            log::warn!("录制已在进行中，无法启动新的录制");
-            return Err("Recording is already in progress".into());
-        }
-        
-        // 处理输出路径：如果是相对路径，转换为绝对路径
-        let output_path_buf = if Path::new(output_path).is_absolute() {
-            PathBuf::from(output_path)
-        } else {
-            // 相对路径：相对于当前工作目录或项目根目录
-            let current_dir = std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
-            
-            // 如果当前目录是 src-tauri，则使用上级目录
-            let base_dir = if current_dir.ends_with("src-tauri") {
-                current_dir.parent().unwrap_or(&current_dir).to_path_buf()
-            } else {
-                current_dir
-            };
-            
-            let full_path = base_dir.join(output_path);
-            log::debug!("相对路径转换为绝对路径: {} -> {}", output_path, full_path.display());
-            full_path
-        };
-        
-        let output_path_str = output_path_buf.to_string_lossy().to_string();
-        
-        // 确保输出目录存在
-        if let Some(parent) = output_path_buf.parent() {
-            fs::create_dir_all(parent)?;
-            log::debug!("输出目录已确保存在: {}", parent.display());
-        }
-        
-        // 检查 FFmpeg 是否可用
-        log::debug!("检查 FFmpeg 路径: {}", self.ffmpeg_path.display());
-        // 移除阻塞的 -version 检查，或者改为异步
-        // let ffmpeg_check = Command::new(&self.ffmpeg_path).arg("-version").output();
-        // if ffmpeg_check.is_err() { ... }
-        
-        let mut cmd = Command::new(&self.ffmpeg_path);
-        
-        // 添加通用参数：覆盖输出文件，显示警告和错误
-        cmd.args(&["-y", "-loglevel", "warning"]);
-        
-        match mode {
-            RecordingMode::FullScreen => {
-                #[cfg(target_os = "windows")]
-                {
-                    // 多显示器支持：如果指定了屏幕 ID，使用特定的显示器
-                    if let Some(_screen_id) = screen_id {
-                        // Windows gdigrab 不支持直接选择显示器
-                        // 需要使用 offset_x/offset_y 和 video_size 来指定显示器区域
-                        // 这里先使用 desktop，后续可以根据 screen_id 获取显示器信息并设置区域
-                        log::info!("录制指定显示器: {}", _screen_id);
-                        // TODO: 根据 screen_id 获取显示器信息并设置录制区域
-                    }
-                    let framerate_str = framerate.unwrap_or("30");
-                    cmd.args(&[
-                        "-f", "gdigrab",
-                        "-framerate", framerate_str,
-                        "-draw_mouse", if show_cursor { "1" } else { "0" },
-                        "-i", "desktop",
-                    ]);
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    let framerate_str = framerate.unwrap_or("30");
-                    cmd.args(&[
-                        "-f", "avfoundation",
-                        "-framerate", framerate_str,
-                        "-i", "1:0", // Screen 1, no audio
-                    ]);
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    let framerate_str = framerate.unwrap_or("30");
-                    cmd.args(&[
-                        "-f", "x11grab",
-                        "-framerate", framerate_str,
-                        "-i", ":0.0",
-                    ]);
-                }
-            }
-            RecordingMode::Region(ref rect) => {
-                #[cfg(target_os = "windows")]
-                {
-                    // 计算相对于主显示器的偏移
-                    let (offset_x, offset_y) = {
-                        use crate::platform::screen::create_screen_detector;
-                        if let Ok(screens) = create_screen_detector().get_screens() {
-                            if !screens.is_empty() {
-                                let primary_screen = screens.iter()
-                                    .find(|s| s.is_primary)
-                                    .or_else(|| screens.first());
-                                
-                                if let Some(primary) = primary_screen {
-                                    let offset_x = rect.x.saturating_sub(primary.x);
-                                    let offset_y = rect.y.saturating_sub(primary.y);
-                                    log::info!("gdigrab 坐标转换 - 全局坐标: ({}, {}), 主显示器位置: ({}, {}), offset: ({}, {})", 
-                                        rect.x, rect.y, primary.x, primary.y, offset_x, offset_y);
-                                    (offset_x, offset_y)
-                                } else {
-                                    let mut min_x = i32::MAX;
-                                    let mut min_y = i32::MAX;
-                                    for s in &screens {
-                                        min_x = min_x.min(s.x);
-                                        min_y = min_y.min(s.y);
-                                    }
-                                    let offset_x = rect.x.saturating_sub(min_x);
-                                    let offset_y = rect.y.saturating_sub(min_y);
-                                    log::warn!("未找到主显示器，使用虚拟桌面左上角 - 全局坐标: ({}, {}), 虚拟桌面原点: ({}, {}), offset: ({}, {})", 
-                                        rect.x, rect.y, min_x, min_y, offset_x, offset_y);
-                                    (offset_x, offset_y)
-                                }
-                            } else {
-                                (rect.x, rect.y)
-                            }
-                        } else {
-                            (rect.x, rect.y)
-                        }
-                    };
-
-                    let framerate_str = framerate.unwrap_or("30");
-                    // 使用 gdigrab（支持 Desktop Duplication）
-                    cmd.args(&[
-                        "-f", "gdigrab",
-                        "-framerate", framerate_str,
-                        "-draw_mouse", if show_cursor { "1" } else { "0" },
-                        "-offset_x", &offset_x.to_string(),
-                        "-offset_y", &offset_y.to_string(),
-                        "-video_size", &format!("{}x{}", rect.width, rect.height),
-                        "-i", "desktop",
-                    ]);
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    // macOS 需要使用不同的方法
-                    let framerate_str = framerate.unwrap_or("30");
-                    cmd.args(&[
-                        "-f", "avfoundation",
-                        "-framerate", framerate_str,
-                        "-i", "1:0",
-                        "-vf", &format!("crop={}:{}:{}:{}", rect.width, rect.height, rect.x, rect.y),
-                    ]);
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    let framerate_str = framerate.unwrap_or("30");
-                    cmd.args(&[
-                        "-f", "x11grab",
-                        "-framerate", framerate_str,
-                        "-s", &format!("{}x{}", rect.width, rect.height),
-                        "-i", &format!(":0.0+{},{}", rect.x, rect.y),
-                    ]);
-                }
-            }
-            RecordingMode::Window(_window_id) => {
-                // TODO: 实现窗口录制
-                // Windows: 使用 window_title 或 window_id
-                // macOS: 使用 window_id
-                // Linux: 使用 window_id
-                // 目前窗口录制功能尚未完全实现，暂时返回错误
-                return Err("Window recording not yet implemented".into());
-            }
-        }
-        
-        // 确定编码器和格式
-        let encoder_name = encoder.unwrap_or("libx264");
-        let framerate_str = framerate.unwrap_or("30");
-        let is_lossless = encoder_name == "ffv1" || encoder_name == "lossless";
-        
-        // 根据是否无损录制选择输出格式
-        let output_format = if is_lossless { "matroska" } else { "mp4" };
-        let output_ext = if is_lossless { "mkv" } else { "mp4" };
-        
-        // 检查输出路径扩展名，如果与格式不匹配则修改
-        let final_output_path = if output_path_str.ends_with(&format!(".{}", output_ext)) {
-            output_path_str.clone()
-        } else {
-            // 替换扩展名
-            let path_without_ext = output_path_str.rsplitn(2, '.').nth(1).unwrap_or(&output_path_str);
-            format!("{}.{}", path_without_ext, output_ext)
-        };
-        
-        // 添加编码参数
-        if is_lossless {
-            // 无损录制：FFV1 + RGB24
-            cmd.args(&[
-                "-c:v", "ffv1",              // FFV1 无损编码器
-                "-level", "3",                // FFV1 level 3（最高质量）
-                "-pix_fmt", "rgb24",          // RGB24 像素格式（无损）
-            ]);
-        } else {
-            // 普通录制
-            cmd.args(&[
-                "-c:v", encoder_name,        // 视频编码器（可配置）
-                "-preset", "ultrafast",      // 编码速度预设
-            ]);
-            
-            // 根据编码器选择质量参数
-            match encoder_name {
-                "libx264" | "libx265" => {
-                    // H.264/H.265 使用 CRF
-                    cmd.args(&["-crf", crf_value]);
-                }
-                "vp9" => {
-                    // VP9 使用 CRF（范围 0-63，值越低质量越高）
-                    let vp9_crf = match quality {
-                        Some("highest") => "15",
-                        Some("high") => "25",
-                        Some("medium") => "30",
-                        Some("low") => "35",
-                        Some("lowest") => "40",
-                        _ => "30",
-                    };
-                    cmd.args(&["-crf", vp9_crf]);
-                }
-                _ => {
-                    // 默认使用 CRF
-                    cmd.args(&["-crf", crf_value]);
-                }
-            }
-            
-            // 如果指定了比特率，使用比特率而不是 CRF（比特率优先级更高）
-            if let Some(bitrate_str) = bitrate {
-                let _bitrate_value = match bitrate_str {
-                    "high" => "8M",
-                    "medium" => "5M",
-                    "low" => "2M",
-                    _ => "5M",
-                };
-                log::info!("比特率设置: {} (当前使用 CRF 模式，比特率参数暂未应用)", _bitrate_value);
-            }
-            
-            cmd.args(&[
-                "-pix_fmt", "yuv420p",       // 像素格式（兼容性最好）
-            ]);
-        }
-        
-        // 音频处理
-        if is_lossless {
-            // 无损录制：FLAC 音频
-            if let Some(audio_mode) = audio {
-                match audio_mode {
-                    "none" => {
-                        // 不添加音频参数
-                    }
-                    "system" | "microphone" | "both" => {
-                        // 使用 FLAC 编码器
-                        // 注意：Windows 上需要单独捕获音频，这里先占位
-                        log::info!("音频模式: {} (无损录制使用 FLAC，暂未完全实现)", audio_mode);
-                        // TODO: 实现音频捕获和 FLAC 编码
-                    }
-                    _ => {}
-                }
-            }
-        } else {
-            // 普通录制的音频处理（原有逻辑）
-            if let Some(audio_mode) = audio {
-                match audio_mode {
-                    "none" => {
-                        // 不添加音频参数
-                    }
-                    _ => {
-                        // TODO: 实现音频捕获
-                        log::info!("音频模式: {} (暂未实现)", audio_mode);
-                    }
-                }
-            }
-        }
-        
-        cmd.args(&[
-            "-r", framerate_str,         // 输出帧率（可配置）
-        ]);
-        
-        if !is_lossless {
-            cmd.args(&[
-                "-movflags", "+faststart",    // 优化 MP4 文件，便于流式播放
-            ]);
-        }
-        
-        cmd.args(&[
-            "-f", output_format,         // 输出格式
-            &final_output_path,          // 输出路径
-        ]);
-        
-        // 音频处理
-        // audio 参数：system, microphone, both, none
-        // 目前 gdigrab 不支持音频捕获，需要单独处理
-        if let Some(audio_mode) = audio {
-            match audio_mode {
-                "none" => {
-                    // 不添加音频参数
-                }
-                _ => {
-                    // TODO: 实现音频捕获
-                    log::info!("音频模式: {} (暂未实现)", audio_mode);
-                }
-            }
-        }
-        
-        log::info!("FFmpeg 完整命令: {:?}", cmd);
-        
-        // 启动进程（需要捕获 stdin 以便后续发送退出信号）
-        log::info!("启动 FFmpeg 进程...");
-        cmd.stdin(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::piped());
-        
-        let mut process = cmd.spawn()
-            .map_err(|e| {
-                log::error!("启动 FFmpeg 失败: {}", e);
-                format!("Failed to start FFmpeg: {}. Make sure FFmpeg is installed and in PATH.", e)
-            })?;
-        
-        // 保存 stdin handle 以便后续发送退出信号
-        if let Some(stdin) = process.stdin.take() {
-            *self.ffmpeg_stdin.lock().unwrap() = Some(stdin);
-        }
-        
-        *process_guard = Some(process);
-        
-        // 确定最终输出路径（考虑格式修改）
-        let final_output_path_for_save = if is_lossless && !output_path_str.ends_with(".mkv") {
-            let path_without_ext = output_path_str.rsplitn(2, '.').nth(1).unwrap_or(&output_path_str);
-            format!("{}.mkv", path_without_ext)
-        } else {
-            output_path_str.clone()
-        };
-        
-        log::info!("录制已成功启动，输出文件: {}", final_output_path_for_save);
-        
-        // 保存当前输出路径和录制区域
+        if lossless { output.set_extension("mkv"); }
+        else if vp9 { output.set_extension("webm"); }
+        else if !matches!(output.extension().and_then(|x| x.to_str()), Some("mkv") | Some("mp4")) { output.set_extension("mp4"); }
+        if let Some(parent) = output.parent() { std::fs::create_dir_all(parent)?; }
+        let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
+        cmd.args(["-y", "-hide_banner", "-loglevel", "info", "-stats_period", "0.05", "-progress", "pipe:1"]);
+        #[cfg(target_os = "windows")]
         {
-            let mut path_guard = self.current_output_path.lock()
-                .map_err(|e| format!("Failed to lock output path: {}", e))?;
-            *path_guard = Some(final_output_path_for_save.clone());
-            
-            // 保存录制区域（用于坐标转换）
-            let mut rect_guard = self.current_recording_rect.lock()
-                .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
+            cmd.args(["-f", "gdigrab", "-framerate", &fps.to_string(), "-draw_mouse", if record_mouse { "0" } else if show_cursor { "1" } else { "0" }]);
             match &mode {
-                RecordingMode::Region(rect) => {
-                    *rect_guard = Some(rect.clone());
-                }
-                RecordingMode::FullScreen => {
-                    // 全屏录制时，获取整个虚拟桌面区域
-                    use crate::platform::screen::create_screen_detector;
-                    if let Ok(screens) = create_screen_detector().get_screens() {
-                        if !screens.is_empty() {
-                            let min_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
-                            let min_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
-                            let max_x = screens.iter().map(|s| s.x + s.width as i32).max().unwrap_or(1920);
-                            let max_y = screens.iter().map(|s| s.y + s.height as i32).max().unwrap_or(1080);
-                            *rect_guard = Some(RecordingRect {
-                                x: min_x,
-                                y: min_y,
-                                width: (max_x - min_x) as u32,
-                                height: (max_y - min_y) as u32,
-                            });
-                        }
-                    }
-                }
-                _ => {}
+                RecordingMode::Window(id) => { cmd.args(["-i", &format!("hwnd={id}")]); }
+                _ => { cmd.args(["-offset_x", &rect.x.to_string(), "-offset_y", &rect.y.to_string(), "-video_size", &format!("{}x{}", rect.width, rect.height), "-i", "desktop"]); }
             }
         }
-        
-        // 如果启用鼠标记录，启动鼠标钩子
+        #[cfg(not(target_os = "windows"))]
+        { let _ = mode; return Err("此录屏后端目前支持 Windows 10/11".into()); }
+        cmd.args(["-an", "-vf", &format!("scale={width}:{height}:flags=lanczos,setsar=1"), "-r", &fps.to_string()]);
+        let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
+        if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
+        else if vp9 { cmd.args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-crf", crf, "-b:v", "0", "-pix_fmt", "yuv420p"]); }
+        else {
+            cmd.args(["-c:v", encoder, "-preset", "ultrafast", "-crf", crf, "-pix_fmt", "yuv420p"]);
+            if let Some(value) = bitrate {
+                let maxrate = match value { "high" => "40M", "medium" => "25M", "low" => "12M", _ => return Err("未知比特率设置".into()) };
+                cmd.args(["-maxrate", maxrate, "-bufsize", "80M"]);
+            }
+        }
+        if output.extension().and_then(|s| s.to_str()) == Some("mp4") { cmd.args(["-movflags", "+faststart"]); }
+        cmd.arg(&output).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let origin = Instant::now();
+        let wall_origin = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64();
+        let process = cmd.spawn().map_err(|e| format!("无法启动 FFmpeg: {e}"))?;
+        let running = Arc::new(AtomicBool::new(true));
+        let mut recording = ActiveRecording { process, output: output.clone(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
+            mouse_events: Arc::new(Mutex::new(vec![])), keyboard_events: Arc::new(Mutex::new(vec![])), audio: vec![],
+            metadata: CaptureMetadata { width, height, fps, cursor_baked: !record_mouse && show_cursor, capture_rect: rect.clone(), duration: 0.0, coordinate_space: "output_pixels", audio_tracks: vec![], audio_wav_offset_ms: 0 },
+            diagnostics: Arc::new(Mutex::new(String::new())), log_worker: None };
+        let diagnostics = recording.diagnostics.clone();
+        let (capture_clock_tx, capture_clock_rx) = mpsc::sync_channel(1);
+        let stderr = recording.process.stderr.take().ok_or("FFmpeg 错误输出不可用")?;
+        recording.log_worker = Some(thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if let Some(startup_ms) = capture_start_offset(&line, wall_origin) { let _ = capture_clock_tx.try_send(startup_ms); }
+                log::debug!("FFmpeg: {line}");
+                if let Ok(mut text) = diagnostics.lock() { text.push_str(&line); text.push('\n'); if text.len() > 8192 { *text = text.chars().rev().take(4000).collect::<String>().chars().rev().collect(); } }
+            }
+        }));
+        let stdout = recording.process.stdout.take().ok_or("FFmpeg 进度输出不可用")?;
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        recording.workers.push(thread::spawn(move || {
+            let mut sent = false;
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if !sent { if let Some(us) = line.strip_prefix("out_time_us=").and_then(|s| s.parse::<u64>().ok()) {
+                    if us > 0 { let _ = ready_tx.send(()); sent = true; }
+                } }
+            }
+            Ok(())
+        }));
         if record_mouse {
-            self.start_mouse_recording(&final_output_path_for_save)?;
+            let mut hook = create_mouse_hook(); let offset = origin.elapsed().as_millis() as u64; hook.start()?;
+            let flag = running.clone(); let events = recording.mouse_events.clone();
+            let mouse_mode = mode.clone(); let mouse_rect = rect.clone();
+            recording.workers.push(thread::spawn(move || {
+                let mut cursor_sampler = cursor_capture::CursorSampler::default();
+                let mut last_cursor_poll = Instant::now() - Duration::from_millis(20);
+                loop {
+                    let mut pending: Vec<_> = hook.receiver().try_iter().collect();
+                    if last_cursor_poll.elapsed() >= Duration::from_millis(16) {
+                        if let Some(event) = cursor_sampler.sample((origin.elapsed().as_millis() as u64).saturating_sub(offset)) { pending.push(event); }
+                        last_cursor_poll = Instant::now();
+                    }
+                    for mut event in pending {
+                        event.timestamp += offset;
+                        let (origin_x, origin_y) = if let RecordingMode::Window(_) = &mouse_mode {
+                            // gdigrab follows a moved HWND; cursor coordinates must follow its client origin too.
+                            match capture_rect(&mouse_mode, None) { Ok(current) => (current.x, current.y), Err(_) => (mouse_rect.x, mouse_rect.y) }
+                        } else { (mouse_rect.x, mouse_rect.y) };
+                        event.x = ((event.x - origin_x) as f64 * width as f64 / mouse_rect.width as f64).round() as i32;
+                        event.y = ((event.y - origin_y) as f64 * height as f64 / mouse_rect.height as f64).round() as i32;
+                        events.lock().map_err(|e| e.to_string())?.push(event);
+                    }
+                    if !flag.load(Ordering::SeqCst) { break; } thread::sleep(Duration::from_millis(2));
+                }
+                hook.stop().map_err(|e| e.to_string())
+            }));
         }
-        
-        // 如果启用键盘记录，启动键盘钩子
         if record_keyboard {
-            self.start_keyboard_recording(&final_output_path_for_save, record_all_keys, record_modifier_keys_only)?;
+            let mut hook = create_keyboard_hook(); hook.start()?;
+            let flag = running.clone(); let events = recording.keyboard_events.clone();
+            recording.workers.push(thread::spawn(move || {
+                let mut pressed = std::collections::BTreeSet::new();
+                let mut displayed = std::collections::HashMap::new();
+                loop {
+                    while let Ok(event) = hook.receiver().try_recv() {
+                        let label = recorded_key_label(&event.key, event.is_down, record_all_keys || !record_modifier_keys_only, &mut pressed, &mut displayed);
+                        if let Some(label) = label {
+                            events.lock().map_err(|e| e.to_string())?.push(KeyboardEventJson { key: label, is_down: event.is_down, timestamp_ms: event.timestamp.saturating_duration_since(origin).as_millis() as u64 });
+                        }
+                    }
+                    if !flag.load(Ordering::SeqCst) { break; } thread::sleep(Duration::from_millis(2));
+                }
+                hook.stop().map_err(|e| e.to_string())
+            }));
         }
-        
-        Ok(())
-    }
-
-    fn start_mouse_recording(&self, output_path: &str) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("启动鼠标事件记录...");
-        
-        // 获取录制区域（用于坐标转换）
-        let recording_rect = {
-            let rect_guard = self.current_recording_rect.lock()
-                .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
-            rect_guard.clone()
+        if audio_mode == "system" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.system.wav", output.display())), true, origin)?); }
+        if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.microphone.wav", output.display())), false, origin)?); }
+        match ready_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(()) => (),
+            Err(error) => { let diagnostic = recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default(); return Err(format!("录屏未能产生视频帧: {error}\n{diagnostic}").into()); }
         };
-        
-        // 清空之前的事件
-        {
-            let mut events_guard = self.mouse_events.lock()
-                .map_err(|e| format!("Failed to lock mouse events: {}", e))?;
-            events_guard.clear();
-        }
-        
-        // 创建并启动鼠标钩子
-        let mut mouse_hook = create_mouse_hook();
-        mouse_hook.start()
-            .map_err(|e| format!("Failed to start mouse hook: {}", e))?;
-        
-        {
-            let mut hook_guard = self.mouse_hook.lock()
-                .map_err(|e| format!("Failed to lock mouse hook: {}", e))?;
-            *hook_guard = Some(mouse_hook);
-        }
-        
-        // 启动事件收集线程
-        let events = self.mouse_events.clone();
-        let hook = self.mouse_hook.clone();
-        let output_path = output_path.to_string();
-        
-        thread::spawn(move || {
-            use crate::platform::mouse_hook::DoubleClickDetector;
-            let mut double_click_detector = DoubleClickDetector::new();
-            
-            loop {
-                // 在循环内部获取 hook_guard 和 receiver
-                let event_opt = {
-                    let hook_guard = match hook.lock() {
-                        Ok(g) => g,
-                        Err(_) => break,
-                    };
-                    
-                    if let Some(ref h) = *hook_guard {
-                        // 在 hook_guard 生命周期内接收事件
-                        match h.receiver().try_recv() {
-                            Ok(event) => Some(event),
-                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                break;
-                            }
-                        }
-                    } else {
-                        break;
-                    }
-                };
-                
-                // 处理接收到的事件
-                if let Some(mut event) = event_opt {
-                    // 检测双击事件
-                    if matches!(event.event_type, MouseEventType::Click) {
-                        if let Some(double_click) = double_click_detector.process_click(&event) {
-                            // 替换为双击事件
-                            event = double_click;
-                        }
-                    }
-                    
-                    // 添加到事件列表
-                    if let Ok(mut events_guard) = events.lock() {
-                        events_guard.push(event);
-                    }
-                } else {
-                    // 没有事件，短暂休眠
-                    thread::sleep(std::time::Duration::from_millis(10));
-                }
-            }
-            
-            // 保存事件到文件（转换坐标为相对于录制区域的坐标）
-            if let Ok(events_guard) = events.lock() {
-                let mouse_events_path = format!("{}.mouse.json", output_path);
-                
-                // 转换坐标：将绝对坐标转换为相对于录制区域的坐标
-                let converted_events: Vec<MouseEvent> = if let Some(ref rect) = recording_rect {
-                    events_guard.iter().map(|event| {
-                        let mut converted = event.clone();
-                        // 转换为相对于录制区域的坐标
-                        converted.x = event.x - rect.x;
-                        converted.y = event.y - rect.y;
-                        converted
-                    }).collect()
-                } else {
-                    // 如果没有录制区域信息，保持原坐标
-                    events_guard.clone()
-                };
-                
-                if let Ok(mut file) = File::create(&mouse_events_path) {
-                    let json = serde_json::to_string_pretty(&converted_events)
-                        .unwrap_or_else(|_| "[]".to_string());
-                    let _ = file.write_all(json.as_bytes());
-                    log::info!("鼠标事件已保存到: {} (坐标已转换为相对于录制区域)", mouse_events_path);
-                }
-            }
-        });
-        
+        // gdigrab timestamps packets with av_gettime(). Its input start timestamp
+        // identifies the first captured frame even when probing/encoding buffers
+        // frames for hundreds of ms before reporting the first output progress.
+        recording.startup_ms = capture_clock_rx.recv_timeout(Duration::from_secs(1))
+            .map_err(|_| "无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步")?;
+        if let Some(status) = recording.process.try_wait()? { return Err(format!("FFmpeg 提前退出: {status}\n{}", recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
+        recording.metadata.audio_wav_offset_ms = recording.startup_ms;
+        recording.metadata.audio_tracks = recording.audio.iter().map(|a| AudioTrack { label: a.label.clone(), path: a.path.clone() }).collect();
+        write_json(&format!("{}.capture.json", output.display()), &recording.metadata)?;
+        *guard = Some(recording);
         Ok(())
     }
-
-    fn stop_mouse_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("停止鼠标事件记录...");
-        
-        let mut hook_guard = self.mouse_hook.lock()
-            .map_err(|e| format!("Failed to lock mouse hook: {}", e))?;
-        
-        if let Some(mut hook) = hook_guard.take() {
-            hook.stop()
-                .map_err(|e| format!("Failed to stop mouse hook: {}", e))?;
-            log::info!("鼠标钩子已停止");
-            
-            // 等待一下让事件收集线程有时间保存文件
-            thread::sleep(std::time::Duration::from_millis(500));
-            
-            // 保存事件到文件
-            let events_guard = self.mouse_events.lock()
-                .map_err(|e| format!("Failed to lock mouse events: {}", e))?;
-            if !events_guard.is_empty() {
-                // 获取输出路径（从 FFmpeg 进程信息中获取，这里简化处理）
-                log::info!("鼠标事件记录已停止，共记录 {} 个事件", events_guard.len());
-            }
-        }
-        
-        Ok(())
-    }
-
-    fn start_keyboard_recording(
-        &self,
-        output_path: &str,
-        record_all_keys: bool,
-        record_modifier_keys_only: bool,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("启动键盘事件记录... (所有按键: {}, 仅组合键: {})", record_all_keys, record_modifier_keys_only);
-        
-        // 清空之前的事件
-        {
-            let mut events_guard = self.keyboard_events.lock()
-                .map_err(|e| format!("Failed to lock keyboard events: {}", e))?;
-            events_guard.clear();
-        }
-        
-        // 创建并启动键盘钩子
-        let mut keyboard_hook = create_keyboard_hook();
-        keyboard_hook.start()
-            .map_err(|e| format!("Failed to start keyboard hook: {}", e))?;
-        
-        {
-            let mut hook_guard = self.keyboard_hook.lock()
-                .map_err(|e| format!("Failed to lock keyboard hook: {}", e))?;
-            *hook_guard = Some(keyboard_hook);
-        }
-        
-        // 获取录制开始时间
-        let start_time = {
-            let start_time_guard = self.recording_start_time.lock()
-                .map_err(|e| format!("Failed to lock recording start time: {}", e))?;
-            start_time_guard.unwrap_or_else(|| std::time::Instant::now())
-        };
-        
-        // 启动事件收集线程
-        let events = self.keyboard_events.clone();
-        let hook = self.keyboard_hook.clone();
-        let output_path = output_path.to_string();
-        let record_all_keys = record_all_keys;
-        let record_modifier_keys_only = record_modifier_keys_only;
-        
-        // 辅助键列表（移动到线程中）
-        let modifier_keys: Vec<&'static str> = vec!["ControlLeft", "ControlRight", "AltLeft", "AltRight", 
-                                  "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight",
-                                  "WinLeft", "WinRight"];
-        
-        thread::spawn(move || {
-            // 在线程内部定义闭包，使用 move 关键字捕获 modifier_keys
-            let is_modifier_key = move |key: &str| -> bool {
-                modifier_keys.iter().any(|&m| key.starts_with(m))
-            };
-            
-            // 跟踪当前按下的键（用于检测组合键）
-            let mut pressed_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
-            
-            loop {
-                let event_opt = {
-                    let hook_guard = match hook.lock() {
-                        Ok(g) => g,
-                        Err(_) => break,
-                    };
-                    
-                    if let Some(ref h) = *hook_guard {
-                        match h.receiver().try_recv() {
-                            Ok(event) => Some(event),
-                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                break;
-                            }
-                        }
-                    } else {
-                        break;
-                    }
-                };
-                
-                if let Some(event) = event_opt {
-                    // 根据设置过滤事件（在更新集合之前检查，以便正确判断组合键）
-                    let should_record = if record_modifier_keys_only {
-                        // 记录组合键：只记录包含辅助键的组合键（如 Ctrl+C, Alt+Tab）
-                        // 不记录单独的辅助键按下（如单独按 Ctrl）
-                        if event.is_down {
-                            let is_mod = is_modifier_key(&event.key);
-                            if is_mod {
-                                // 辅助键按下：检查是否有其他非辅助键已经按下（形成组合键）
-                                // 如果有非辅助键按下，则记录（组合键）
-                                // 如果只有辅助键，则不记录（单独按辅助键）
-                                pressed_keys.iter().any(|k| k != &event.key && !is_modifier_key(k))
-                            } else {
-                                // 非辅助键按下：检查是否有辅助键已经按下
-                                // 如果有辅助键按下，则记录（组合键）
-                                pressed_keys.iter().any(|k| is_modifier_key(k))
-                            }
-                        } else {
-                            // 释放键：如果释放前是组合键的一部分，记录释放事件
-                            // 检查释放前是否同时有辅助键和非辅助键按下（形成组合键）
-                            let has_modifier = pressed_keys.iter().any(|k| is_modifier_key(k));
-                            let has_non_modifier = pressed_keys.iter().any(|k| !is_modifier_key(k));
-                            has_modifier && has_non_modifier
-                        }
-                    } else if record_all_keys {
-                        true
-                    } else {
-                        // 默认：记录所有按键（如果两个选项都未选中，默认记录所有）
-                        true
-                    };
-                    
-                    // 更新按下的键集合
-                    if event.is_down {
-                        pressed_keys.insert(event.key.clone());
-                    } else {
-                        pressed_keys.remove(&event.key);
-                    }
-                    
-                    if should_record {
-                        if let Ok(mut events_guard) = events.lock() {
-                            events_guard.push(event);
-                        }
-                    }
-                } else {
-                    thread::sleep(std::time::Duration::from_millis(10));
-                }
-            }
-            
-            // 保存事件到文件
-            if let Ok(events_guard) = events.lock() {
-                let keyboard_events_path = format!("{}.keyboard.json", output_path);
-                
-                // 转换为可序列化的格式
-                #[derive(Serialize)]
-                struct KeyboardEventJson {
-                    key: String,
-                    is_down: bool,
-                    timestamp_ms: u64,
-                }
-                
-                let converted_events: Vec<KeyboardEventJson> = events_guard.iter().map(|event| {
-                    let relative_time = event.timestamp.duration_since(start_time).as_millis() as u64;
-                    KeyboardEventJson {
-                        key: event.key.clone(),
-                        is_down: event.is_down,
-                        timestamp_ms: relative_time,
-                    }
-                }).collect();
-                
-                if let Ok(mut file) = File::create(&keyboard_events_path) {
-                    let json = serde_json::to_string_pretty(&converted_events)
-                        .unwrap_or_else(|_| "[]".to_string());
-                    let _ = file.write_all(json.as_bytes());
-                    log::info!("键盘事件已保存到: {}", keyboard_events_path);
-                }
-            }
-        });
-        
-        Ok(())
-    }
-
-    fn stop_keyboard_recording(&self) -> Result<(), Box<dyn std::error::Error>> {
-        log::info!("停止键盘事件记录...");
-        
-        let mut hook_guard = self.keyboard_hook.lock()
-            .map_err(|e| format!("Failed to lock keyboard hook: {}", e))?;
-        
-        if let Some(mut hook) = hook_guard.take() {
-            hook.stop()
-                .map_err(|e| format!("Failed to stop keyboard hook: {}", e))?;
-            log::info!("键盘钩子已停止");
-            
-            // 等待一下让事件收集线程有时间保存文件
-            thread::sleep(std::time::Duration::from_millis(500));
-            
-            let events_guard = self.keyboard_events.lock()
-                .map_err(|e| format!("Failed to lock keyboard events: {}", e))?;
-            if !events_guard.is_empty() {
-                log::info!("键盘事件记录已停止，共记录 {} 个事件", events_guard.len());
-            }
-        }
-        
-        Ok(())
-    }
-
     pub fn stop_recording(&self) -> Result<String, Box<dyn std::error::Error>> {
-        use std::io::Write;
-        
-        log::info!("停止录制...");
-        
-        // 获取当前输出路径
-        let output_path = {
-            let path_guard = self.current_output_path.lock()
-                .map_err(|e| format!("Failed to lock output path: {}", e))?;
-            path_guard.clone()
-        };
-        
-        // 停止鼠标记录
-        self.stop_mouse_recording()?;
-        self.stop_keyboard_recording()?;
-        
-        // 先尝试通过 stdin 发送 'q' 命令让 FFmpeg 优雅退出
-        {
-            let mut stdin_guard = self.ffmpeg_stdin.lock()
-                .map_err(|e| format!("Failed to lock ffmpeg stdin: {}", e))?;
-            if let Some(mut stdin) = stdin_guard.take() {
-                // 发送 'q' 命令让 FFmpeg 优雅退出并完成文件写入
-                if let Err(e) = stdin.write_all(b"q") {
-                    log::warn!("发送退出命令失败: {}", e);
-                } else {
-                    if let Err(e) = stdin.flush() {
-                        log::warn!("刷新 stdin 失败: {}", e);
-                    } else {
-                        log::info!("已发送退出命令给 FFmpeg，等待进程结束...");
-                    }
-                }
-            }
+        let Some(mut recording) = self.active.lock().map_err(|e| e.to_string())?.take() else { return Ok(String::new()); };
+        recording.running.store(false, Ordering::SeqCst);
+        let duration = recording.origin.elapsed().as_secs_f64() - recording.startup_ms as f64 / 1000.0;
+        if let Some(mut stdin) = recording.process.stdin.take() { let _ = stdin.write_all(b"q\n"); let _ = stdin.flush(); }
+        let deadline = Instant::now() + Duration::from_secs(20); let mut errors = vec![];
+        loop {
+            if let Some(status) = recording.process.try_wait()? { if !status.success() { errors.push(format!("FFmpeg 录制失败: {status}")); } break; }
+            if Instant::now() > deadline { let _ = recording.process.kill(); let _ = recording.process.wait(); errors.push("录屏结束超时，源文件可能未完成写入".into()); break; }
+            thread::sleep(Duration::from_millis(25));
         }
-        
-        let mut process_guard = self.ffmpeg_process.lock()
-            .map_err(|e| {
-                log::error!("锁定 FFmpeg 进程失败: {}", e);
-                format!("Failed to lock ffmpeg process: {}", e)
-            })?;
-        
-        if let Some(mut process) = process_guard.take() {
-            // 等待进程结束（最多等待 5 秒，给 FFmpeg 足够时间完成文件写入）
-            let start = std::time::Instant::now();
-            let timeout = std::time::Duration::from_secs(5);
-            
-            loop {
-                match process.try_wait() {
-                    Ok(Some(status)) => {
-                        log::info!("FFmpeg 进程已正常结束，退出码: {:?}", status.code());
-                        break;
-                    }
-                    Ok(None) => {
-                        // 进程还在运行
-                        if start.elapsed() > timeout {
-                            log::warn!("等待 FFmpeg 超时（{}秒），强制终止进程", timeout.as_secs());
-                            if let Err(e) = process.kill() {
-                                log::error!("强制终止 FFmpeg 进程失败: {}", e);
-                            } else {
-                                let _ = process.wait();
-                                log::warn!("FFmpeg 进程已强制终止，文件可能不完整");
-                            }
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                    }
-                    Err(e) => {
-                        log::warn!("检查 FFmpeg 进程状态失败: {}", e);
-                        // 如果检查失败，尝试强制终止
-                        if let Err(kill_err) = process.kill() {
-                            log::error!("强制终止 FFmpeg 进程失败: {}", kill_err);
-                        } else {
-                            let _ = process.wait();
-                        }
-                        break;
-                    }
-                }
-            }
-            
-            log::info!("录制已停止");
-            
-            // 清除保存的输出路径和录制区域
-            {
-                let mut path_guard = self.current_output_path.lock()
-                    .map_err(|e| format!("Failed to lock output path: {}", e))?;
-                *path_guard = None;
-                
-                let mut rect_guard = self.current_recording_rect.lock()
-                    .map_err(|e| format!("Failed to lock recording rect: {}", e))?;
-                *rect_guard = None;
-            }
-            
-            // 返回输出路径
-            if let Some(path) = output_path {
-                return Ok(path);
-            }
-        } else {
-            log::warn!("没有正在运行的录制进程");
+        for worker in recording.workers.drain(..) { match worker.join() { Ok(Ok(())) => (), Ok(Err(error)) => errors.push(error), Err(_) => errors.push("事件采集线程异常退出".into()) } }
+        for track in &mut recording.audio { if let Err(error) = track.stop() { errors.push(format!("{}: {error}", track.label)); } }
+        if let Some(worker) = recording.log_worker.take() { let _ = worker.join(); }
+        recording.metadata.duration = duration.max(0.0);
+        let all_events = recording.mouse_events.lock().map_err(|e| e.to_string())?;
+        let mut mouse_events: Vec<_> = all_events.iter().filter(|e| e.timestamp >= recording.startup_ms).map(|event| {
+            let mut event = event.clone(); event.timestamp -= recording.startup_ms; event
+        }).collect();
+        if let Some(mut initial) = all_events.iter().rev().find(|e| e.timestamp < recording.startup_ms && e.cursor_image.is_some()).cloned() {
+            initial.timestamp = 0; mouse_events.insert(0, initial);
         }
-        Ok("".to_string())
+        mouse_events.sort_by_key(|e| e.timestamp);
+        let keyboard_events: Vec<_> = recording.keyboard_events.lock().map_err(|e| e.to_string())?.iter().filter(|e| e.timestamp_ms >= recording.startup_ms).cloned().map(|mut e| { e.timestamp_ms -= recording.startup_ms; e }).collect();
+        write_json(&format!("{}.mouse.json", recording.output.display()), &mouse_events)?;
+        write_json(&format!("{}.keyboard.json", recording.output.display()), &keyboard_events)?;
+        write_json(&format!("{}.capture.json", recording.output.display()), &recording.metadata)?;
+        if !recording.audio.is_empty() && errors.is_empty() { if let Err(error) = self.mux_audio(&recording) { errors.push(error); } }
+        if !errors.is_empty() { return Err(format!("{}\n源视频和事件已保留: {}\n{}", errors.join("\n"), recording.output.display(), recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
+        Ok(recording.output.to_string_lossy().into_owned())
+    }
+    fn mux_audio(&self, recording: &ActiveRecording) -> Result<(), String> {
+        let extension = recording.output.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+        let temporary = recording.output.with_extension(format!("mux.{extension}"));
+        let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
+        cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&recording.output);
+        for track in &recording.audio { cmd.args(["-ss", &format!("{:.6}", recording.startup_ms as f64 / 1000.0), "-i"]).arg(&track.path); }
+        cmd.args(["-map", "0:v:0", "-c:v", "copy"]);
+        for (index, track) in recording.audio.iter().enumerate() { cmd.args(["-map", &format!("{}:a:0", index + 1), &format!("-metadata:s:a:{index}"), &format!("title={}", track.label)]); }
+        cmd.args(["-c:a", if extension == "webm" { "libopus" } else if extension == "mkv" { "flac" } else { "aac" }, "-t", &format!("{:.6}", recording.metadata.duration)]);
+        if extension == "mp4" { cmd.args(["-movflags", "+faststart"]); }
+        let result = cmd.arg(&temporary).output().map_err(|e| format!("音轨合并失败: {e}"))?;
+        if !result.status.success() { return Err(format!("音轨合并失败，独立 WAV 源已保留: {}", String::from_utf8_lossy(&result.stderr))); }
+        std::fs::rename(&temporary, &recording.output).map_err(|e| format!("无法替换已合并的录屏: {e}"))
+    }
+}
+fn capture_start_offset(line: &str, wall_origin: f64) -> Option<u64> {
+    if !line.contains("Duration:") { return None; }
+    let value = line.split("start:").nth(1)?.split(',').next()?.trim().parse::<f64>().ok()?;
+    let offset = value - wall_origin;
+    if !offset.is_finite() || !(-0.01..=60.0).contains(&offset) { return None; }
+    Some((offset.max(0.0) * 1000.0).round() as u64)
+}
+// Modifiers are meaningful operations themselves (Shift drawing, Alt dragging,
+// Ctrl selection); retain their pairs even in shortcut-only recording mode.
+fn recorded_key_label(key: &str, down: bool, all_keys: bool, pressed: &mut std::collections::BTreeSet<String>, displayed: &mut std::collections::HashMap<String, String>) -> Option<String> {
+    if !down { pressed.remove(key); return displayed.remove(key); }
+    if !pressed.insert(key.to_string()) { return None; }
+    let modifiers: Vec<_> = pressed.iter().filter(|k| is_modifier(k)).cloned().collect();
+    let label = if is_modifier(key) { key.to_string() }
+        else if !modifiers.is_empty() { modifiers.into_iter().chain(std::iter::once(key.to_string())).collect::<Vec<_>>().join("+") }
+        else if all_keys { key.to_string() }
+        else { return None; };
+    displayed.insert(key.to_string(), label.clone());
+    Some(label)
+}
+
+fn is_modifier(key: &str) -> bool { ["Control", "Ctrl", "Alt", "Shift", "Meta", "Win"].iter().any(|prefix| key.starts_with(prefix)) }
+fn write_json(path: &str, value: &impl Serialize) -> Result<(), Box<dyn std::error::Error>> {
+    let temporary = format!("{path}.tmp"); std::fs::write(&temporary, serde_json::to_vec_pretty(value)?)?; std::fs::rename(&temporary, path)?; Ok(())
+}
+fn hide_console(command: &mut Command) {
+    #[cfg(target_os = "windows")] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    #[cfg(not(target_os = "windows"))] let _ = command;
+}
+fn output_dimensions(rect: &RecordingRect, resolution: &str) -> Result<(u32, u32), String> {
+    if resolution == "source" { return Ok((rect.width / 2 * 2, rect.height / 2 * 2)); }
+    let (mut max_width, mut max_height) = match resolution { "1080p" => (1920, 1080), "1440p" | "2k" => (2560, 1440), "2160p" | "4k" => (3840, 2160), _ => return Err("未知录制分辨率".into()) };
+    if rect.height > rect.width { std::mem::swap(&mut max_width, &mut max_height); }
+    let scale = (max_width as f64 / rect.width as f64).min(max_height as f64 / rect.height as f64);
+    let width = ((rect.width as f64 * scale / 2.0).round() as u32 * 2).max(2).min(max_width);
+    let height = ((rect.height as f64 * scale / 2.0).round() as u32 * 2).max(2).min(max_height);
+    Ok((width, height))
+}
+fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<RecordingRect, Box<dyn std::error::Error>> {
+    match mode {
+        RecordingMode::Region(rect) => {
+            let screens = crate::platform::screen::create_screen_detector().get_screens()?;
+            if screens.is_empty() { return Err("未检测到显示器".into()); }
+            let left = screens.iter().map(|s| s.x as i64).min().unwrap();
+            let top = screens.iter().map(|s| s.y as i64).min().unwrap();
+            let right = screens.iter().map(|s| s.x as i64 + s.width as i64).max().unwrap();
+            let bottom = screens.iter().map(|s| s.y as i64 + s.height as i64).max().unwrap();
+            let x = (rect.x as i64).max(left); let y = (rect.y as i64).max(top);
+            let r = (rect.x as i64 + rect.width as i64).min(right); let b = (rect.y as i64 + rect.height as i64).min(bottom);
+            if r - x < 2 || b - y < 2 { return Err("选择区域不在显示器范围内，请重新选择".into()); }
+            Ok(RecordingRect { x: x as i32, y: y as i32, width: (r - x) as u32, height: (b - y) as u32 })
+        }
+        RecordingMode::FullScreen => {
+            let screens = crate::platform::screen::create_screen_detector().get_screens()?;
+            if screens.is_empty() { return Err("未检测到显示器".into()); }
+            if let Some(id) = screen_id { let s = screens.iter().find(|s| s.id == id).ok_or("选择的显示器已断开连接")?; return Ok(RecordingRect { x: s.x, y: s.y, width: s.width, height: s.height }); }
+            let x = screens.iter().map(|s| s.x).min().unwrap(); let y = screens.iter().map(|s| s.y).min().unwrap();
+            let right = screens.iter().map(|s| s.x + s.width as i32).max().unwrap(); let bottom = screens.iter().map(|s| s.y + s.height as i32).max().unwrap();
+            Ok(RecordingRect { x, y, width: (right - x) as u32, height: (bottom - y) as u32 })
+        }
+        RecordingMode::Window(id) => {
+            #[cfg(target_os = "windows")] unsafe {
+                use windows::Win32::{Foundation::{HWND, POINT, RECT}, UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow}, Graphics::Gdi::ClientToScreen};
+                let hwnd = HWND(id.parse::<isize>().map_err(|_| "窗口 ID 无效")?);
+                if !IsWindow(hwnd).as_bool() || IsIconic(hwnd).as_bool() { return Err("目标窗口已关闭或最小化".into()); }
+                let mut rect = RECT::default(); GetClientRect(hwnd, &mut rect)?;
+                let mut origin = POINT::default(); if !ClientToScreen(hwnd, &mut origin).as_bool() { return Err("无法确定窗口坐标".into()); }
+                Ok(RecordingRect { x: origin.x, y: origin.y, width: (rect.right - rect.left).max(0) as u32, height: (rect.bottom - rect.top).max(0) as u32 })
+            }
+            #[cfg(not(target_os = "windows"))] { let _ = id; Err("窗口录制目前仅支持 Windows".into()) }
+        }
+    }
+}
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test]
+    fn shortcut_filter_keeps_modifier_pairs_and_suppresses_repeat() {
+        let mut pressed = std::collections::BTreeSet::new();
+        let mut displayed = std::collections::HashMap::new();
+        for modifier in ["ControlLeft", "ShiftRight", "AltLeft", "MetaRight"] {
+            assert_eq!(recorded_key_label(modifier, true, false, &mut pressed, &mut displayed), Some(modifier.into()));
+            assert_eq!(recorded_key_label(modifier, true, false, &mut pressed, &mut displayed), None);
+            let chord = format!("{modifier}+C");
+            assert_eq!(recorded_key_label("C", true, false, &mut pressed, &mut displayed), Some(chord.clone()));
+            // Releasing the modifier first must still pair the chord's release.
+            assert_eq!(recorded_key_label(modifier, false, false, &mut pressed, &mut displayed), Some(modifier.into()));
+            assert_eq!(recorded_key_label("C", false, false, &mut pressed, &mut displayed), Some(chord));
+        }
+        assert_eq!(recorded_key_label("A", true, false, &mut pressed, &mut displayed), None);
+        assert_eq!(recorded_key_label("A", false, false, &mut pressed, &mut displayed), None);
+        assert!(pressed.is_empty()); assert!(displayed.is_empty());
+        assert_eq!(recorded_key_label("ControlLeft", true, true, &mut pressed, &mut displayed), Some("ControlLeft".into()));
+        assert_eq!(recorded_key_label("C", true, true, &mut pressed, &mut displayed), Some("ControlLeft+C".into()));
     }
 
+    #[test] fn capture_clock_uses_input_timestamp_not_delayed_encoder_progress() {
+        let line = "  Duration: N/A, start: 1793638430.042519, bitrate: 3945 kb/s";
+        assert_eq!(capture_start_offset(line, 1793638430.0), Some(43));
+        assert_eq!(capture_start_offset("out_time_us=33333", 1793638430.0), None);
+        assert_eq!(capture_start_offset("Duration: N/A, start: NaN, bitrate: 0", 0.0), None);
+        assert_eq!(capture_start_offset(line, 0.0), None);
+    }
+    #[test] fn resolution_preserves_aspect_and_has_even_dimensions() {
+        let rect = RecordingRect { x: -1920, y: 30, width: 1921, height: 1081 };
+        assert_eq!(output_dimensions(&rect, "source").unwrap(), (1920, 1080));
+        assert_eq!(output_dimensions(&rect, "2160p").unwrap(), (3838, 2160));
+        assert!(output_dimensions(&rect, "made-up").is_err());
+        let ultrawide = RecordingRect { x: 0, y: 0, width: 2560, height: 1080 };
+        assert_eq!(output_dimensions(&ultrawide, "4k").unwrap(), (3840, 1620));
+        let portrait = RecordingRect { x: 0, y: 0, width: 1080, height: 1920 };
+        assert_eq!(output_dimensions(&portrait, "1080p").unwrap(), (1080, 1920));
+    }
+    #[test]
+    #[cfg(target_os = "windows")]
+    #[ignore = "requires a real Windows desktop and default audio endpoint"]
+    fn native_recording_recovers_from_failed_start_duplicate_stop_and_dead_process() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe"), active: Mutex::new(None) };
+        let screens = crate::platform::screen::create_screen_detector().get_screens().unwrap();
+        let x = screens.iter().map(|s| s.x).min().unwrap(); let y = screens.iter().map(|s| s.y).min().unwrap();
+        let max_x = screens.iter().map(|s| s.x + s.width as i32).max().unwrap();
+        let folder = std::env::temp_dir().join(format!("shibacast-capture-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("capture.mp4");
+        let start = |rect: RecordingRect, path: &Path, audio| service.start_recording(RecordingMode::Region(rect), &path.to_string_lossy(), false, Some("high"), None, true, true, false, true, Some("30"), Some("libx264"), None, Some(audio), Some("source"));
+        let outside = RecordingRect { x: max_x + 32, y, width: 64, height: 64 };
+        assert!(start(outside, &output, "none").is_err());
+        assert!(!service.get_recording_status().unwrap().recording);
+        let rect = RecordingRect { x: x - 8, y: y - 8, width: 72, height: 72 };
+        start(rect.clone(), &output, "system").unwrap();
+        let status = service.get_recording_status().unwrap();
+        assert!(status.recording);
+        let actual = status.capture_rect.unwrap();
+        assert_eq!((actual.x, actual.y, actual.width, actual.height), (x, y, 64, 64));
+        assert!(start(rect.clone(), &output, "none").unwrap_err().to_string().contains("进行中"));
+        thread::sleep(Duration::from_millis(350));
+        assert_eq!(service.stop_recording().unwrap(), output.to_string_lossy());
+        assert_eq!(service.stop_recording().unwrap(), "");
+        assert!(!service.get_recording_status().unwrap().recording);
+        let probe = root.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffprobe.exe");
+        let result = Command::new(probe).args(["-v", "error", "-show_streams", "-of", "json"]).arg(&output).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let streams = metadata["streams"].as_array().unwrap();
+        assert!(streams.iter().any(|s| s["codec_type"] == "video" && s["width"] == 64 && s["height"] == 64));
+        assert_eq!(streams.iter().filter(|s| s["codec_type"] == "audio").count(), 1);
+        for suffix in [".capture.json", ".mouse.json", ".keyboard.json"] { let _: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{}{suffix}", output.display())).unwrap()).unwrap(); }
+        let result = Command::new(&service.ffmpeg_path).args(["-v", "error", "-i"]).arg(&output).args(["-f", "null", "-"]).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let second = folder.join("second.mp4");
+        start(rect.clone(), &second, "none").unwrap();
+        {
+            let mut guard = service.active.lock().unwrap();
+            let process = &mut guard.as_mut().unwrap().process;
+            process.kill().unwrap(); process.wait().unwrap();
+        }
+        assert!(!service.get_recording_status().unwrap().recording);
+        let third = folder.join("third.mp4");
+        start(rect, &third, "none").unwrap();
+        thread::sleep(Duration::from_millis(100)); service.stop_recording().unwrap();
+        for entry in std::fs::read_dir(&folder).unwrap() { std::fs::remove_file(entry.unwrap().path()).unwrap(); }
+        std::fs::remove_dir(&folder).unwrap();
+    }
 }

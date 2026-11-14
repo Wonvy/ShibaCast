@@ -25,7 +25,17 @@ pub struct MouseEvent {
     pub button: Option<MouseButton>,
     pub delta: Option<i32>, // 用于滚轮事件
     pub cursor_state: Option<CursorState>, // 鼠标指针状态
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_image: Option<CursorSnapshot>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CursorSnapshot {
+    pub image_data: String, pub width: u32, pub height: u32, pub hotspot_x: i32, pub hotspot_y: i32, pub visible: bool,
+}
+
+#[cfg(target_os = "windows")]
+pub fn current_cursor_state() -> Option<CursorState> { unsafe { windows_impl::get_cursor_state() } }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -151,6 +161,7 @@ impl DoubleClickDetector {
                             button: event.button.clone(),
                             delta: None,
                             cursor_state: event.cursor_state.clone(),
+                            cursor_image: event.cursor_image.clone(),
                         });
                     }
                 }

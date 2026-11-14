@@ -10,6 +10,7 @@
     <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
       <!-- 全边框感应热区 -->
       <div 
+        v-if="!isRecording && !isStarting"
         class="selection-resize-border"
         @mousedown.stop="handleBorderMouseDown"
         @mousemove="handleBorderMouseMove"
@@ -19,18 +20,13 @@
 
       <!-- 中间移动图标 -->
       <div 
+        v-if="!isRecording && !isStarting"
         class="move-icon"
         @mousedown.stop.prevent="startMove"
         @dblclick.stop="handleResetSelection"
         title="双击可重置选区位置"
       >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 2V6M12 18V22M2 12H6M18 12H22" stroke="#4caf50" stroke-width="2" stroke-linecap="round"/>
-          <path d="M12 2L10 4L12 6L14 4L12 2Z" fill="#4caf50"/>
-          <path d="M12 18L10 20L12 22L14 20L12 18Z" fill="#4caf50"/>
-          <path d="M2 12L4 10L6 12L4 14L2 12Z" fill="#4caf50"/>
-          <path d="M18 12L20 10L22 12L20 14L18 12Z" fill="#4caf50"/>
-        </svg>
+        <Move :size="24" />
       </div>
 
       <!-- 工具栏 -->
@@ -41,6 +37,7 @@
         @dblclick.stop="handleResetSelection"
       >
         <!-- 坐标信息 -->
+        <span v-if="isStarting || isStopping || isRecording" class="capture-feedback" role="status">{{ isStarting ? '正在启动…' : isStopping ? '正在保存…' : '录制中' }}</span>
         <div class="toolbar-coords" title="按住可移动选区，双击重置">
           <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} x {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
           <span class="coords-position">{{ Math.round(selectionRect.x * windowScaleFactor) }}, {{ Math.round(selectionRect.y * windowScaleFactor) }}</span>
@@ -49,26 +46,28 @@
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
-          :title="isRecording ? (isPaused ? '暂停录制' : '暂停录制') : '开始录制'"
+          :title="isRecording ? '录制进行中；点击停止保存' : '开始录制'"
+          :disabled="isRecording || isStarting || isStopping"
           @click.stop.prevent="handleRecordOrPause"
         >
           <template v-if="!isRecording">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" fill="#ff3b30" /></svg>
+            <Circle :size="18" color="#ff3b30" fill="currentColor" />
           </template>
           <template v-else>
             <!-- 继续按钮 (三角形) -->
-            <svg v-if="isPaused" width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M8 5V19L19 12L8 5Z" fill="#ffffff" /></svg>
+            <Play v-if="isPaused" :size="18" />
             <!-- 暂停按钮 (双竖线) -->
-            <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="6" width="4" height="12" rx="1" fill="#ffffff" /><rect x="13" y="6" width="4" height="12" rx="1" fill="#ffffff" /></svg>
+            <Pause v-else :size="18" />
           </template>
         </button>
         <button 
           class="toolbar-btn stop-btn" 
           type="button" 
-          title="结束并保存录制"
+          :title="isStopping ? '正在保存录制…' : '结束并保存录制'"
+          :disabled="isStopping"
           @click.stop.prevent="handleStopRecording"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="#ffffff" /></svg>
+          <Square :size="18" />
         </button>
         <button 
           class="toolbar-btn folder-btn" 
@@ -76,10 +75,7 @@
           title="打开录制文件夹"
           @click.stop.prevent="handleOpenFolder"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 7V5C3 3.89543 3.89543 3 5 3H9.58579C9.851 3 10.1054 3.10536 10.2929 3.29289L12.7071 5.70711C12.8946 5.89464 13.149 6 13.4142 6H19C20.1046 6 21 6.89543 21 8V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-            <path d="M3 7H21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
+          <Folder :size="18" />
         </button>
         
         <!-- 自定义应用选择器 -->
@@ -90,7 +86,7 @@
               <span>{{ selectedApp }}</span>
             </template>
             <span v-else>选择应用</span>
-            <svg class="dropdown-arrow" width="10" height="10" viewBox="0 0 10 10"><path d="M2 4L5 7L8 4" stroke="white" fill="none"/></svg>
+            <ChevronDown class="dropdown-arrow" :size="10" />
           </div>
           <div 
             v-if="showAppDropdown" 
@@ -118,9 +114,7 @@
           title="关闭录屏工具"
           @click.stop.prevent="handleCloseSelector"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
+          <X :size="18" />
         </button>
       </div>
     </div>
@@ -128,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { Move, Circle, Play, Pause, Square, Folder, ChevronDown, X } from "@lucide/vue"
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
@@ -141,6 +136,7 @@ const startPos = ref({ x: 0, y: 0 }), startRect = ref<ipc.RecordingRect | null>(
 const windowScaleFactor = ref(1), allScreens = ref<ipc.ScreenInfo[]>([])
 const showMagnifier = ref(true), magnifierSize = 150, magnifierZoom = ref(12), hasMoved = ref(false)
 const magnifierCanvas = ref<HTMLCanvasElement | null>(null), magnifierOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+const isStarting = ref(false), isStopping = ref(false)
 const isRecording = ref(false), isPaused = ref(false), apps = ref<ipc.AppInfo[]>([]), selectedApp = ref(''), isPickingWindow = ref(false)
 const showAppDropdown = ref(false)
 let isCapturing = false, baseCanvasInitialized = false, isFetchingApps = false
@@ -473,26 +469,34 @@ const handleKeyDown = (e: KeyboardEvent) => {
 }
 
 const handleRecordOrPause = async () => {
+  if (isStarting.value || isStopping.value) return
   if (!selectionRect.value) return
   if (isRecording.value) {
-    await ipc.setRecordingUiState(true, !isPaused.value)
+    return // gdigrab 无可靠的暂停 API，避免仅改变按钮而继续录制
   } else {
+    isStarting.value = true
     try {
+      const status = await ipc.getRecordingStatus()
+      isRecording.value = status.recording
+      if (status.recording) return
       allScreens.value = await ipc.getScreens()
       const sf = windowScaleFactor.value
       await updateWindowOrigin()
       const origin = getOriginPhysical()
       const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
-      const savedFormat = localStorage.getItem('recording_format') || 'mp4'
+      const savedFormat = 'mp4'
       const timestamp = Date.now()
       const outputPath = `${savedFolder}/recording_${timestamp}.${savedFormat}`
       const savedQuality = localStorage.getItem('recording_quality') || 'high'
-      const showCursor = localStorage.getItem('recording_show_cursor') !== 'false'
-      const recordMouse = localStorage.getItem('recording_record_mouse') === 'true'
+      const showCursor = localStorage.getItem('recording_show_cursor') === 'true'
+      const recordMouse = localStorage.getItem('recording_editable_cursor') !== 'false'
       const globalX = Math.round(selectionRect.value.x * sf + origin.x)
       const globalY = Math.round(selectionRect.value.y * sf + origin.y)
+      const mode = localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region'
+      if (mode === 'fullscreen') await ipc.closeRegionSelector()
       await ipc.startRecording({
-        mode: 'region',
+        mode,
+        screen_id: JSON.parse(localStorage.getItem('recording_screen_id') || 'null') ?? undefined,
         rect: { x: globalX, y: globalY, width: Math.round(selectionRect.value.width * sf), height: Math.round(selectionRect.value.height * sf) },
         window_id: null,
         output_path: outputPath,
@@ -500,23 +504,27 @@ const handleRecordOrPause = async () => {
         quality: savedQuality as any,
         record_mouse: recordMouse,
         framerate: localStorage.getItem('recording_framerate') || '30',
-        encoder: localStorage.getItem('recording_encoder') || 'libx264',
+        encoder: 'libx264',
         bitrate: localStorage.getItem('recording_bitrate') || 'medium',
-        audio: localStorage.getItem('recording_audio') || 'none'
+        audio: localStorage.getItem('recording_audio') || 'none',
+        resolution: (localStorage.getItem('recording_resolution') || 'source') as any,
+        record_keyboard: localStorage.getItem('recording_record_keyboard') !== 'false',
+        record_all_keys: localStorage.getItem('recording_record_all_keys') === 'true',
+        record_modifier_keys_only: localStorage.getItem('recording_record_modifier_keys_only') !== 'false'
       })
-    } catch (err) { console.error('Start record failed:', err) }
+    } catch (err) { console.error('Start record failed:', err); await ipc.showRegionSelector().catch(() => {}); alert(`录屏启动失败：${String(err)}`) }
+    finally { isStarting.value = false; await syncRecordingStatus() }
   }
 }
 
 const handleStopRecording = async () => {
+  if (isStopping.value) return
+  isStopping.value = true
   try {
     await ipc.stopRecording()
-    // 停止后打开文件夹
-    const savedFolder = localStorage.getItem('recording_output_folder') || 'recordings'
-    await ipc.openFolder(savedFolder)
   } catch (err) {
-    console.error('Stop recording failed:', err)
-  }
+    console.error('Stop recording failed:', err); alert(`录屏保存失败：${String(err)}`)
+  } finally { isStopping.value = false; isStarting.value = false; await syncRecordingStatus() }
 }
 
 const handleOpenFolder = async () => {
@@ -563,7 +571,18 @@ const closeAppDropdown = (e: MouseEvent) => { if (!(e.target as HTMLElement).clo
 // --- 生命周期钩子 ---
 let recordingStateUnlisten: any, recordingStoppedUnlisten: any, setRegionSelectorRectUnlisten: any, originSyncUnlisten: any, movedUnlisten: any, scaleChangeUnlisten: any
 
+let recordingStatusPoll: ReturnType<typeof setInterval> | null = null
+let recordingQueryPending = false
+const syncRecordingStatus = async () => {
+  if (recordingQueryPending) return
+  recordingQueryPending = true
+  try { const status = await ipc.getRecordingStatus(); isRecording.value = status.recording; isPaused.value = false }
+  catch (error) { console.error('同步录制状态失败:', error) }
+  finally { recordingQueryPending = false }
+}
 onMounted(async () => {
+  await syncRecordingStatus()
+  recordingStatusPoll = setInterval(syncRecordingStatus, 1000)
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('mousedown', closeAppDropdown)
   window.addEventListener('mousemove', handleMouseMoveOnly)
@@ -604,6 +623,17 @@ onMounted(async () => {
   allScreens.value = await ipc.getScreens()
   windowScaleFactor.value = await win.scaleFactor()
   await updateWindowOrigin()
+  if (!isRecording.value && localStorage.getItem('region_selector_mode') !== 'region') {
+    const selectedId = JSON.parse(localStorage.getItem('recording_screen_id') || 'null')
+    const targets = selectedId === null ? allScreens.value : allScreens.value.filter(s => s.id === selectedId)
+    if (targets.length) {
+      const origin = getOriginPhysical(), sf = windowScaleFactor.value || 1
+      const x = Math.min(...targets.map(s => s.x)), y = Math.min(...targets.map(s => s.y))
+      selectionRect.value = { x: (x - origin.x) / sf, y: (y - origin.y) / sf,
+        width: (Math.max(...targets.map(s => s.x + s.width)) - x) / sf,
+        height: (Math.max(...targets.map(s => s.y + s.height)) - y) / sf }
+    }
+  }
   syncRegion()
   setInterval(updateMagnifierContent, 60)
   refreshApps()
@@ -611,6 +641,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (recordingStatusPoll) clearInterval(recordingStatusPoll)
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('mousemove', handleMouseMoveOnly)
   window.removeEventListener('mousedown', closeAppDropdown)
@@ -659,4 +690,11 @@ onUnmounted(() => {
 .app-option:hover { background: #222; }
 .app-option.active { background: #1a4a1c; }
 .app-option span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.selection-toolbar{background:#202024;color:#f2f2f4;opacity:1}
+.toolbar-btn{background:#36363d;color:#fff;min-width:30px;min-height:30px}
+.toolbar-btn:hover{background:#50505a}
+.toolbar-btn:disabled{opacity:.55;cursor:default;transform:none}
+.custom-app-selector,.app-dropdown-list{background:#28282e}
+.move-icon{background:#24242a;color:#fff}
+.capture-feedback{position:absolute;top:100%;left:0;margin-top:4px;padding:4px 8px;border-radius:4px;background:#202024;color:#fff;font-size:12px;white-space:nowrap}
 </style>

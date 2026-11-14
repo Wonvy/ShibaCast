@@ -67,11 +67,16 @@ mod windows_impl {
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowRect, GetWindowTextW, GetWindowTextLengthW, IsWindowVisible, IsIconic, IsZoomed, WindowFromPoint,
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GetWindowLongW,
-        SendMessageW, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON,
+        SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_GETICON, ICON_SMALL, ICON_BIG, GetClassLongPtrW, GCLP_HICONSM, GCLP_HICON,
         GetWindowThreadProcessId,
         GetWindow, GetParent, GetShellWindow, GetDesktopWindow, GW_OWNER,
         GetIconInfo, DestroyIcon, ICONINFO, HICON,
     };
+    unsafe fn bounded_icon_message(hwnd: HWND, kind: usize) -> windows::Win32::Foundation::LRESULT {
+        let mut result = 0usize;
+        let ok = SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut result));
+        windows::Win32::Foundation::LRESULT(if ok.0 == 0 { 0 } else { result as isize })
+    }
     use windows::Win32::Graphics::Gdi::MonitorFromWindow;
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
@@ -246,12 +251,12 @@ mod windows_impl {
     unsafe fn get_window_icon_base64(hwnd: HWND) -> Option<String> {
         // 先尝试获取小图标
         let hicon = {
-            let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_SMALL as usize), LPARAM(0));
+            let icon = bounded_icon_message(hwnd, ICON_SMALL as usize);
             if icon.0 != 0 {
                 Some(HICON(icon.0 as isize))
             } else {
                 // 尝试获取大图标
-                let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0));
+                let icon = bounded_icon_message(hwnd, ICON_BIG as usize);
                 if icon.0 != 0 {
                     Some(HICON(icon.0 as isize))
                 } else {
@@ -375,12 +380,12 @@ mod windows_impl {
             // 尝试获取窗口图标
             let hicon = unsafe {
                 // 先尝试获取小图标
-                let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_SMALL as usize), LPARAM(0));
+                let icon = bounded_icon_message(hwnd, ICON_SMALL as usize);
                 if icon.0 != 0 {
                     Some(HICON(icon.0 as isize))
                 } else {
                     // 尝试获取大图标
-                    let icon = SendMessageW(hwnd, WM_GETICON, WPARAM(ICON_BIG as usize), LPARAM(0));
+                    let icon = bounded_icon_message(hwnd, ICON_BIG as usize);
                     if icon.0 != 0 {
                         Some(HICON(icon.0 as isize))
                     } else {

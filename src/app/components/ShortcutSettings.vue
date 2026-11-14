@@ -100,77 +100,7 @@
                 <div class="preview-stage" :class="`preview-mouse-${mouseDisplayStyle}`">
                   <div class="mouse-preview-item">
                     <div class="mouse-icon-wrapper-preview">
-                      <svg
-                        class="mouse-icon-preview"
-                        viewBox="0 0 48 60"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        preserveAspectRatio="xMidYMid meet"
-                      >
-                        <!-- 鼠标主体轮廓：圆角矩形 -->
-                        <rect 
-                          x="0" 
-                          y="0" 
-                          width="48" 
-                          height="60" 
-                          rx="12" 
-                          ry="12"
-                          fill="none"
-                          stroke="currentColor"
-                        />
-                        
-                        <!-- 水平分割线：将鼠标分成上下两部分 -->
-                        <line 
-                          x1="0" 
-                          y1="30" 
-                          x2="48" 
-                          y2="30" 
-                          stroke="currentColor"
-                        />
-                        
-                        <!-- 左键区域（上半部分左侧） -->
-                        <path 
-                          d="M 12 2 Q 0 2 0 14 L 0 30 L 16 30 L 16 2 Z"
-                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.15)' : 'rgba(94, 106, 210, 0.3)'"
-                          stroke="none"
-                        />
-                        
-                        <!-- 中键/滚轮区域（上半部分中间） -->
-                        <rect 
-                          x="16" 
-                          y="0" 
-                          width="16" 
-                          height="30" 
-                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.1)' : 'rgba(94, 106, 210, 0.2)'"
-                          stroke="none"
-                        />
-                        
-                        <!-- 右键区域（上半部分右侧） -->
-                        <path 
-                          d="M 32 0 L 36 0 Q 48 0 48 12 L 48 30 L 32 30 L 32 0 Z"
-                          :fill="mouseDisplayStyle === 'light' ? 'rgba(0, 0, 0, 0.15)' : 'rgba(94, 106, 210, 0.3)'"
-                          stroke="none"
-                        />
-                        
-                        <!-- 按键之间的垂直分割线 -->
-                        <line 
-                          x1="16" 
-                          y1="0" 
-                          x2="16" 
-                          y2="30" 
-                          stroke="currentColor"
-                        />
-                        <line 
-                          x1="32" 
-                          y1="0" 
-                          x2="32" 
-                          y2="30" 
-                          stroke="currentColor"
-                        />
-                      </svg>
+                      <MouseVisualization class="mouse-icon-preview" :light="mouseDisplayStyle === 'light'" left-fill="#5e6ad24d" right-fill="#5e6ad24d" />
                     </div>
                     <div class="mouse-preview-label">鼠标操作预览</div>
                   </div>
@@ -414,7 +344,7 @@
         <div class="modal-content">
           <div class="modal-header">
             <h3>{{ currentCustomStyleId ? '更新自定义风格' : '保存自定义风格' }}</h3>
-            <button @click="showSaveDialog = false" class="modal-close">×</button>
+            <button @click="showSaveDialog = false" class="modal-close"><X :size="18" /></button>
           </div>
           <div class="modal-body">
             <div class="form-group">
@@ -440,7 +370,7 @@
         <div class="modal-content modal-large">
           <div class="modal-header">
             <h3>管理自定义风格</h3>
-            <button @click="showManageDialog = false" class="modal-close">×</button>
+            <button @click="showManageDialog = false" class="modal-close"><X :size="18" /></button>
           </div>
           <div class="modal-body">
             <div v-if="!settingsStore.customStyles || settingsStore.customStyles.length === 0" class="empty-state">
@@ -487,6 +417,8 @@
 </template>
 
 <script setup lang="ts">
+import { X } from "@lucide/vue"
+import MouseVisualization from "@/shared/components/MouseVisualization.vue"
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSessionStore } from '@/shared/stores/session'
@@ -494,23 +426,7 @@ import { usePresetStore } from '@/shared/stores/preset'
 import { useSettingsStore } from '@/shared/stores/settings'
 import * as ipc from '@/shared/ipc'
 import type { ActiveAppInfo, TimelineEvent, KeyDisplayStyle } from '@/shared/types'
-import { 
-  PlayIcon, 
-  PauseIcon, 
-  StopIcon, 
-  CommandLineIcon,
-  SparklesIcon,
-  CodeBracketIcon,
-  ArrowPathIcon,
-  BookmarkIcon,
-  Cog6ToothIcon,
-  ArrowDownTrayIcon,
-  PencilIcon,
-  TrashIcon,
-  CursorArrowRaysIcon,
-  ChevronDownIcon,
-  ChevronUpIcon
-} from '@heroicons/vue/24/outline'
+import { Play as PlayIcon, Pause as PauseIcon, Square as StopIcon, Terminal as CommandLineIcon, Sparkles as SparklesIcon, Code as CodeBracketIcon, RefreshCw as ArrowPathIcon, Bookmark as BookmarkIcon, Settings as Cog6ToothIcon, Download as ArrowDownTrayIcon, Pencil as PencilIcon, Trash2 as TrashIcon, MousePointerClick as CursorArrowRaysIcon, ChevronDown as ChevronDownIcon, ChevronUp as ChevronUpIcon } from '@lucide/vue'
 import { emit as emitEvent } from '@tauri-apps/api/event'
 
 const sessionStore = useSessionStore()
@@ -2040,29 +1956,6 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   text-align: right;
   font-family: ui-monospace, monospace;
   flex-shrink: 0;
-}
-
-.custom-scrollbar::-webkit-scrollbar { width: 5px; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
-
-/* 快捷键设置滚动条样式 */
-.shortcut-settings::-webkit-scrollbar {
-  width: 8px;
-}
-
-.shortcut-settings::-webkit-scrollbar-track {
-  background: var(--bg-secondary);
-  border-radius: 4px;
-}
-
-.shortcut-settings::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 4px;
-}
-
-.shortcut-settings::-webkit-scrollbar-thumb:hover {
-  background: var(--border-hover);
 }
 
 /* 风格选项卡样式 */

@@ -65,10 +65,11 @@
         "skipTaskbar": true,
         "visible": false,
         "label": "region-selector",
+        "backgroundColor": "#00000000",
         "url": "region-selector.html"
       },
       {
-        "title": "视频播放器",
+        "title": "ShibaCast · 录屏编辑器",
         "width": 1280,
         "height": 720,
         "resizable": true,
@@ -79,7 +80,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: media: http://asset.localhost https://asset.localhost; video-src 'self' asset: media: http://asset.localhost https://asset.localhost; connect-src 'self' asset: media: http://asset.localhost https://asset.localhost",
+      "csp": "default-src 'self'; img-src 'self' data: asset: media: http://asset.localhost https://asset.localhost; media-src 'self' asset: media: http://asset.localhost https://asset.localhost; connect-src 'self' asset: media: http://asset.localhost https://asset.localhost",
       "capabilities": ["default"],
       "assetProtocol": {
         "enable": true,

@@ -54,7 +54,7 @@ export interface RecordingRect {
 }
 
 export interface StartRecordingRequest {
-  mode: 'fullscreen' | 'region'
+  mode: 'fullscreen' | 'region' | 'window'
   rect: RecordingRect | null
   window_id: string | null
   output_path: string
@@ -69,6 +69,7 @@ export interface StartRecordingRequest {
   encoder?: string // 编码器：libx264, libx265, vp9 等
   bitrate?: string // 比特率：high, medium, low
   audio?: string // 音频：system, microphone, both, none
+  resolution?: 'source' | '1080p' | '1440p' | '2160p'
 }
 
 export interface WindowInfo {
@@ -87,6 +88,8 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
   invoke('start_recording', { request })
 
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
+export interface RecordingStatus { recording: boolean; paused: boolean; output_path: string | null; capture_rect: RecordingRect | null; busy: boolean }
+export const getRecordingStatus = (): Promise<RecordingStatus> => invoke('get_recording_status')
 
 export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
 export const openFolderAndSelectFile = (filePath: string): Promise<void> => 

@@ -28,6 +28,8 @@ static GLOBAL_STATE: Mutex<GlobalHookState> = Mutex::new(GlobalHookState {
     running: None,
     next_id: 1,
 });
+// Serialize install/uninstall; callbacks only acquire GLOBAL_STATE.
+static HOOK_LIFECYCLE: Mutex<()> = Mutex::new(());
 
 pub struct WindowsMouseHook {
     id: u64,
@@ -50,6 +52,8 @@ impl WindowsMouseHook {
 
 impl MouseHook for WindowsMouseHook {
     fn start(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.id != 0 { return Ok(()); }
+        let _lifecycle = HOOK_LIFECYCLE.lock().map_err(|_| "Failed to lock hook lifecycle")?;
         let mut state = GLOBAL_STATE.lock().map_err(|_| "Failed to lock global state")?;
         
         self.id = state.next_id;
@@ -110,8 +114,18 @@ impl MouseHook for WindowsMouseHook {
                     state.thread = Some(handle);
                     state.running = Some(running);
                 }
-                Ok(Err(e)) => return Err(e.into()),
-                Err(_) => return Err("Timeout installing mouse hook".into()),
+                Ok(Err(e)) => {
+                    state.senders.retain(|(id, _, _)| *id != self.id);
+                    self.id = 0;
+                    running.store(false, Ordering::SeqCst);
+                    return Err(e.into());
+                }
+                Err(_) => {
+                    state.senders.retain(|(id, _, _)| *id != self.id);
+                    self.id = 0;
+                    running.store(false, Ordering::SeqCst);
+                    return Err("Timeout installing mouse hook".into());
+                }
             }
         }
 
@@ -119,19 +133,24 @@ impl MouseHook for WindowsMouseHook {
     }
 
     fn stop(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.id == 0 { return Ok(()); }
+        let _lifecycle = HOOK_LIFECYCLE.lock().map_err(|_| "Failed to lock hook lifecycle")?;
         let mut state = GLOBAL_STATE.lock().map_err(|_| "Failed to lock global state")?;
         
         state.senders.retain(|(id, _, _)| *id != self.id);
+        self.id = 0;
 
-        if state.senders.is_empty() {
+        let worker = if state.senders.is_empty() {
             if let Some(running) = state.running.take() {
                 running.store(false, Ordering::SeqCst);
             }
-            if let Some(handle) = state.thread.take() {
-                let _ = handle.join();
-            }
+            let handle = state.thread.take();
             state.hook = None;
-        }
+            handle
+        } else { None };
+        // A pending callback also takes GLOBAL_STATE. Release it before joining.
+        drop(state);
+        if let Some(handle) = worker { let _ = handle.join(); }
 
         Ok(())
     }
@@ -139,6 +158,10 @@ impl MouseHook for WindowsMouseHook {
     fn receiver(&self) -> &mpsc::Receiver<MouseEvent> {
         &self.receiver
     }
+}
+
+impl Drop for WindowsMouseHook {
+    fn drop(&mut self) { let _ = self.stop(); }
 }
 
 #[cfg(target_os = "windows")]
@@ -224,6 +247,7 @@ unsafe extern "system" fn mouse_hook_proc(
                         button: button.clone(),
                         delta,
                         cursor_state: cursor_state.clone(),
+                        cursor_image: None,
                     };
                     let _ = sender.send(event);
                 }
@@ -236,7 +260,7 @@ unsafe extern "system" fn mouse_hook_proc(
 
 // 获取当前鼠标指针状态
 #[cfg(target_os = "windows")]
-unsafe fn get_cursor_state() -> Option<CursorState> {
+pub(super) unsafe fn get_cursor_state() -> Option<CursorState> {
     use windows::Win32::UI::WindowsAndMessaging::*;
     
     let mut cursor_info = CURSORINFO {

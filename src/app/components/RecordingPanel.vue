@@ -7,7 +7,7 @@
         <div class="mode-selector-wrapper">
           <div class="mode-buttons">
             <button 
-              @click="recordingMode = 'fullscreen'" 
+              :disabled="isRecording || isStarting || isStopping" @click="recordingMode = 'fullscreen'"
               :class="['mode-btn', { active: recordingMode === 'fullscreen' }]"
               title="全屏录制"
             >
@@ -15,12 +15,15 @@
               <span>全屏</span>
             </button>
             <button 
-              @click="recordingMode = 'region'" 
+              :disabled="isRecording || isStarting || isStopping" @click="recordingMode = 'region'"
               :class="['mode-btn', { active: recordingMode === 'region' }]"
               title="自定义区域录制"
             >
               <ViewfinderCircleIcon class="mode-btn-icon" />
               <span>区域</span>
+            </button>
+            <button :disabled="isRecording || isStarting || isStopping" @click="recordingMode = 'window'" :class="['mode-btn', { active: recordingMode === 'window' }]" title="录制指定窗口客户区">
+              <ComputerDesktopIcon class="mode-btn-icon" /><span>窗口</span>
             </button>
           </div>
 
@@ -28,8 +31,8 @@
             <div v-if="recordingMode === 'fullscreen'" class="detail-item">
               <label>选择屏幕</label>
               <div class="select-with-refresh">
-                <select v-model="selectedScreenId" class="custom-select">
-                  <option :value="null">所有屏幕（主屏幕）</option>
+                <select v-model="selectedScreenId" class="custom-select" :disabled="isRecording || isStarting || isStopping">
+                  <option :value="null">所有屏幕（虚拟桌面）</option>
                   <option v-for="screen in screens" :key="screen.id" :value="screen.id">
                     {{ screen.name }} {{ screen.is_primary ? '(主屏幕)' : '' }} - {{ screen.width }}x{{ screen.height }}
                   </option>
@@ -40,6 +43,14 @@
               </div>
             </div>
 
+            <div v-if="recordingMode === 'window'" class="detail-item">
+              <label>选择窗口</label>
+              <div class="select-with-refresh"><select v-model="selectedWindowId" class="custom-select" :disabled="isRecording || isStarting || isStopping">
+                <option value="">请选择要录制的窗口</option>
+                <option v-for="win in windows" :key="win.id" :value="win.id">{{ win.title }}</option>
+              </select><button @click="refreshWindows" class="refresh-btn" title="刷新窗口"><ArrowPathIcon class="refresh-icon" /></button></div>
+              <p class="hint-text">录制客户区，画面尺寸在开始时固定。录制时请勿调整窗口大小或最小化。</p>
+            </div>
             <div v-if="recordingMode === 'region'" class="detail-item region-info">
               <p v-if="selectedRegion" class="selected-rect-info">
                 已选区域: {{ selectedRegion.width }}x{{ selectedRegion.height }} ({{ Math.round(selectedRegion.x) }}, {{ Math.round(selectedRegion.y) }})
@@ -53,8 +64,9 @@
       <div class="action-section">
         <div class="record-actions-main">
           <button
-            v-if="!isRecording && !isPaused"
+            v-if="!isRecording && !isPaused && !isStarting"
             @click="handleStartRecording"
+            :disabled="isStarting || isStopping"
             class="action-btn start-btn"
           >
             <VideoCameraIcon class="action-icon" />
@@ -62,29 +74,15 @@
           </button>
           
           <div v-else class="recording-state-btns">
-            <button
-              v-if="!isPaused"
-              @click="handlePauseRecording"
-              class="action-btn pause-btn"
-            >
-              <PauseIcon class="action-icon" />
-              <span>暂停</span>
-            </button>
-            <button
-              v-else
-              @click="handleResumeRecording"
-              class="action-btn resume-btn"
-            >
-              <PlayIcon class="action-icon" />
-              <span>继续</span>
-            </button>
+            <span role="status" class="capture-phase">{{ isStopping ? '正在保存…' : isStarting ? '正在启动…' : '录制进行中' }}</span>
             
             <button
               @click="handleStopRecording"
+            :disabled="isStopping"
               class="action-btn stop-btn active"
             >
               <StopIcon class="action-icon" />
-              <span>停止</span>
+              <span>{{ isStopping ? '正在保存…' : isStarting ? '结束启动中的录制' : '停止并保存' }}</span>
             </button>
           </div>
         </div>
@@ -92,14 +90,17 @@
     </div>
 
     <!-- 底部详细设置区 -->
-    <div class="options-section">
+    <fieldset class="options-section" :disabled="isRecording || isStarting || isStopping">
       <div class="options-group">
         <h3 class="group-title">视频参数</h3>
         <div class="options-grid">
+          <div class="option-field"><label>输出分辨率</label><select v-model="recordingOptions.resolution" class="custom-select">
+            <option value="source">原始尺寸</option><option value="1080p">1080p</option><option value="1440p">2K / 1440p</option><option value="2160p">4K / 2160p</option>
+          </select><small>保留录制区域的宽高比；高分辨率帧率取决于设备性能。</small></div>
           <div class="option-field">
             <label><AdjustmentsHorizontalIcon class="field-icon" /> 清晰度</label>
             <select v-model="recordingOptions.quality" class="custom-select">
-              <option value="highest">最高 (无损)</option>
+              <option value="highest">极高</option>
               <option value="high">高 (推荐)</option>
               <option value="medium">中 (平衡)</option>
               <option value="low">低 (极速)</option>
@@ -109,11 +110,8 @@
           
           <div class="option-field">
             <label><CpuChipIcon class="field-icon" /> 编码器</label>
-            <select v-model="recordingOptions.encoder" class="custom-select" :disabled="recordingOptions.quality === 'highest'">
+            <select v-model="recordingOptions.encoder" class="custom-select">
               <option value="libx264">H.264 (常用)</option>
-              <option value="libx265">H.265 (高效)</option>
-              <option value="vp9">VP9 (Google)</option>
-              <option value="ffv1">FFV1 (无损)</option>
             </select>
           </div>
           
@@ -134,10 +132,8 @@
           
           <div class="option-field">
             <label><DocumentDuplicateIcon class="field-icon" /> 格式</label>
-            <select v-model="recordingOptions.format" class="custom-select" :disabled="recordingOptions.quality === 'highest'">
+            <select v-model="recordingOptions.format" class="custom-select">
               <option value="mp4">MP4</option>
-              <option value="mkv">MKV</option>
-              <option value="webm">WebM</option>
             </select>
           </div>
         </div>
@@ -156,10 +152,7 @@
                 </button>
               </div>
               <button @click="openOutputFolder" class="refresh-btn" title="打开文件夹">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M3 7V5C3 3.89543 3.89543 3 5 3H9.58579C9.851 3 10.1054 3.10536 10.2929 3.29289L12.7071 5.70711C12.8946 5.89464 13.149 6 13.4142 6H19C20.1046 6 21 6.89543 21 8V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V7Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                  <path d="M3 7H21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                </svg>
+                <FolderIcon :size="16" />
               </button>
             </div>
           </div>
@@ -169,7 +162,7 @@
             <select v-model="recordingOptions.audio" class="custom-select">
               <option value="system">系统声音</option>
               <option value="microphone">麦克风</option>
-              <option value="both">混音</option>
+              <option value="both">系统声音 + 麦克风（独立音轨）</option>
               <option value="none">静音</option>
             </select>
           </div>
@@ -177,17 +170,17 @@
           <div class="option-field">
             <label><ChartBarIcon class="field-icon" /> 比特率</label>
             <select v-model="recordingOptions.bitrate" class="custom-select">
-              <option value="high">高 (8M)</option>
-              <option value="medium">中 (5M)</option>
-              <option value="low">低 (2M)</option>
+              <option value="high">高（峰值 40M）</option>
+              <option value="medium">中（峰值 25M）</option>
+              <option value="low">低（峰值 12M）</option>
             </select>
           </div>
           
           <div class="checkbox-options">
             <label class="custom-checkbox">
-              <input type="checkbox" v-model="recordingOptions.showCursor" />
+              <input type="checkbox" v-model="recordingOptions.showCursor" :disabled="recordingOptions.recordMouse" />
               <span class="checkmark"></span>
-              <span class="checkbox-text">录制鼠标指针</span>
+              <span class="checkbox-text">将鼠标指针烧录进视频（关闭独立编辑时）</span>
             </label>
           </div>
         </div>
@@ -238,36 +231,30 @@
           </div>
         </div>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
-import { 
-  VideoCameraIcon, 
-  StopIcon, 
-  ArrowPathIcon,
-  ViewfinderCircleIcon,
-  PauseIcon,
-  PlayIcon,
-  FolderIcon,
-  ComputerDesktopIcon,
-  AdjustmentsHorizontalIcon,
-  CpuChipIcon,
-  ClockIcon,
-  DocumentDuplicateIcon,
-  SpeakerWaveIcon,
-  ChartBarIcon,
-  PlusIcon
-} from '@heroicons/vue/24/outline'
+import { Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-const recordingMode = ref<'fullscreen' | 'region'>('fullscreen')
+localStorage.setItem('region_selector_mode', 'fullscreen')
+localStorage.setItem('recording_screen_id', 'null')
+const recordingMode = ref<'fullscreen' | 'region' | 'window'>('fullscreen')
+const selectedWindowId = ref('')
+const windows = ref<ipc.WindowInfo[]>([])
+const refreshWindows = async () => {
+  try { windows.value = (await ipc.getWindows()).filter(w => !w.is_minimized && w.is_visible) }
+  catch (error) { alert(`读取窗口失败：${String(error)}`) }
+}
 const selectedScreenId = ref<number | null>(null)
 const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
+const isStarting = ref(false)
+const isStopping = ref(false)
 const isRecording = ref(false)
 const isPaused = ref(false)
 const isSelectingRegion = ref(false)
@@ -286,7 +273,8 @@ const updateRegionSelectorRect = async (rect: { x: number; y: number; width: num
 }
 
 // 监听全屏模式下的屏幕选择变化
-watch(selectedScreenId, async (newScreenId) => {
+const syncFullscreenRect = async (newScreenId: number | null = selectedScreenId.value) => {
+  localStorage.setItem('recording_screen_id', JSON.stringify(newScreenId))
   if (recordingMode.value !== 'fullscreen') return
 
   if (newScreenId === null) {
@@ -318,44 +306,29 @@ watch(selectedScreenId, async (newScreenId) => {
       })
     }
   }
-})
+}
+watch(selectedScreenId, syncFullscreenRect)
 
 const outputFolder = ref('recordings')
 const recordingOptions = ref({
   quality: 'high',  // 清晰度：highest, high, medium, low, lowest
   encoder: 'libx264',
   framerate: '30',
+  resolution: 'source' as 'source' | '1080p' | '1440p' | '2160p',
   audio: 'system',
   bitrate: 'medium',
   format: 'mp4',
-  showCursor: true,
+  showCursor: false,
   // 操作记录设置
-  recordMouse: false, // 是否记录鼠标事件
+  recordMouse: true, // 是否记录鼠标事件
   recordKeyboard: true, // 是否记录键盘事件（默认开启）
   recordAllKeys: false, // 记录所有按键
   recordModifierKeysOnly: true // 仅记录组合键（如 Ctrl+C、Alt+Tab）（默认开启）
 })
 
-// 保存之前的编码器和格式（用于从无损模式恢复）
+// 新工程统一使用可直接编辑和预览的 H.264 / MP4。
 const previousEncoder = ref('libx264')
 const previousFormat = ref('mp4')
-
-// 监听清晰度变化，自动切换编码器和格式
-watch(() => recordingOptions.value.quality, (newQuality, oldQuality) => {
-  if (newQuality === 'highest') {
-    // 切换到无损模式：保存当前值并切换到 FFV1 + MKV
-    if (oldQuality !== 'highest') {
-      previousEncoder.value = recordingOptions.value.encoder
-      previousFormat.value = recordingOptions.value.format
-    }
-    recordingOptions.value.encoder = 'ffv1'
-    recordingOptions.value.format = 'mkv'
-  } else if (oldQuality === 'highest') {
-    // 从无损模式切换回来：恢复之前的值
-    recordingOptions.value.encoder = previousEncoder.value
-    recordingOptions.value.format = previousFormat.value
-  }
-})
 
 // 监听录制选项变化，保存到 localStorage，以便区域选择器可以读取
 watch(recordingOptions, (newOptions) => {
@@ -363,6 +336,7 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_format', newOptions.format)
   localStorage.setItem('recording_show_cursor', String(newOptions.showCursor))
     localStorage.setItem('recording_record_mouse', String(newOptions.recordMouse))
+    localStorage.setItem('recording_editable_cursor', String(newOptions.recordMouse))
     localStorage.setItem('recording_record_keyboard', String(newOptions.recordKeyboard))
     localStorage.setItem('recording_record_all_keys', String(newOptions.recordAllKeys))
     localStorage.setItem('recording_record_modifier_keys_only', String(newOptions.recordModifierKeysOnly))
@@ -370,16 +344,17 @@ watch(recordingOptions, (newOptions) => {
   localStorage.setItem('recording_encoder', newOptions.encoder)
   localStorage.setItem('recording_bitrate', newOptions.bitrate)
   localStorage.setItem('recording_audio', newOptions.audio)
+  localStorage.setItem('recording_resolution', newOptions.resolution)
 }, { deep: true })
 
 const handleCustomFramerate = () => {
-  const custom = prompt('请输入自定义帧率 (1-144):', String(recordingOptions.value.framerate))
+  const custom = prompt('请输入自定义帧率 (1-60):', String(recordingOptions.value.framerate))
   if (custom !== null) {
     const val = parseInt(custom)
-    if (!isNaN(val) && val >= 1 && val <= 144) {
+    if (!isNaN(val) && val >= 1 && val <= 60) {
       recordingOptions.value.framerate = String(val)
     } else {
-      alert('请输入 1 到 144 之间的有效数字')
+      alert('请输入 1 到 60 之间的有效数字')
     }
   }
 }
@@ -468,8 +443,16 @@ const refreshScreens = async () => {
 }
 
 const handleStartRecording = async () => {
+  if (isStarting.value || isStopping.value) return
+  isStarting.value = true
+  try {
+    const status = await ipc.getRecordingStatus()
+    isRecording.value = status.recording
+    if (status.recording) return
   // 直接开始录制，区域选择器会在 startRecording 中隐藏
   await startRecording()
+  } catch (error) { alert(`无法开始录制：${String(error)}`) }
+  finally { isStarting.value = false; await syncRecordingStatus() }
 }
 
 const handleRegionSelected = (rect: { x: number; y: number; width: number; height: number }) => {
@@ -484,9 +467,10 @@ const handleCancelRegionSelection = () => {
 
 const startRecording = async () => {
   try {
+    if (recordingMode.value === 'window' && !selectedWindowId.value) { alert('请选择要录制的窗口'); return }
     // 如果区域选择器正在显示，优先使用选择的区域
     // 如果选择了区域，强制使用区域模式录制绿色边框内的画面
-    if (isSelectingRegion.value && selectedRegion.value) {
+    if (recordingMode.value === 'region' && selectedRegion.value) {
       // 确保录屏目录存在，使用选择的文件夹或默认文件夹
       const timestamp = Date.now()
       const format = recordingOptions.value.format || 'mp4'
@@ -521,7 +505,8 @@ const startRecording = async () => {
         framerate: String(recordingOptions.value.framerate || '30'), // 帧率
         encoder: recordingOptions.value.encoder || 'libx264', // 编码器
         bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
-        audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
+        audio: recordingOptions.value.audio || 'none',
+        resolution: recordingOptions.value.resolution
       })
       
       isRecording.value = true
@@ -553,7 +538,7 @@ const startRecording = async () => {
     }
     
     // 确定录制模式
-    let finalMode: 'fullscreen' | 'region' = recordingMode.value
+    let finalMode: 'fullscreen' | 'region' | 'window' = recordingMode.value
     
     await ipc.startRecording({
       mode: finalMode,
@@ -563,7 +548,7 @@ const startRecording = async () => {
         width: Math.round(selectedRegion.value.width),
         height: Math.round(selectedRegion.value.height),
       } : null,
-      window_id: null,
+      window_id: finalMode === 'window' ? selectedWindowId.value : null,
       output_path: outputPath,
       show_cursor: recordingOptions.value.showCursor !== false, // 默认为 true
       quality: (recordingOptions.value.quality as any) || 'high', // 清晰度设置
@@ -575,7 +560,8 @@ const startRecording = async () => {
       framerate: String(recordingOptions.value.framerate || '30'), // 帧率
       encoder: recordingOptions.value.encoder || 'libx264', // 编码器
       bitrate: recordingOptions.value.bitrate || 'medium', // 比特率
-      audio: recordingOptions.value.audio || 'none' // 音频（目前暂不支持）
+      audio: recordingOptions.value.audio || 'none',
+        resolution: recordingOptions.value.resolution
     })
     
     isRecording.value = true
@@ -585,20 +571,7 @@ const startRecording = async () => {
     console.error('Failed to start recording:', error)
     const errorMessage = error?.toString() || error?.message || '未知错误'
     
-    let errorText = `录屏启动失败：${errorMessage}\n\n`
-    
-    if (errorMessage.includes('FFmpeg') || errorMessage.includes('ffmpeg')) {
-      errorText += 'FFmpeg 未安装或未添加到系统 PATH。\n\n'
-      errorText += '安装方法：\n'
-      errorText += '1. 访问 https://ffmpeg.org/download.html\n'
-      errorText += '2. 下载 Windows 版本（推荐使用 gyan.dev 的构建版本）\n'
-      errorText += '3. 解压后将 bin 文件夹添加到系统 PATH 环境变量\n'
-      errorText += '4. 重启应用后即可使用\n\n'
-      errorText += '或者使用 Chocolatey 安装：\n'
-      errorText += 'choco install ffmpeg'
-    }
-    
-    alert(errorText)
+    alert(`录屏启动失败：${errorMessage}`)
     isSelectingRegion.value = false
     isRecording.value = false
   }
@@ -641,6 +614,8 @@ const handleResumeRecording = async () => {
 }
 
 const handleStopRecording = async () => {
+  if (isStopping.value) return
+  isStopping.value = true
   try {
     await ipc.stopRecording()
     isRecording.value = false
@@ -657,15 +632,29 @@ const handleStopRecording = async () => {
     }
   } catch (error: any) {
     console.error('Failed to stop recording:', error)
-  }
+    alert(`录屏保存失败：${String(error)}`)
+  } finally { isStopping.value = false; isStarting.value = false; await syncRecordingStatus() }
 }
 
+let statusPoll: ReturnType<typeof setInterval> | null = null
+let statusQueryPending = false
+const syncRecordingStatus = async () => {
+  if (statusQueryPending) return
+  statusQueryPending = true
+  try {
+    const status = await ipc.getRecordingStatus()
+    isRecording.value = status.recording
+    isPaused.value = false
+  } catch (error) { console.error('同步录制状态失败:', error) }
+  finally { statusQueryPending = false }
+}
 // 先注册 onUnmounted，避免在异步函数中注册导致的问题
 let unlistenSelected: (() => void) | null = null
 let unlistenCancelled: (() => void) | null = null
 let unlistenRecordingState: (() => void) | null = null
 
 onUnmounted(() => {
+  if (statusPoll) clearInterval(statusPoll)
   if (unlistenSelected) unlistenSelected()
   if (unlistenCancelled) unlistenCancelled()
   if (unlistenRecordingState) unlistenRecordingState()
@@ -680,6 +669,8 @@ onUnmounted(() => {
 })
 
 onMounted(async () => {
+  await syncRecordingStatus()
+  statusPoll = setInterval(syncRecordingStatus, 1000)
   // 从本地存储加载保存文件夹
   const savedFolder = localStorage.getItem('recording_output_folder')
   if (savedFolder) {
@@ -692,8 +683,8 @@ onMounted(async () => {
     recordingOptions.value.quality = savedQuality as any
     // 如果加载的是无损模式，自动设置编码器和格式
     if (savedQuality === 'highest') {
-      recordingOptions.value.encoder = 'ffv1'
-      recordingOptions.value.format = 'mkv'
+      recordingOptions.value.encoder = 'libx264'
+      recordingOptions.value.format = 'mp4'
     }
   } else {
     localStorage.setItem('recording_quality', recordingOptions.value.quality)
@@ -716,11 +707,12 @@ onMounted(async () => {
     localStorage.setItem('recording_show_cursor', String(recordingOptions.value.showCursor))
   }
   
-  const savedRecordMouse = localStorage.getItem('recording_record_mouse')
+  const savedRecordMouse = localStorage.getItem('recording_editable_cursor')
   if (savedRecordMouse !== null) {
     recordingOptions.value.recordMouse = savedRecordMouse === 'true'
   } else {
     localStorage.setItem('recording_record_mouse', String(recordingOptions.value.recordMouse))
+    localStorage.setItem('recording_editable_cursor', String(recordingOptions.value.recordMouse))
   }
 
   const savedRecordKeyboard = localStorage.getItem('recording_record_keyboard')
@@ -744,9 +736,11 @@ onMounted(async () => {
     localStorage.setItem('recording_record_modifier_keys_only', String(recordingOptions.value.recordModifierKeysOnly))
   }
   
+  const savedResolution = localStorage.getItem('recording_resolution')
+  if (savedResolution && ['source', '1080p', '1440p', '2160p'].includes(savedResolution)) recordingOptions.value.resolution = savedResolution as any
   const savedFramerate = localStorage.getItem('recording_framerate')
   if (savedFramerate) {
-    recordingOptions.value.framerate = savedFramerate
+    recordingOptions.value.framerate = String(Math.max(1, Math.min(60, Number(savedFramerate) || 30)))
   } else {
     localStorage.setItem('recording_framerate', String(recordingOptions.value.framerate))
   }
@@ -782,12 +776,18 @@ onMounted(async () => {
     localStorage.setItem('recording_audio', recordingOptions.value.audio)
   }
   
+  recordingOptions.value.encoder = 'libx264'
+  recordingOptions.value.format = 'mp4'
+  localStorage.setItem('recording_encoder', 'libx264')
+  localStorage.setItem('recording_format', 'mp4')
+
   // 延迟一下，确保后端 setup 完成
   await new Promise(resolve => setTimeout(resolve, 100))
   
   // 加载显示器列表
   try {
     await refreshScreens()
+    await refreshWindows()
   } catch (error) {
     console.error('Failed to refresh screens:', error)
   }
@@ -818,7 +818,7 @@ onMounted(async () => {
   }
   
   // 初始模式为全屏，显示区域选择器窗口
-  if (recordingMode.value === 'fullscreen' || recordingMode.value === 'region') {
+  if (!isRecording.value && (recordingMode.value === 'fullscreen' || recordingMode.value === 'region')) {
     try {
       // 延迟确保窗口已创建
       await new Promise(resolve => setTimeout(resolve, 800))
@@ -830,6 +830,7 @@ onMounted(async () => {
       } catch {}
       console.log('准备显示区域选择器窗口...')
       await ipc.showRegionSelector()
+      await syncFullscreenRect()
       console.log('区域选择器窗口已显示')
       isSelectingRegion.value = true
       // 再次延迟后检查窗口是否真的显示了
@@ -844,6 +845,8 @@ onMounted(async () => {
 
 // 监听模式变化
 watch(recordingMode, async (newMode) => {
+  localStorage.setItem('region_selector_mode', newMode)
+  if (newMode === 'window') { await ipc.closeRegionSelector(); isSelectingRegion.value = false; await refreshWindows(); return }
   if (newMode === 'region') {
     // 切换到区域模式，恢复默认大小（主屏幕的 60%）
     const primary = screens.value.find(s => s.is_primary) || screens.value[0]
@@ -900,6 +903,8 @@ watch(recordingMode, async (newMode) => {
 </script>
 
 <style scoped>
+fieldset.options-section { margin: 0; border: 0; min-width: 0; }
+.capture-phase { color: #aaa; font-size: 13px; }
 .recording-panel {
   display: flex;
   flex-direction: column;
@@ -1419,24 +1424,6 @@ watch(recordingMode, async (newMode) => {
   border: solid white;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
-}
-
-/* Scrollbar styling */
-.recording-panel::-webkit-scrollbar {
-  width: 6px;
-}
-
-.recording-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.recording-panel::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 10px;
-}
-
-.recording-panel::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
 }
 
 @media (max-width: 850px) {

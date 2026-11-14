@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use tauri::State;
 
 #[tauri::command]
-pub fn start_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
+pub async fn start_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
     let guard = session_service.lock().map_err(|e| e.to_string())?;
     let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
     svc.start_listening()
@@ -11,7 +11,7 @@ pub fn start_listening(session_service: State<'_, Mutex<Option<SessionService>>>
 }
 
 #[tauri::command]
-pub fn stop_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
+pub async fn stop_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
     let guard = session_service.lock().map_err(|e| e.to_string())?;
     let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
     svc.stop_listening()
@@ -19,7 +19,7 @@ pub fn stop_listening(session_service: State<'_, Mutex<Option<SessionService>>>)
 }
 
 #[tauri::command]
-pub fn pause_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
+pub async fn pause_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
     let guard = session_service.lock().map_err(|e| e.to_string())?;
     let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
     svc.pause_listening()
@@ -27,7 +27,7 @@ pub fn pause_listening(session_service: State<'_, Mutex<Option<SessionService>>>
 }
 
 #[tauri::command]
-pub fn resume_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
+pub async fn resume_listening(session_service: State<'_, Mutex<Option<SessionService>>>) -> Result<(), String> {
     let guard = session_service.lock().map_err(|e| e.to_string())?;
     let svc = guard.as_ref().ok_or_else(|| "SessionService not initialized".to_string())?;
     svc.resume_listening()

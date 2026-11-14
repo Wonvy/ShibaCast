@@ -20,13 +20,30 @@ pub struct RecordingStoppedEvent {
 }
 
 #[tauri::command]
-pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, crate::core::state::RecordingState>) -> Result<(), String> {
-    Ok(())
+pub async fn get_recording_status(app: AppHandle, state: State<'_, RecordingState>) -> Result<crate::services::recording_service::RecordingStatus, String> {
+    let service = state.service.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let status = match service.try_lock() {
+            Ok(service) => service.get_recording_status()?,
+            Err(std::sync::TryLockError::WouldBlock) => crate::services::recording_service::RecordingStatus { recording: true, paused: false, output_path: None, capture_rect: None, busy: true },
+            Err(error) => return Err(error.to_string()),
+        };
+        let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: status.paused });
+        Ok(status)
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn set_recording_ui_state(app: AppHandle, recording: bool, paused: bool) -> Result<(), String> {
-    let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording, paused });
+pub fn toggle_recording_pause(_app: AppHandle, _state: State<'_, crate::core::state::RecordingState>) -> Result<(), String> {
+    Err("当前录制后端不支持暂停，请停止后开始下一段录制".into())
+}
+
+#[tauri::command]
+pub async fn set_recording_ui_state(app: AppHandle, state: State<'_, RecordingState>, recording: bool, paused: bool) -> Result<(), String> {
+    if paused { return Err("当前录制后端不支持暂停，请停止后开始下一段录制".into()); }
+    let _ = recording;
+    let status = get_recording_status(app.clone(), state).await?;
+    let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: false });
     Ok(())
 }
 
@@ -55,7 +72,7 @@ impl RegionSelectorControllerState {
 }
 
 fn is_point_in_interactive_area(
-    _app: &AppHandle,
+    app: &AppHandle,
     mouse_x: i32,
     mouse_y: i32,
     sf: f64,
@@ -67,6 +84,14 @@ fn is_point_in_interactive_area(
         Some(val) => val,
         None => return false, 
     };
+
+    // While starting/stopping, also keep the captured surface pass-through.
+    let recording = app.try_state::<RecordingState>().map(|state| {
+        match state.service.try_lock() {
+            Ok(service) => service.get_recording_status().map(|s| s.recording).unwrap_or(false),
+            Err(_) => true,
+        }
+    }).unwrap_or(false);
 
     let rx = r.x;
     let ry = r.y;
@@ -101,7 +126,7 @@ fn is_point_in_interactive_area(
     let tb_h = (45.0 * sf) as i32;
     let tb_w = (460.0 * sf) as i32;
     let margin = (8.0 * sf) as i32;
-    let dropdown_h = (320.0 * sf) as i32; // 300 + 额外缓冲
+    let dropdown_h = if recording { 0 } else { (320.0 * sf) as i32 }; // 300 + 额外缓冲
 
     // 2.1) 垂直定位：优先上方；上方不足则下方；两边都不足则放到选区内部顶部
     let above_y = ry - tb_h - margin;
@@ -144,6 +169,8 @@ fn is_point_in_interactive_area(
     {
         return true;
     }
+
+    if recording { return false; }
 
     // 3. 选区判定
     let band = (8.0 * sf) as i32; // 边框感应宽度：从 25px 减小到 8px
@@ -260,6 +287,7 @@ pub struct StartRecordingRequest {
     pub encoder: Option<String>, // 编码器：libx264, libx265, vp9 等
     pub bitrate: Option<String>, // 比特率：high, medium, low
     pub audio: Option<String>, // 音频：system, microphone, both, none
+    pub resolution: Option<String>, // source, 1080p, 1440p, 2160p
 }
 
 #[tauri::command]
@@ -308,22 +336,27 @@ pub async fn start_recording(
         svc_lock.start_recording(
             mode,
             &request.output_path,
-            request.show_cursor.unwrap_or(true),
+            request.show_cursor.unwrap_or(false),
             request.quality.as_deref(),
             request.screen_id,
-            request.record_mouse.unwrap_or(false),
-            request.record_keyboard.unwrap_or(false),
+            request.record_mouse.unwrap_or(true),
+            request.record_keyboard.unwrap_or(true),
             request.record_all_keys.unwrap_or(false),
-            request.record_modifier_keys_only.unwrap_or(false),
+            request.record_modifier_keys_only.unwrap_or(true),
             request.framerate.as_deref(),
             request.encoder.as_deref(),
             request.bitrate.as_deref(),
             request.audio.as_deref(),
+            request.resolution.as_deref(),
         ).map_err(|e| {
-            let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+            let actual = svc_lock.get_recording_status().map(|s| s.recording).unwrap_or(false);
+            let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: actual, paused: false });
             e.to_string()
         })?;
+        if let Some(rect) = svc_lock.get_recording_status()?.capture_rect { let _ = app_inner.emit("set-region-selector-rect", rect); }
         
+        drop(svc_lock);
+        crate::update_recording_icons(&app_inner, true);
         let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: true, paused: false });
         Ok::<(), String>(())
     }).await.map_err(|e| e.to_string())?
@@ -337,8 +370,11 @@ pub async fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) ->
     // 在阻塞线程中运行停止逻辑，避免 UI 无响应
     tauri::async_runtime::spawn_blocking(move || {
         let svc_lock = svc.lock().map_err(|e| e.to_string())?;
-        let output_path = svc_lock.stop_recording().map_err(|e| e.to_string())?;
+        let result = svc_lock.stop_recording().map_err(|e| e.to_string());
+        drop(svc_lock);
+        crate::update_recording_icons(&app_inner, false);
         let _ = app_inner.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+        let output_path = result?;
         if !output_path.is_empty() {
             let _ = app_inner.emit("recording-stopped", RecordingStoppedEvent { output_path });
         }
@@ -347,13 +383,14 @@ pub async fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) ->
 }
 
 #[tauri::command]
-pub fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>, String> { crate::platform::window_detector::create_window_detector().get_windows().map_err(|e| e.to_string()) }
+pub async fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>, String> { crate::platform::window_detector::create_window_detector().get_windows().map_err(|e| e.to_string()) }
 
 #[tauri::command]
-pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
+pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
     let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
     #[cfg(target_os = "windows")]
     let mut desired: Option<(i32, i32, u32, u32)> = None;
+    win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0))).ok();
     // 重要：先完成尺寸/位置/穿透等设置，再 show()
     // 否则在 Windows 上全屏透明窗口在首次显示/缩放时，WebView 可能会先以默认白底合成一帧，造成“全屏白一下”的闪烁。
     win.set_decorations(false).ok();
@@ -474,6 +511,13 @@ pub fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelector
             let h = original_h + 8;
 
             for _ in 0..12 {
+                // Do not invalidate the visible WebView when its bounds already match.
+                if let (Ok(pos), Ok(size)) = (win_retry.outer_position(), win_retry.outer_size()) {
+                    if pos.x == x && pos.y == y && size.width == w && size.height == h {
+                        let _ = win_retry.emit("region-selector-origin-sync", [min_x, min_y]);
+                        break;
+                    }
+                }
                 if let Ok(hwnd_raw) = win_retry.hwnd() {
                     let hwnd = HWND(hwnd_raw.0 as _);
                     unsafe {
@@ -708,7 +752,7 @@ pub fn delete_video(video_path: String, mouse_data_path: Option<String>) -> Resu
 }
 
 #[tauri::command] 
-pub fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
+pub async fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
     use std::fs;
     use std::path::{Path, PathBuf};
     
@@ -805,7 +849,7 @@ pub struct VideoInfo {
 }
 
 #[tauri::command]
-pub fn open_video_player(app: AppHandle, video_path: String, mouse_data_path: Option<String>) -> Result<(), String> {
+pub async fn open_video_player(app: AppHandle, video_path: String, mouse_data_path: Option<String>) -> Result<(), String> {
     let window_label = "video-player";
     
     log::info!("打开视频播放器: {}", video_path);

@@ -163,7 +163,7 @@
     >
       <div class="context-menu-item" @click="handleContextMenuPlay">
         <PlayIcon class="context-menu-icon" />
-        <span>播放</span>
+        <span>编辑 / 播放</span>
       </div>
       <div class="context-menu-item" @click="handleContextMenuOpenFolder">
         <FolderIcon class="context-menu-icon" />
@@ -198,19 +198,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
-import {
-  VideoCameraIcon,
-  ArrowPathIcon,
-  PlayIcon,
-  CursorArrowRaysIcon,
-  Squares2X2Icon,
-  ListBulletIcon,
-  ClockIcon,
-  DocumentIcon,
-  CalendarIcon,
-  FolderIcon,
-  TrashIcon
-} from '@heroicons/vue/24/outline'
+import { Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon } from '@lucide/vue'
 
 export interface VideoInfo {
   path: string
@@ -433,112 +421,11 @@ const formatSize = (bytes: number): string => {
 
 const playVideo = async (video: VideoInfo) => {
   try {
-    if (video.playable === false) {
-      // MKV 文件，自动转换（不显示对话框）
-      try {
-        console.log('自动转换 MKV 文件:', video.name)
-        
-        // 调用转换命令
-        const outputPath = await ipc.convertMkvToMp4(video.path)
-        console.log('转换完成:', outputPath)
-        
-        // 等待文件完全写入（给文件系统一些时间）
-        await new Promise(resolve => setTimeout(resolve, 1000))
-        
-        // 转换完成后，刷新列表并打开转换后的 MP4
-        await refreshVideos()
-        
-        // 再次等待，确保列表已更新
-        await new Promise(resolve => setTimeout(resolve, 500))
-        
-        // 找到转换后的视频（同目录，扩展名改为 .mp4）
-        // 转换时 Rust 端会自动复制鼠标数据文件：video.mkv.mouse.json -> video.mp4.mouse.json
-        const convertedVideo = videos.value.find(v => v.path === outputPath)
-        if (convertedVideo) {
-          // 使用转换后视频的鼠标数据路径（Rust 端已自动复制）
-          await ipc.openVideoPlayer(convertedVideo.path, convertedVideo.mouseDataPath || null)
-        } else {
-          // 如果列表还没刷新出来，根据输出路径计算鼠标数据路径
-          // Rust 端转换时会自动复制，所以新路径应该是 outputPath + ".mouse.json"
-          const newMouseDataPath = `${outputPath}.mouse.json`
-          await ipc.openVideoPlayer(outputPath, newMouseDataPath)
-        }
-      } catch (error) {
-        console.error('转换失败:', error)
-        alert('自动转换失败: ' + (error as Error).message + '\n\n请确保已安装 FFmpeg')
-      }
-      return
-    }
-
-    // 如果该 MP4 已被判定为 WebView 不支持，自动转码为可播放版本再打开
-    if (unsupportedMp4Paths.value.has(video.path)) {
-      try {
-        console.log('检测到不支持的 MP4，自动转码:', video.name)
-        const outputPath = await ipc.transcodeToPlayableMp4(video.path)
-        console.log('转码完成:', outputPath)
-        await new Promise(resolve => setTimeout(resolve, 800))
-        await refreshVideos()
-        await new Promise(resolve => setTimeout(resolve, 300))
-        await ipc.openVideoPlayer(outputPath, video.mouseDataPath || null)
-      } catch (error: any) {
-        console.error('自动转码失败:', error)
-        const errorMsg = error?.toString() || error?.message || String(error)
-        
-        // 检查是否是文件损坏错误（moov atom not found 或 Invalid data）
-        if (errorMsg.includes('moov atom not found') || 
-            errorMsg.includes('Invalid data') || 
-            errorMsg.includes('文件大小为 0') ||
-            errorMsg.includes('文件已损坏')) {
-          console.log('检测到损坏的 MP4 文件，尝试从 MKV 重新转换')
-          
-          // 删除损坏的 MP4 文件
-          try {
-            await ipc.deleteVideo(video.path, video.mouseDataPath || null)
-            console.log('已删除损坏的 MP4 文件')
-          } catch (deleteError) {
-            console.warn('删除损坏文件失败:', deleteError)
-          }
-          
-          // 查找对应的 MKV 文件
-          const mkvPath = video.path.replace(/\.mp4$/i, '.mkv')
-          const mkvVideo = videos.value.find(v => v.path === mkvPath || v.path.toLowerCase() === mkvPath.toLowerCase())
-          
-          if (mkvVideo) {
-            console.log('找到对应的 MKV 文件，重新转换:', mkvVideo.name)
-            try {
-              const convertedPath = await ipc.convertMkvToMp4(mkvVideo.path)
-              await new Promise(resolve => setTimeout(resolve, 1000))
-              await refreshVideos()
-              await new Promise(resolve => setTimeout(resolve, 500))
-              const convertedVideo = videos.value.find(v => v.path === convertedPath)
-              if (convertedVideo) {
-                await ipc.openVideoPlayer(convertedVideo.path, convertedVideo.mouseDataPath || null)
-              } else {
-                await ipc.openVideoPlayer(convertedPath, `${convertedPath}.mouse.json`)
-              }
-              return
-            } catch (convertError) {
-              alert('从 MKV 重新转换失败: ' + (convertError as Error).message)
-              return
-            }
-          } else {
-            alert('MP4 文件已损坏，且未找到对应的 MKV 文件。\n\n文件路径: ' + video.path)
-          }
-        } else {
-          alert('自动转码失败: ' + errorMsg)
-        }
-      }
-      return
-    }
-
-    console.log('播放视频:', video.path, '鼠标数据:', video.mouseDataPath)
     await ipc.openVideoPlayer(video.path, video.mouseDataPath || null)
   } catch (error) {
-    console.error('Failed to open video player:', error)
-    alert('打开视频播放器失败: ' + (error as Error).message)
+    alert('打开编辑器失败: ' + String(error))
   }
 }
-
 const showContextMenu = (event: MouseEvent, video: VideoInfo) => {
   contextMenu.value = {
     show: true,

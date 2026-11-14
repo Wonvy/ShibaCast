@@ -1,0 +1,139 @@
+import { test, expect } from '@playwright/test'
+
+async function launchPanel(page, initiallyRecording = false) {
+  const errors = [], dialogs = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
+  await page.addInitScript(initiallyRecording => {
+    const callbacks = new Map(), listeners = new Map()
+    let nextCallback = 0
+    const mock = window.__recordingMock = { recording: initiallyRecording, startCalls: 0, stopCalls: 0,
+      rects: [], statusCalls: 0, failNextStart: false, holdStart: false, releaseStart: null, requests: [] }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' } },
+      transformCallback(callback) { callbacks.set(++nextCallback, callback); return nextCallback },
+      unregisterCallback(id) { callbacks.delete(id) },
+      async invoke(command, args = {}) {
+        if (command === 'plugin:event|listen') { listeners.set(args.event, args.handler); return args.handler }
+        if (command.startsWith('plugin:event|') || command.startsWith('plugin:window|')) return null
+        if (command === 'get_recording_status') {
+          mock.statusCalls++
+          return { recording: mock.recording, paused: false, output_path: mock.recording ? 'demo.mp4' : null,
+            capture_rect: mock.recording ? { x: 0, y: 0, width: 1920, height: 1080 } : null, busy: false }
+        }
+        if (command === 'get_screens') return [{ id: 1, name: 'Primary', x: 0, y: 0, width: 1920, height: 1080, is_primary: true }]
+        if (command === 'get_windows') return []
+        if (command === 'start_recording') {
+          mock.startCalls++; mock.requests.push(args.request)
+          if (mock.failNextStart) { mock.failNextStart = false; throw new Error('录制区域超出屏幕范围') }
+          if (mock.holdStart) await new Promise(resolve => { mock.releaseStart = resolve })
+          mock.recording = true
+          return null
+        }
+        if (command === 'stop_recording') { mock.stopCalls++; mock.recording = false; return null }
+        if (command === 'set_region_selector_rect') { mock.rects.push(args.rect); return null }
+        if (['show_region_selector', 'close_region_selector', 'set_region_selector_rect', 'set_recording_ui_state'].includes(command)) return null
+        throw new Error(`未处理的测试命令 ${command}`)
+      },
+    }
+  }, initiallyRecording)
+  await page.goto('/tests/harness/recording-panel.html')
+  await expect(page.locator('.recording-panel')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.statusCalls)).toBeGreaterThan(0)
+  return { errors, dialogs }
+}
+
+test('startup restores backend recording and STOP handles an already-ended process', async ({ page }) => {
+  const { errors } = await launchPanel(page, true)
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toHaveCount(0)
+  await page.evaluate(() => { window.__recordingMock.recording = false })
+  await page.locator('.stop-btn').click()
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled()
+  expect(await page.evaluate(() => window.__recordingMock.stopCalls)).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('two start clicks produce one request and successful stop restores start', async ({ page }) => {
+  const { errors } = await launchPanel(page)
+  await page.evaluate(() => { window.__recordingMock.holdStart = true })
+  await page.getByRole('button', { name: '开始录制', exact: true }).evaluate(button => { button.click(); button.click() })
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.startCalls)).toBe(1)
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  await page.evaluate(() => window.__recordingMock.releaseStart())
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.recording)).toBe(true)
+  await page.locator('.stop-btn').click()
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled()
+  const request = await page.evaluate(() => window.__recordingMock.requests[0])
+  expect(request.encoder).toBe('libx264')
+  expect(request.output_path).toMatch(/\.mp4$/)
+  expect(request.record_mouse).toBe(true)
+  expect(request.show_cursor).toBe(false)
+  expect(errors).toEqual([])
+})
+
+test('failed start returns to retry and highest quality stays H264 MP4', async ({ page }) => {
+  const { errors, dialogs } = await launchPanel(page)
+  await page.locator('.option-field').filter({ hasText: '清晰度' }).locator('select').selectOption('highest')
+  await page.evaluate(() => { window.__recordingMock.failNextStart = true })
+  await page.getByRole('button', { name: '开始录制', exact: true }).click()
+  await expect.poll(() => dialogs.length).toBe(1)
+  expect(dialogs[0]).toContain('录制区域超出屏幕范围')
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '开始录制', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.startCalls)).toBe(2)
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  const request = await page.evaluate(() => window.__recordingMock.requests[1])
+  expect(request).toMatchObject({ quality: 'highest', encoder: 'libx264' })
+  expect(request.output_path).toMatch(/\.mp4$/)
+  expect(errors).toEqual([])
+})
+
+test('polling corrects externally-ended recording without a state event', async ({ page }) => {
+  const { errors } = await launchPanel(page, true)
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  await page.evaluate(() => { window.__recordingMock.recording = false })
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled({ timeout: 3500 })
+  expect(errors).toEqual([])
+})
+
+
+test('fullscreen startup publishes full desktop bounds before recording', async ({ page }) => {
+  await launchPanel(page)
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.rects)).toContainEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+  await page.getByRole('button', { name: '开始录制', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.requests[0]?.mode)).toBe('fullscreen')
+})
+
+test('selector toolbar is opaque and starts using the selected recording mode', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('region_selector_mode', 'fullscreen'); localStorage.setItem('recording_screen_id', 'null')
+    const mock = window.__selectorMock = { requests: [], recording: false, rect: null }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
+      async invoke(command,args={}) {
+        if(command==='get_screens') return [{id:1,x:0,y:0,width:1920,height:1080,is_primary:true,name:'Primary'}]
+        if(command==='get_windows') return []
+        if(command==='get_recording_status') return {recording:mock.recording,paused:false}
+        if(command==='region_selected') { mock.rect=args.rect; return null }
+        if(command==='start_recording') {mock.requests.push(args.request);mock.recording=true;return null}
+        if(command==='stop_recording') {mock.recording=false;return null}
+        if(command.includes('scale_factor')) return 1
+        if(command.includes('position')) return {x:0,y:0}
+        return null
+      }
+    }
+  })
+  await page.goto('/region-selector.html')
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.rect?.width)).toBe(1920)
+  expect(await page.locator('.selection-toolbar').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(32, 32, 36)')
+  await page.locator('.record-btn').click()
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.requests[0]?.mode)).toBe('fullscreen')
+  await page.locator('.stop-btn').click()
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.recording)).toBe(false)
+  await page.evaluate(() => localStorage.setItem('region_selector_mode','region'))
+  await page.locator('.record-btn').click()
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.requests[1]?.mode)).toBe('region')
+})

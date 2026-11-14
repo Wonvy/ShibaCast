@@ -64,11 +64,10 @@ impl OverlayService {
             window.set_resizable(!locked)?;
             
             window.show()?;
-            *self.app_state.overlay_state.write().unwrap() = {
-                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+            {
+                let mut state = self.app_state.overlay_state.write().unwrap();
                 state.visible = true;
-                state
-            };
+            }
         } else {
             return Err("overlay window not found".into());
         }
@@ -78,11 +77,10 @@ impl OverlayService {
     pub fn hide(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(window) = self.app_handle.get_webview_window("overlay") {
             window.hide()?;
-            *self.app_state.overlay_state.write().unwrap() = {
-                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+            {
+                let mut state = self.app_state.overlay_state.write().unwrap();
                 state.visible = false;
-                state
-            };
+            }
         }
         Ok(())
     }
@@ -93,11 +91,10 @@ impl OverlayService {
             // 锁定后不允许调整大小，解锁后允许
             window.set_resizable(!locked)?;
             
-            *self.app_state.overlay_state.write().unwrap() = {
-                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+            {
+                let mut state = self.app_state.overlay_state.write().unwrap();
                 state.locked = locked;
-                state
-            };
+            }
         }
         Ok(())
     }
@@ -113,11 +110,10 @@ impl OverlayService {
                 height: layout.height as u32,
             }))?;
             
-            *self.app_state.overlay_state.write().unwrap() = {
-                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+            {
+                let mut state = self.app_state.overlay_state.write().unwrap();
                 state.layout = layout;
-                state
-            };
+            }
         }
         Ok(())
     }
@@ -130,12 +126,11 @@ impl OverlayService {
             }))?;
             
             // 更新状态中的位置
-            *self.app_state.overlay_state.write().unwrap() = {
-                let mut state = self.app_state.overlay_state.read().unwrap().clone();
+            {
+                let mut state = self.app_state.overlay_state.write().unwrap();
                 state.layout.x = x;
                 state.layout.y = y;
-                state
-            };
+            }
         }
         Ok(())
     }

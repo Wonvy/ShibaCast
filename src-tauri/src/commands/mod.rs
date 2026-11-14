@@ -6,4 +6,5 @@ pub mod screencast_keys;
 pub mod debug;
 pub mod recording;
 pub mod cursor;
+pub mod editor;
 

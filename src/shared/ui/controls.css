@@ -1,0 +1,57 @@
+/* One compact scrollbar treatment across all application surfaces. */
+* { scrollbar-width: thin; scrollbar-color: #454545 transparent; }
+*:hover { scrollbar-color: #606060 transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #454545; border: 1px solid transparent; background-clip: padding-box; border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background-color: #737373; }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+html body input[type="range"][min][max] {
+  --range-accent: #8ab9ef; --range-track: #454545;
+  appearance: none; -webkit-appearance: none; width: 100%; height: 20px;
+  margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  cursor: pointer; outline: none; box-shadow: none;
+}
+html body input[type="range"][min][max]::-webkit-slider-runnable-track {
+  height: 4px; border: 0; border-radius: 999px;
+  background: linear-gradient(to right, var(--range-accent) 0 var(--range-progress, 0%), var(--range-track) var(--range-progress, 0%) 100%);
+}
+html body input[type="range"][min][max]::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px;
+  border: 2px solid #222222; border-radius: 50%; background: var(--range-accent);
+  box-shadow: 0 0 0 1px #8ab9ef4d; transition: box-shadow .12s;
+}
+html body input[type="range"][min][max]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px #8ab9ef25; }
+html body input[type="range"][min][max]::-moz-range-track { height: 4px; border-radius: 999px; background: var(--range-track); }
+html body input[type="range"][min][max]::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--range-accent); }
+html body input[type="range"][min][max]::-moz-range-thumb { width: 9px; height: 9px; border: 2px solid #222222; border-radius: 50%; background: var(--range-accent); }
+html body input[type="range"][min][max]:focus { outline: none; }
+html body input[type="range"][min][max]:focus-visible::-webkit-slider-thumb { filter: brightness(1.25); }
+html body input[type="range"][min][max]:focus-visible::-moz-range-thumb { filter: brightness(1.25); }
+html body input[type="range"][min][max]:disabled { opacity: .35; cursor: default; }
+@media (prefers-reduced-motion: reduce) { input[type="range"] { transition: none; } }
+
+/* Native semantics and keyboard controls, with a shared dark popup where supported. */
+html body select{
+ color-scheme:dark;appearance:none;-webkit-appearance:none;
+ min-height:30px;padding:6px 28px 6px 9px!important;border:1px solid #444;
+ border-radius:3px;background-color:#252525;color:#d6d6d6;font-size:12px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8a8a8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 8px center;cursor:pointer;transition:border-color .12s,background-color .12s;
+}
+html body select:hover{border-color:#666;background-color:#2d2d2d}
+html body select:focus-visible{outline:1px solid #8ab9ef;outline-offset:1px}
+html body select:disabled{opacity:.4;cursor:default}
+html body select option,html body select optgroup{background:#292929;color:#ddd;font-size:12px;padding:7px 10px}
+@supports (appearance:base-select){
+ html body select,html body select::picker(select){appearance:base-select}
+ html body select{background-image:none;padding-right:9px!important;align-items:center;gap:8px}
+ html body select::picker-icon{color:#a8a8a8;transition:rotate .12s}
+ html body select:open::picker-icon{rotate:180deg}
+ html body select::picker(select){color-scheme:dark;border:1px solid #505050;border-radius:4px;padding:4px;background:#292929;box-shadow:0 8px 24px #0008;max-height:300px;margin-top:4px;font-size:12px}
+ html body select option{border-radius:2px;min-height:30px;cursor:pointer;gap:8px}
+ html body select option:hover,html body select option:focus-visible{background:#3c4859;outline:0}
+ html body select option:checked{background:#344b66;color:#d8e9ff}
+ html body select option::checkmark{color:#9bc9ff}
+}

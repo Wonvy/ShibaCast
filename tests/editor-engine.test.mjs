@@ -1,0 +1,577 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
+
+// Run the production TypeScript without adding a test framework or bundler to the application.
+const dir = await mkdtemp(join(tmpdir(), 'shibacast-editor-test-'))
+for (const name of ['model', 'engine']) {
+  const source = await readFile(new URL(`../src/shared/editor/${name}.ts`, import.meta.url), 'utf8')
+  const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
+  await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'"))
+}
+const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+test.after(() => rm(dir, { recursive: true, force: true }))
+
+const media = { path: 'D:/capture.mp4', width: 1920, height: 1080, duration: 10, fps: 60, cursorBaked: false }
+const mouse = [
+  { event_type: 'click', timestamp: 1000, x: 384, y: 324 },
+  { event_type: 'move', timestamp: 2000, x: 1900, y: 10 },
+  { event_type: 'move', timestamp: 3000, x: 20, y: 1060 },
+  { event_type: 'click', timestamp: 5000, x: 1344, y: 756 },
+]
+const approximately = (a, b, epsilon = 1e-7) => assert.ok(Math.abs(a - b) <= epsilon, `${a} ≈ ${b}`)
+
+test('left and right held drawing preserves every sampled path point and leaves from its release position', () => {
+  for (const button of ['left', 'right']) {
+    const p = createProject(media, [
+      { event_type: button === 'left' ? 'click' : 'right_click', button, timestamp: 1000, x: 192, y: 108 },
+      { event_type: 'move', timestamp: 1500, x: 900, y: 108 },
+      { event_type: 'move', timestamp: 2000, x: 900, y: 800 },
+      { event_type: 'drag_end', button, timestamp: 2500, x: 1500, y: 800 },
+      { event_type: 'click', button: 'left', timestamp: 5000, x: 1000, y: 200 },
+      { event_type: 'drag_end', button: 'left', timestamp: 5100, x: 1000, y: 200 },
+    ])
+    for (const [time, x, y] of [[1.5, 900, 108], [2, 900, 800], [2.5, 1500, 800], [3, 1500, 800]]) {
+      const at = sampleFrame(p, time).cursor; approximately(at.x, x / 1920); approximately(at.y, y / 1080)
+    }
+    assert.ok(!p.motions.some(m => m.start < 2.5 && m.end > 1))
+    const after = p.motions.find(m => m.end === 5)
+    approximately(after.from.x, 1500 / 1920); approximately(after.from.y, 800 / 1080)
+    assert.equal(p.clicks[0].button, button)
+    assert.equal(clickLabel(p.clicks[0]), button === 'left' ? '左键单击' : '右键单击')
+  }
+})
+
+test('recording that ends while a button is held still preserves the original path', () => {
+  const p = createProject(media, [{ event_type: 'click', button: 'left', timestamp: 1000, x: 100, y: 100 }, { event_type: 'move', timestamp: 2000, x: 1400, y: 600 }])
+  approximately(sampleFrame(p, 2).cursor.x, 1400 / 1920)
+})
+
+test('click styles are independent, persist through save and validate all effect values', () => {
+  const p = createProject(media, [{ event_type: 'right_click', timestamp: 1000, x: 100, y: 100 }])
+  p.cursor.clickEffects.right.duration = 2
+  p.cursor.clickEffects.right.color = '#ff0000'
+  assert.equal(sampleFrame(p, 2).clicks.length, 1)
+  assert.equal(validateProject(p).cursor.clickEffects.right.color, '#ff0000')
+  assert.equal(p.cursor.clickEffects.left.duration, 0.5)
+  p.cursor.clickEffects.right.duration = -1
+  assert.throws(() => validateProject(p), /时长/)
+})
+
+test('shortcut formatting uses canonical labels and spaced separators', () => {
+  assert.equal(formatShortcut('ControlLeft+KeyC'), 'Ctrl + C')
+  assert.equal(formatShortcut('ctrl+shiftRight+Digit1'), 'Ctrl + Shift + 1')
+  assert.equal(formatShortcut('Ctrl+C'), 'Ctrl + C')
+})
+
+test('recorded pointer images switch by time even at a stationary hover, including hidden state', () => {
+  const snapshot = (visible = true) => ({ image_data: '', width: 32, height: 32, hotspot_x: 3, hotspot_y: 4, visible })
+  const p = createProject(media, [
+    { event_type: 'move', timestamp: 0, x: 100, y: 100, cursor_state: 'arrow', cursor_image: snapshot() },
+    { event_type: 'move', timestamp: 1000, x: 100, y: 100, cursor_state: 'hand', cursor_image: snapshot() },
+    { event_type: 'move', timestamp: 2000, x: 100, y: 100, cursor_state: 'i_beam', cursor_image: snapshot() },
+    { event_type: 'move', timestamp: 3000, x: 100, y: 100, cursor_image: snapshot(false) },
+  ])
+  assert.equal(p.cursor.shape, 'system')
+  assert.equal(sampleFrame(p, 0.9).cursor.state, 'arrow')
+  assert.equal(sampleFrame(p, 1).cursor.state, 'hand')
+  assert.equal(sampleFrame(p, 2).cursor.state, 'i_beam')
+  assert.equal(sampleFrame(p, 3).cursor.visible, false)
+  p.cursor.shape = 'arrow'
+  assert.equal(sampleFrame(p, 3).cursor.visible, true)
+})
+
+test('straight pointer holds at A, travels only on A→B and reaches B exactly at its click', () => {
+  const p = createProject(media, mouse)
+  const hold = sampleFrame(p, 3).cursor
+  approximately(hold.x, 0.2); approximately(hold.y, 0.3)
+  const midpoint = sampleFrame(p, 4.8).cursor
+  approximately((midpoint.x - 0.2) / 0.5, (midpoint.y - 0.3) / 0.4)
+  approximately(midpoint.x, 0.45); approximately(midpoint.y, 0.5)
+  const end = sampleFrame(p, 5).cursor
+  approximately(end.x, 0.7); approximately(end.y, 0.7)
+})
+
+test('original trajectory remains recoverable and includes original wandering', () => {
+  const p = createProject(media, mouse)
+  const before = JSON.stringify(p.originalEvents)
+  p.settings.preserveOriginal = true
+  approximately(sampleFrame(p, 2).cursor.x, 1900 / 1920)
+  approximately(sampleFrame(p, 3).cursor.y, 1060 / 1080)
+  regenerate(p)
+  assert.equal(JSON.stringify(p.originalEvents), before)
+})
+
+test('hold camera ignores intervening pointer moves and switches smoothly only after the next click', () => {
+  const p = createProject(media, mouse)
+  p.settings.cameraMode = 'hold'
+  const edited = regenerate(p)
+  const a = sampleFrame(edited, 2).camera
+  assert.deepEqual(sampleFrame(edited, 3).camera, a)
+  assert.deepEqual(sampleFrame(edited, 4.999).camera, a)
+  const atClick = sampleFrame(edited, 5).camera
+  approximately(atClick.x, a.x); approximately(atClick.y, a.y)
+  const moving = sampleFrame(edited, 5.2).camera
+  assert.ok(moving.x > a.x && moving.x < 0.7)
+  approximately(sampleFrame(edited, 6).camera.x, 0.7)
+  approximately(sampleFrame(edited, 9).camera.zoom, edited.settings.zoom)
+})
+
+test('auto-return camera restores full frame, without edge blackout during zoom', () => {
+  const initial = createProject(media, [{ event_type: 'click', timestamp: 1000, x: 0, y: 0 }])
+  initial.settings.cameraMode = 'auto-return'
+  const p = regenerate(initial)
+  assert.deepEqual(sampleFrame(p, 5).camera, { x: 0.5, y: 0.5, zoom: 1 })
+  for (let t = 1; t < 3.4; t += 0.05) {
+    const c = sampleFrame(p, t).camera
+    assert.ok(c.x >= 0.5 / c.zoom - 1e-9 && c.y >= 0.5 / c.zoom - 1e-9)
+  }
+})
+
+test('continuous clicking keeps magnification steady instead of squeezing a return into each interval', () => {
+  const p = createProject(media, [1000, 1800, 2600, 3400, 4200].map((timestamp, i) => ({
+    event_type: 'click', timestamp, x: i % 2 ? 1344 : 384, y: 540,
+  })))
+  assert.equal(p.settings.cameraMode, 'hold')
+  p.settings.cameraMode = 'auto-return'
+  const edited = regenerate(p)
+  assert.ok(edited.cameras.slice(0, -1).every(c => c.transitionOut === 0))
+  for (let t = 1.5; t < 4.5; t += 0.01) approximately(sampleFrame(edited, t).camera.zoom, p.settings.zoom)
+  assert.equal(sampleFrame(edited, 9).camera.zoom, 1)
+})
+
+test('lively camera entrance is monotonic without spring zoom overshoot or reversal', () => {
+  const p = createProject(media, [{ event_type: 'click', timestamp: 1000, x: 960, y: 540 }])
+  p.settings.style = 'lively'; p.settings.easing = 'spring'
+  const edited = regenerate(p)
+  let last = 1
+  for (let t = 1; t <= 2; t += 0.002) {
+    const zoom = sampleFrame(edited, t).camera.zoom
+    assert.ok(zoom >= last - 1e-8 && zoom <= p.settings.zoom + 1e-8)
+    last = zoom
+  }
+})
+
+test('regeneration respects click deletion, preserves custom clips and never edits the source', () => {
+  const p = createProject(media, mouse)
+  const raw = JSON.stringify(p.originalEvents)
+  const manual = { ...p.motions[0], id: 'custom-motion', origin: 'manual', from: { x: 0.1, y: 0.1 }, to: { x: 0.8, y: 0.8 } }
+  p.motions.push(manual)
+  p.cameras.push({ ...p.cameras[0], id: 'custom-camera', origin: 'manual' })
+  p.clicks[1].enabled = false
+  const edited = regenerate(p)
+  assert.equal(edited.motions.filter(c => c.origin === 'auto').length, 0)
+  assert.deepEqual(edited.motions.find(c => c.id === 'custom-motion'), manual)
+  assert.ok(edited.cameras.find(c => c.id === 'custom-camera'))
+  assert.equal(JSON.stringify(edited.originalEvents), raw)
+  assert.notEqual(edited, p)
+})
+
+test('editing an automatic clip then regenerating retains one unique manual replacement', () => {
+  const p = createProject(media, mouse)
+  p.motions[0].origin = 'manual'; p.motions[0].to = { x: 0.6, y: 0.4 }
+  p.cameras[0].origin = 'manual'; p.cameras[0].zoom = 3
+  const motionId = p.motions[0].id, cameraId = p.cameras[0].id
+  const edited = regenerate(p)
+  assert.equal(edited.motions.filter(c => c.id === motionId).length, 1)
+  assert.equal(edited.cameras.filter(c => c.id === cameraId).length, 1)
+  assert.deepEqual(edited.motions.find(c => c.id === motionId).to, { x: 0.6, y: 0.4 })
+  assert.equal(edited.cameras.find(c => c.id === cameraId).zoom, 3)
+  validateProject(edited)
+})
+
+test('overlapping manual cameras win by latest start and smoothly restore underlying cameras', () => {
+  const p = createProject(media, mouse)
+  p.cameras = [
+    { id: 'underlying', start: 1, end: 10, x: 0.3, y: 0.5, zoom: 2, transitionIn: 0.5, transitionOut: 0, easing: 'easeInOut', origin: 'auto', enabled: true },
+    { id: 'manual-a', start: 2, end: 6, x: 0.75, y: 0.5, zoom: 2, transitionIn: 0.5, transitionOut: 0.5, easing: 'easeInOut', origin: 'manual', enabled: true },
+    { id: 'manual-b', start: 3, end: 4.5, x: 0.6, y: 0.5, zoom: 3, transitionIn: 0.25, transitionOut: 0.25, easing: 'easeInOut', origin: 'manual', enabled: true },
+  ]
+  approximately(sampleFrame(p, 3.5).camera.zoom, 3)
+  approximately(sampleFrame(p, 4.5).camera.zoom, 1)
+  approximately(sampleFrame(p, 5.1).camera.x, 0.75)
+  approximately(sampleFrame(p, 6).camera.zoom, 1)
+  approximately(sampleFrame(p, 6.6).camera.x, 0.3)
+  for (const boundary of [3, 4.5, 6]) {
+    const before = sampleFrame(p, boundary - 0.000001).camera, at = sampleFrame(p, boundary).camera
+    approximately(before.x, at.x, 0.0001); approximately(before.zoom, at.zoom, 0.0001)
+  }
+})
+
+test('an automatic camera that starts under a manual override resumes smoothly when the override ends', () => {
+  const p = createProject(media, mouse)
+  p.settings.cameraMode = 'hold'
+  const edited = regenerate(p)
+  edited.cameras.push({ id: 'override', start: 2, end: 6, x: 0.3, y: 0.5, zoom: 3,
+    transitionIn: 0.5, transitionOut: 0, easing: 'easeInOut', origin: 'manual', enabled: true })
+  approximately(sampleFrame(edited, 5.5).camera.x, 0.3)
+  approximately(sampleFrame(edited, 6).camera.x, 0.3)
+  const resumed = sampleFrame(edited, 6.2).camera
+  assert.ok(resumed.x > 0.3 && resumed.x < 0.7)
+  approximately(sampleFrame(edited, 6.6).camera.x, 0.7)
+})
+
+test('camera plan detects live in-place changes, toggles and array reorder without stale cache data', () => {
+  const p = createProject(media, mouse)
+  p.settings.cameraMode = 'hold'
+  const edited = regenerate(p)
+  approximately(sampleFrame(edited, 6).camera.zoom, 1.8)
+  edited.cameras[1].zoom = 3
+  approximately(sampleFrame(edited, 6).camera.zoom, 3)
+  edited.cameras[1].enabled = false
+  approximately(sampleFrame(edited, 6).camera.zoom, 1)
+  edited.cameras[1].enabled = true
+  edited.cameras.reverse()
+  approximately(sampleFrame(edited, 6).camera.zoom, 3)
+  edited.cameras[0].x = 0.4
+  approximately(sampleFrame(edited, 6).camera.x, 0.4)
+})
+
+test('rapid click boundaries keep camera position and zoom continuous', () => {
+  const p = createProject(media, [
+    { event_type: 'click', timestamp: 1000, x: 384, y: 324 },
+    { event_type: 'click', timestamp: 1010, x: 1344, y: 756 },
+    { event_type: 'click', timestamp: 1020, x: 960, y: 540 },
+  ])
+  for (const mode of ['hold', 'auto-return']) {
+    p.settings.cameraMode = mode
+    const edited = regenerate(p)
+    validateProject(edited)
+    for (const boundary of [1.01, 1.02]) {
+      const before = sampleFrame(edited, boundary - 1e-8).camera, at = sampleFrame(edited, boundary).camera
+      approximately(before.x, at.x, 1e-5); approximately(before.zoom, at.zoom, 1e-5)
+    }
+  }
+})
+
+test('speed duration is bounded by click spacing, including rapid consecutive clicks', () => {
+  const p = createProject(media, mouse)
+  p.settings.movementSpeed = 100
+  const edited = regenerate(p)
+  approximately(edited.motions[0].start, 1)
+  p.clicks[1].time = 1.05
+  const rapid = regenerate(p)
+  approximately(rapid.motions[0].start, 1)
+  approximately(sampleFrame(rapid, 1.05).cursor.x, 0.7)
+  validateProject(rapid)
+})
+
+test('rectangle selection fits both dimensions and respects manual animation timing', () => {
+  const clip = cameraForRect({ x: 0.2, y: 0.1, width: 0.2, height: 0.5 }, 2, 3)
+  approximately(clip.zoom, 2); approximately(clip.x, 0.3); approximately(clip.y, 0.35)
+  assert.equal(clip.origin, 'manual'); assert.equal(clip.start, 2); assert.equal(clip.end, 5)
+  assert.throws(() => cameraForRect({ x: 0, y: 0, width: 0, height: 1 }, 0, 1))
+})
+
+test('shortcut hints use independent recorded key timing and disappear after release grace', () => {
+  const p = createProject(media, mouse, [
+    { key: 'ControlLeft', is_down: true, timestamp_ms: 1000 },
+    { key: 'KeyC', is_down: true, timestamp_ms: 1100 },
+    { key: 'KeyC', is_down: false, timestamp_ms: 1200 },
+    { key: 'ControlLeft', is_down: false, timestamp_ms: 1300 },
+  ])
+  assert.deepEqual(sampleFrame(p, 1.15).keys, ['ControlLeft', 'KeyC'])
+  assert.deepEqual(sampleFrame(p, 2).keys, [])
+})
+
+test('a compound shortcut keydown is correctly cleared by a physical key release', () => {
+  const p = createProject(media, [], [
+    { key: 'ControlLeft+KeyC', is_down: true, timestamp_ms: 1000 },
+    { key: 'KeyC', is_down: false, timestamp_ms: 1200 },
+  ])
+  assert.deepEqual(sampleFrame(p, 1.1).keys, ['ControlLeft+KeyC'])
+  assert.deepEqual(sampleFrame(p, 2).keys, [])
+})
+
+test('project validation rejects corrupt values before rendering and returns detached data', () => {
+  const p = createProject(media, mouse)
+  const imported = validateProject(p)
+  imported.cursor.size = 99
+  assert.equal(p.cursor.size, 28)
+  for (const mutate of [
+    p => { p.source.duration = Infinity }, p => { p.cursor.color = 'url(javascript:bad)' },
+    p => { p.motions[0].end = -1 }, p => { p.cameras[0].zoom = NaN },
+    p => { p.clicks[0].x = 2 }, p => { p.cameras[0].transitionIn = 100 },
+    p => { p.schemaVersion = 2 }, p => { p.clicks[1].id = p.clicks[0].id },
+  ]) {
+    const corrupt = JSON.parse(JSON.stringify(p)); mutate(corrupt)
+    assert.throws(() => validateProject(corrupt))
+  }
+})
+
+test('frame composition uses the sampled camera crop, pointer, annotations and shortcut overlay', () => {
+  const p = createProject(media, mouse)
+  p.annotations.push({ id: 'caption', start: 0, end: 5, x: 0.5, y: 0.8, text: '说明', color: '#ffffff', fontSize: 32, origin: 'manual', enabled: true })
+  const calls = []
+  const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 20 }) },
+    { get: (target, key) => key in target ? target[key] : (...args) => calls.push([key, ...args]) })
+  const fakeVideo = {}
+  renderFrame(ctx, fakeVideo, p, 2)
+  const draw = calls.find(c => c[0] === 'drawImage')
+  const camera = sampleFrame(p, 2).camera
+  approximately(draw[4], media.width / camera.zoom)
+  assert.ok(calls.some(c => c[0] === 'fillText' && c[1] === '说明'))
+})
+
+test('text annotation position follows source coordinates through the camera transform', () => {
+  const p = createProject(media, mouse)
+  p.annotations.push({ id: 'caption', start: 0, end: 5, x: 0.4, y: 0.7, text: '位置', color: '#ffffff', fontSize: 32, origin: 'manual', enabled: true })
+  const calls = []
+  const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 20 }) },
+    { get: (target, key) => key in target ? target[key] : (...args) => calls.push([key, ...args]) })
+  renderFrame(ctx, {}, p, 2)
+  const text = calls.find(c => c[0] === 'fillText' && c[1] === '位置'), camera = sampleFrame(p, 2).camera
+  approximately(text[2], ((0.4 - camera.x) * camera.zoom + 0.5) * media.width)
+  approximately(text[3], ((0.7 - camera.y) * camera.zoom + 0.5) * media.height)
+})
+
+
+test('safe region holds nearby clicks without restarting entrance and moves after cumulative travel', () => {
+  const events = [[1000, .5, .5], [1100, .55, .52], [2000, .62, .5], [3000, .72, .5]].map(([timestamp, x, y]) => ({ event_type: 'click', timestamp, x: x * media.width, y: y * media.height }))
+  const p = createProject(media, events)
+  p.settings.zoom = 2; p.settings.transitionDuration = .4
+  const result = regenerate(p)
+  assert.equal(result.cameras.length, 2)
+  assert.equal(result.cameras[0].start, 1)
+  assert.equal(result.cameras[0].end, 3)
+  approximately(sampleFrame(result, 1.2).camera.zoom, 1.5)
+  for (const t of [1.5, 2, 2.5, 2.99]) assert.deepEqual(sampleFrame(result, t).camera, { x: .5, y: .5, zoom: 2 })
+  approximately(sampleFrame(result, 3.5).camera.x, .72)
+  p.settings.cameraSafeZone = 0
+  assert.equal(regenerate(p).cameras.length, events.length)
+})
+
+test('safe region uses the bounded viewport and both axes, resets after idle, and preserves manual cameras', () => {
+  const events = [[1000, .01, .01], [1100, .01, .01], [2000, .2, .2], [3000, .2, .55], [8000, .2, .55]].map(([timestamp, x, y]) => ({ event_type: 'click', timestamp, x: x * media.width, y: y * media.height }))
+  const p = createProject(media, events)
+  p.settings.zoom = 2; p.settings.cameraMode = 'auto-return'; p.settings.holdDuration = .6; p.settings.transitionDuration = .2
+  const result = regenerate(p)
+  assert.equal(result.cameras.length, 3)
+  assert.equal(result.cameras[0].end, 3)
+  assert.deepEqual(sampleFrame(result, 6).camera, { x: .5, y: .5, zoom: 1 })
+  assert.ok(sampleFrame(result, 8.3).camera.zoom > 1)
+  const manual = { ...result.cameras[0], id: 'manual-safe-test', origin: 'manual', start: 1.5, end: 2.5, transitionIn: .1, transitionOut: .1 }
+  p.cameras.push(manual)
+  assert.deepEqual(regenerate(p).cameras.find(c => c.id === manual.id), manual)
+})
+
+test('camera smoothing milliseconds are exact across styles and safe-zone data validates', () => {
+  const p = createProject(media, mouse)
+  for (const style of ['conservative', 'natural', 'lively']) {
+    p.settings.style = style; p.settings.transitionDuration = .35
+    approximately(regenerate(p).cameras[0].transitionIn, .35)
+  }
+  for (const invalid of [-.1, 1, NaN]) {
+    p.settings.cameraSafeZone = invalid
+    assert.throws(() => validateProject(p), /安全区/)
+  }
+})
+
+
+test('keyboard intervals preserve hold duration, pair physical releases, ignore repeats and close at recording end', () => {
+  const raw = [
+    ['ControlLeft', true, 1], ['Ctrl+C', true, 1.2], ['Ctrl+C', true, 1.5],
+    ['ControlLeft', false, 2], ['C', false, 3.7], ['Shift+R', true, 4],
+    ['Shift+R', false, 4.05], ['AltLeft', true, 5], ['Alt+X', true, 5.1],
+    ['Ctrl+C', false, 7], ['Q', true, 11],
+  ].map(([key, isDown, time], i) => ({ id: `key-${i}`, key, isDown, time }))
+  const original = JSON.stringify(raw), intervals = keyIntervals(raw, 10)
+  assert.deepEqual(intervals.map(e => [e.key, e.time, e.end]), [
+    ['ControlLeft', 1, 2], ['Ctrl+C', 1.2, 3.7], ['Shift+R', 4, 4.05], ['AltLeft', 5, 10], ['Alt+X', 5.1, 10],
+  ])
+  assert.equal(JSON.stringify(raw), original)
+})
+
+
+test('crop handles move within source bounds and resize with a fixed opposite corner and source aspect', () => {
+  const initial = { x: .5, y: .5, zoom: 2 }, before = cameraCropRect(initial)
+  assert.deepEqual(cameraCropRect(adjustCameraCrop(initial, 'move', { x: 2, y: -2 })), { x: .5, y: 0, width: .5, height: .5 })
+  for (const handle of ['nw', 'ne', 'sw', 'se']) {
+    const east = handle.includes('e'), south = handle.includes('s')
+    const next = adjustCameraCrop(initial, handle, { x: east ? .1 : -.1, y: south ? .1 : -.1 })
+    const rect = cameraCropRect(next)
+    approximately(rect.width, .6); approximately(rect.height, .6)
+    approximately(east ? rect.x : rect.x + rect.width, east ? before.x : before.x + before.width)
+    approximately(south ? rect.y : rect.y + rect.height, south ? before.y : before.y + before.height)
+    for (const delta of [{ x: 100, y: 100 }, { x: -100, y: -100 }]) {
+      const bounded = adjustCameraCrop(next, handle, delta), crop = cameraCropRect(bounded)
+      assert.ok(bounded.zoom >= 1 && bounded.zoom <= 20)
+      assert.ok(crop.x >= -1e-8 && crop.y >= -1e-8 && crop.x + crop.width <= 1 + 1e-8 && crop.y + crop.height <= 1 + 1e-8)
+    }
+  }
+})
+
+
+test('track visibility suppresses preview/export effects without altering editable clips', () => {
+  const p = createProject({ ...media, audioTracks: [{ index: 0, label: '系统音频' }, { index: 1, label: '麦克风' }] }, mouse,
+    [{ key: 'Ctrl+C', is_down: true, timestamp_ms: 1500 }, { key: 'Ctrl+C', is_down: false, timestamp_ms: 2500 }])
+  p.annotations.push({ id: 'track-text', start: 1, end: 4, x: .5, y: .5, text: 'test', color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true })
+  const before = JSON.stringify([p.cameras, p.motions, p.clicks, p.annotations])
+  assert.ok(sampleFrame(p, 2).camera.zoom > 1); assert.ok(sampleFrame(p, 2).keys.length)
+  p.trackVisibility = { cameras: false, clicks: false, motions: false, annotations: false }; p.cursor.keyHints = false
+  const hidden = sampleFrame(p, 2)
+  assert.deepEqual(hidden.camera, { x: .5, y: .5, zoom: 1 })
+  assert.deepEqual(hidden.keys, []); assert.deepEqual(hidden.annotations, []); assert.deepEqual(sampleFrame(p, 1.1).clicks, [])
+  approximately(hidden.cursor.x, 1900 / 1920); approximately(hidden.cursor.y, 10 / 1080)
+  const reopened = validateProject(JSON.parse(JSON.stringify(regenerate(p))))
+  assert.equal(reopened.trackVisibility.cameras, false); assert.equal(reopened.cursor.keyHints, false)
+  assert.equal(reopened.source.audioTracks.length, 2)
+  assert.equal(JSON.stringify([p.cameras, p.motions, p.clicks, p.annotations]), before)
+  reopened.trackVisibility = {}; reopened.cursor.keyHints = true
+  assert.ok(sampleFrame(reopened, 2).camera.zoom > 1); assert.ok(sampleFrame(reopened, 2).keys.length)
+  assert.throws(() => validateProject({ ...p, trackVisibility: { cameras: 'false' } }), /轨道显示/)
+})
+
+
+test('shortcut styles render distinctly and persist without changing recorded key timing', () => {
+  const p = createProject(media, [], [{ key: 'Ctrl+C', is_down: true, timestamp_ms: 1000 }, { key: 'Ctrl+C', is_down: false, timestamp_ms: 1800 }])
+  p.cursor.visible = false
+  const original = JSON.stringify(p.originalKeys)
+  const render = style => {
+    const calls = [], target = { canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }) }
+    const ctx = new Proxy(target, { get(object, key) {
+      if (key in object) return object[key]
+      return (...args) => calls.push([key, ...args, object.fillStyle])
+    } })
+    p.cursor.keyHintStyle = style
+    renderFrame(ctx, {}, p, 1.2)
+    return calls
+  }
+  const dark = render('dark'), keycaps = render('keycaps-dark'), light = render('keycaps-light'), minimal = render('minimal')
+  assert.ok(dark.some(c => c[0] === 'fillText' && c[1] === 'Ctrl + C'))
+  assert.equal(dark.filter(c => c[0] === 'roundRect').length, 1)
+  assert.equal(keycaps.filter(c => c[0] === 'roundRect').length, 2)
+  assert.ok(keycaps.some(c => c[0] === 'fillText' && c[1] === 'Ctrl'))
+  assert.ok(keycaps.some(c => c[0] === 'fill' && c.at(-1) === '#252b35'))
+  assert.ok(light.some(c => c[0] === 'fill' && c.at(-1) === '#f4f6f9'))
+  assert.equal(minimal.filter(c => c[0] === 'roundRect').length, 0)
+  assert.ok(minimal.some(c => c[0] === 'fillText' && c[1] === 'Ctrl + C'))
+  const reopened = validateProject(JSON.parse(JSON.stringify(regenerate(p))))
+  assert.equal(reopened.cursor.keyHintStyle, 'minimal')
+  assert.equal(JSON.stringify(reopened.originalKeys), original)
+  p.cursor.keyHints = false
+  assert.ok(!render('keycaps-light').some(c => c[0] === 'fillText'))
+  assert.throws(() => validateProject({ ...p, cursor: { ...p.cursor, keyHintStyle: 'invalid' } }), /快捷键风格/)
+})
+
+
+test('selected animation patches only change explicitly edited parameters and never update global defaults', () => {
+  const p = createProject(media, mouse), before = JSON.parse(JSON.stringify(p))
+  p.cameras[0].transitionOut = .2
+  const selected = applyAnimationPatch(p, 'cameras', { zoom: 2.5 }, [p.cameras[0].id])
+  assert.equal(selected.cameras[0].zoom, 2.5)
+  assert.equal(selected.cameras[0].origin, 'manual')
+  for (const key of ['x', 'y', 'start', 'end', 'easing', 'transitionIn', 'transitionOut']) assert.equal(selected.cameras[0][key], p.cameras[0][key])
+  assert.deepEqual(selected.cameras.slice(1), p.cameras.slice(1))
+  assert.deepEqual(selected.settings, before.settings)
+  assert.deepEqual(selected.motions, before.motions)
+  assert.deepEqual(selected.originalEvents, before.originalEvents)
+  assert.throws(() => applyAnimationPatch(p, 'cameras', { zoom: 3 }, []), /选择/)
+  const rulesOnly = applyAnimationPatch(p, 'cameras', { cameraSafeZone: .9 }, [p.cameras[0].id])
+  assert.deepEqual(rulesOnly, p)
+})
+
+test('all animation patches regenerate only the requested type and keep manual clips and other tracks exact', () => {
+  const p = createProject(media, mouse)
+  p.cameras[0].origin = 'manual'; p.cameras[0].zoom = 3
+  p.motions.push({ ...p.motions[0], id: 'manual-motion-safe', start: 6, end: 6.5, origin: 'manual' })
+  const original = JSON.parse(JSON.stringify(p)), all = applyAnimationPatch(p, 'cameras', { zoom: 2.2 })
+  assert.deepEqual(all.cameras.find(c => c.id === p.cameras[0].id), original.cameras[0])
+  assert.ok(all.cameras.filter(c => c.origin === 'auto').every(c => c.zoom === 2.2))
+  assert.deepEqual(all.motions, original.motions)
+  assert.deepEqual(all.clicks, original.clicks)
+  assert.equal(all.settings.zoom, 2.2)
+  const changedMotion = applyAnimationPatch(p, 'motions', { movementDuration: .1 }, [p.motions[1].id])
+  assert.deepEqual(changedMotion.cameras, p.cameras)
+  assert.deepEqual(changedMotion.motions.filter(c => c.id !== p.motions[1].id), p.motions.filter(c => c.id !== p.motions[1].id))
+  assert.equal(changedMotion.motions[1].end, p.motions[1].end)
+  assert.equal(changedMotion.motions[1].from.x, p.motions[1].from.x)
+  assert.equal(changedMotion.settings.movementDuration, p.settings.movementDuration)
+  validateProject(changedMotion)
+})
+
+
+test('selected mouse duration cannot start before a drawing release', () => {
+  const p = createProject(media, [
+    { event_type: 'click', button: 'left', timestamp: 1000, x: 100, y: 100 },
+    { event_type: 'move', timestamp: 2000, x: 1000, y: 500 },
+    { event_type: 'drag_end', button: 'left', timestamp: 2500, x: 1200, y: 600 },
+    { event_type: 'click', button: 'left', timestamp: 5000, x: 1600, y: 600 },
+    { event_type: 'drag_end', button: 'left', timestamp: 5100, x: 1600, y: 600 },
+  ])
+  const motion = p.motions.find(c => c.end === 5)
+  const changed = applyAnimationPatch(p, 'motions', { movementDuration: 4 }, [motion.id])
+  assert.equal(changed.motions.find(c => c.id === motion.id).start, 2.5)
+  approximately(sampleFrame(changed, 2).cursor.x, 1000 / 1920)
+  approximately(sampleFrame(changed, 2.5).cursor.x, 1200 / 1920)
+})
+
+
+test('selected and all scopes use the same literal movement duration for every preset', () => {
+  const p = createProject(media, mouse), motion = p.motions[0]
+  for (const style of ['conservative', 'natural', 'lively']) {
+    const patch = { style, movementDuration: .6, movementSpeed: 0 }
+    const all = applyAnimationPatch(p, 'motions', patch), selected = applyAnimationPatch(p, 'motions', patch, [motion.id])
+    approximately(all.motions.find(c => c.id === motion.id).end - all.motions.find(c => c.id === motion.id).start, .6)
+    approximately(selected.motions.find(c => c.id === motion.id).end - selected.motions.find(c => c.id === motion.id).start, .6)
+  }
+})
+
+test('mouse track distinguishes double clicks, holds and wheel direction without changing source clicks', () => {
+  const events = [
+    { event_type: 'click', button: 'left', timestamp: 1000, x: 100, y: 100 },
+    { event_type: 'drag_end', button: 'left', timestamp: 1080, x: 100, y: 100 },
+    { event_type: 'click', button: 'left', timestamp: 1200, x: 100, y: 100 },
+    { event_type: 'drag_end', button: 'left', timestamp: 1280, x: 100, y: 100 },
+    { event_type: 'right_click', button: 'right', timestamp: 2000, x: 200, y: 200 },
+    { event_type: 'drag_end', button: 'right', timestamp: 2800, x: 250, y: 250 },
+    { event_type: 'wheel', timestamp: 3000, x: 100, y: 100, delta: 120 },
+    { event_type: 'wheel', timestamp: 3200, x: 100, y: 100, delta: -120 },
+  ]
+  const project = createProject(media, events)
+  const original = JSON.stringify(project)
+  const track = mouseTrackEvents(project)
+  assert.deepEqual(track.map(x => x.gesture), ['double', 'hold', 'wheel-up', 'wheel-down'])
+  assert.equal(clickLabel(track[0]), '左键双击')
+  assert.equal(clickLabel(track[1]), '右键长按')
+  assert.equal(track[1].end, 2.8)
+  assert.equal(track[2].delta, 120)
+  assert.notEqual(mouseTrackColor(track[0]), mouseTrackColor(track[1]))
+  assert.equal(JSON.stringify(project), original)
+})
+test('mouse track does not combine distant clicks or clicks separated by another button', () => {
+  const raw = (button, timestamp, x, event_type = button === 'left' ? 'click' : 'right_click') => ({ button, timestamp, x, y: 100, event_type })
+  const project = createProject(media, [raw('left', 1000, 100), raw('left', 1050, 100, 'drag_end'), raw('left', 1200, 200), raw('left', 1250, 200, 'drag_end'), raw('right', 1300, 200), raw('right', 1350, 200, 'drag_end'), raw('left', 1400, 200), raw('left', 1450, 200, 'drag_end')])
+  assert.deepEqual(mouseTrackEvents(project).map(x => x.gesture), ['single', 'single', 'single', 'single'])
+})
+
+test('camera advance starts before clicks without moving source events and stays contiguous', () => {
+  const source = createProject(media, mouse)
+  const p = applyAnimationPatch(source, 'cameras', { cameraAdvance: .45 })
+  approximately(p.cameras[0].start, .55)
+  approximately(p.cameras[0].end, 4.55)
+  approximately(p.cameras[1].start, 4.55)
+  assert.ok(sampleFrame(p, .8).camera.zoom > 1)
+  assert.deepEqual(p.clicks, source.clicks)
+  assert.deepEqual(p.motions, source.motions)
+  validateProject(p)
+})
+
+test('selected camera advance is repeatable and does not overwrite other clips', () => {
+  const source = createProject(media, mouse), id = source.cameras[0].id
+  const p = applyAnimationPatch(source, 'cameras', { cameraAdvance: .4 }, [id])
+  approximately(p.cameras[0].start, .6)
+  const again = applyAnimationPatch(p, 'cameras', { cameraAdvance: .4 }, [id])
+  approximately(again.cameras[0].start, .6)
+  assert.deepEqual(again.cameras[1], source.cameras[1])
+  const reset = applyAnimationPatch(again, 'cameras', { cameraAdvance: 0 }, [id])
+  approximately(reset.cameras[0].start, 1)
+  const beginning = applyAnimationPatch(source, 'cameras', { cameraAdvance: 5 })
+  assert.ok(beginning.cameras.every(c => c.start >= 0))
+  validateProject(beginning)
+  assert.throws(() => applyAnimationPatch(source, 'cameras', { cameraAdvance: -1 }))
+})

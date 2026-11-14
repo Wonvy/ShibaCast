@@ -39,11 +39,7 @@
             v-html="preset.app_icon"
           ></div>
           <div v-else class="preset-icon preset-icon-placeholder">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <polyline points="21 15 16 10 5 21"/>
-            </svg>
+            <Check :size="20" />
           </div>
         </div>
         <div class="preset-info">
@@ -97,10 +93,11 @@
 </template>
 
 <script setup lang="ts">
+import { Check } from "@lucide/vue"
 import { ref, onMounted } from 'vue'
 import { usePresetStore } from '@/shared/stores/preset'
 import { open } from '@tauri-apps/plugin-dialog'
-import { ArrowPathIcon, FolderArrowDownIcon, PencilIcon } from '@heroicons/vue/24/outline'
+import { RefreshCw as ArrowPathIcon, FolderDown as FolderArrowDownIcon, Pencil as PencilIcon } from '@lucide/vue'
 import PresetEditor from './PresetEditor.vue'
 import type { Preset } from '@/shared/types'
 
@@ -469,24 +466,6 @@ const handleEditorSaved = async () => {
 .btn-primary-small:hover {
   filter: brightness(1.1);
   transform: scale(1.02);
-}
-
-/* Custom Scrollbar */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 10px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
 }
 </style>
 

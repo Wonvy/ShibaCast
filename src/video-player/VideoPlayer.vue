@@ -1,5 +1,5 @@
 <template>
-  <VideoPlayer
+  <RecordingEditor
     :video-path="videoPath"
     :mouse-data-path="mouseDataPath"
   />
@@ -8,8 +8,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import VideoPlayer from '../app/components/VideoPlayer.vue'
+import RecordingEditor from '../app/components/RecordingEditor.vue'
 
 const videoPath = ref('')
 const mouseDataPath = ref<string | null>(null)
@@ -24,13 +23,13 @@ const loadFromUrl = () => {
   const urlMousePath = urlParams.get('mouse')
   
   if (urlVideoPath) {
-    const decoded = decodeURIComponent(urlVideoPath)
+    const decoded = urlVideoPath
     console.log('从 URL 参数读取视频路径:', decoded)
     videoPath.value = decoded
   }
   
   if (urlMousePath) {
-    const decoded = decodeURIComponent(urlMousePath)
+    const decoded = urlMousePath
     console.log('从 URL 参数读取鼠标数据路径:', decoded)
     mouseDataPath.value = decoded
   }
