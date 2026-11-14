@@ -82,40 +82,7 @@ fn separate_audio() -> String {
 }
 
 fn tool_path(app: &AppHandle, name: &str) -> PathBuf {
-    let filename = if cfg!(windows) {
-        format!("{}.exe", name)
-    } else {
-        name.to_string()
-    };
-    let mut roots = Vec::new();
-    if let Ok(current) = std::env::current_dir() {
-        roots.push(current.clone());
-        if let Some(parent) = current.parent() {
-            roots.push(parent.to_path_buf());
-        }
-    }
-    if let Ok(resource) = app.path().resource_dir() {
-        roots.push(resource);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            roots.push(parent.to_path_buf());
-        }
-    }
-    for root in roots {
-        for relative in [
-            "ffmpeg/ffmpeg-8.0.1-essentials_build/bin",
-            "ffmpeg/bin",
-            "bin",
-            "",
-        ] {
-            let candidate = root.join(relative).join(&filename);
-            if candidate.is_file() {
-                return candidate;
-            }
-        }
-    }
-    PathBuf::from(filename)
+    crate::platform::ffmpeg::find_tool(app, name)
 }
 
 fn hidden_command(program: &Path) -> Command {

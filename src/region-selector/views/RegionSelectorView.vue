@@ -144,9 +144,12 @@ const lastMousePosition = ref({ x: 0, y: 0 })
 
 const hasWindowOrigin = ref(false)
 const windowOriginPhysical = ref({ x: 0, y: 0 })
+// 后端同步过窗口的真实物理原点后，以它为准（macOS 上窗口只覆盖主显示器，原点不一定是虚拟桌面左上角）
+let backendOriginSynced = false
 
 // --- 核心方法 ---
 const updateWindowOrigin = async () => {
+  if (backendOriginSynced) return
   try {
     // 优先使用屏幕探测器获取的虚拟桌面左上角作为“逻辑原点”
     // 因为窗口本身为了消除隐形边框可能存在 -8px 的物理偏移
@@ -604,6 +607,7 @@ onMounted(async () => {
     // 并且我们不再信任窗口自身的物理位置，因为物理位置包含 -8px 偏移。
     windowOriginPhysical.value = { x: e.payload[0], y: e.payload[1] }
     hasWindowOrigin.value = true
+    backendOriginSynced = true
     syncRegion()
   })
   setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', async (e) => {

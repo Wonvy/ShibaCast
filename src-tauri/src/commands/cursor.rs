@@ -1,8 +1,13 @@
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use std::path::PathBuf;
+#[cfg(target_os = "windows")]
 use std::fs;
+#[cfg(target_os = "windows")]
 use tauri::Manager;
+#[cfg(target_os = "windows")]
 use windows::Win32::UI::WindowsAndMessaging::*;
+#[cfg(target_os = "windows")]
 use windows::Win32::Graphics::Gdi::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -56,12 +56,7 @@ impl RecordingService {
         Ok(RecordingStatus { recording: false, paused: false, output_path: None, capture_rect: None, busy: false })
     }
     pub fn new(_app_state: AppState, app: AppHandle) -> Self {
-        let mut roots = vec![];
-        if let Ok(root) = std::env::current_dir() { roots.push(root.clone()); if let Some(parent) = root.parent() { roots.push(parent.to_path_buf()); } }
-        if let Ok(root) = app.path().resource_dir() { roots.push(root); }
-        if let Ok(exe) = std::env::current_exe() { if let Some(root) = exe.parent() { roots.push(root.to_path_buf()); } }
-        let ffmpeg_path = roots.iter().map(|r| r.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe")).find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("ffmpeg"));
-        Self { ffmpeg_path, active: Mutex::new(None) }
+        Self { ffmpeg_path: crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), active: Mutex::new(None) }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn start_recording(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
@@ -76,6 +71,9 @@ impl RecordingService {
         let audio_mode = audio.unwrap_or("none");
         if !["none", "system", "microphone", "both"].contains(&audio_mode) { return Err("未知音频模式".into()); }
         let rect = capture_rect(&mode, screen_id)?;
+        // macOS 的 avfoundation 一次只能采集一台显示器：把录制范围限定到目标显示器内。
+        #[cfg(target_os = "macos")]
+        let (rect, display) = macos_capture_target(&mode, screen_id, rect)?;
         if rect.width < 2 || rect.height < 2 { return Err("录制区域至少为 2×2 像素".into()); }
         let (width, height) = output_dimensions(&rect, resolution.unwrap_or("source"))?;
         let encoder = encoder.unwrap_or("libx264");
@@ -102,9 +100,24 @@ impl RecordingService {
                 _ => { cmd.args(["-offset_x", &rect.x.to_string(), "-offset_y", &rect.y.to_string(), "-video_size", &format!("{}x{}", rect.width, rect.height), "-i", "desktop"]); }
             }
         }
-        #[cfg(not(target_os = "windows"))]
-        { let _ = mode; return Err("此录屏后端目前支持 Windows 10/11".into()); }
-        cmd.args(["-an", "-vf", &format!("scale={width}:{height}:flags=lanczos,setsar=1"), "-r", &fps.to_string()]);
+        // 采集后、缩放前的裁剪滤镜（仅 macOS 需要：先采集整台显示器，再裁出录制范围）。
+        #[cfg(not(target_os = "macos"))]
+        let crop = String::new();
+        #[cfg(target_os = "macos")]
+        let crop = {
+            use crate::platform::macos;
+            if !macos::has_screen_capture_access() {
+                macos::request_screen_capture_access();
+                return Err("需要“屏幕录制”权限：请在“系统设置 > 隐私与安全性 > 屏幕录制”中允许 ShibaCast，然后重新启动应用".into());
+            }
+            let device = avfoundation_screen_device(&self.ffmpeg_path, display.index)?;
+            cmd.args(["-f", "avfoundation", "-framerate", &fps.to_string(), "-capture_cursor", if record_mouse { "0" } else if show_cursor { "1" } else { "0" },
+                "-pixel_format", "nv12", "-i", &format!("{device}:none")]);
+            macos_crop_filter(&rect, &display)
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        { let _ = (&mode, show_cursor); return Err("此录屏后端目前支持 Windows 和 macOS".into()); }
+        cmd.args(["-an", "-vf", &format!("{crop}scale={width}:{height}:flags=lanczos,setsar=1"), "-r", &fps.to_string()]);
         let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
         if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
         else if vp9 { cmd.args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-crf", crf, "-b:v", "0", "-pix_fmt", "yuv420p"]); }
@@ -118,7 +131,11 @@ impl RecordingService {
         if output.extension().and_then(|s| s.to_str()) == Some("mp4") { cmd.args(["-movflags", "+faststart"]); }
         cmd.arg(&output).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let origin = Instant::now();
+        // 用于对齐首帧时间：gdigrab 的帧时间戳是墙上时钟，avfoundation 的是系统主机时钟。
+        #[cfg(not(target_os = "macos"))]
         let wall_origin = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64();
+        #[cfg(target_os = "macos")]
+        let wall_origin = crate::platform::macos::host_clock_seconds();
         let process = cmd.spawn().map_err(|e| format!("无法启动 FFmpeg: {e}"))?;
         let running = Arc::new(AtomicBool::new(true));
         let mut recording = ActiveRecording { process, output: output.clone(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
@@ -161,10 +178,14 @@ impl RecordingService {
                     }
                     for mut event in pending {
                         event.timestamp += offset;
+                        #[cfg(target_os = "windows")]
                         let (origin_x, origin_y) = if let RecordingMode::Window(_) = &mouse_mode {
                             // gdigrab follows a moved HWND; cursor coordinates must follow its client origin too.
                             match capture_rect(&mouse_mode, None) { Ok(current) => (current.x, current.y), Err(_) => (mouse_rect.x, mouse_rect.y) }
                         } else { (mouse_rect.x, mouse_rect.y) };
+                        // 其它平台按开始录制时的窗口范围裁剪，画面不跟随窗口移动。
+                        #[cfg(not(target_os = "windows"))]
+                        let (origin_x, origin_y) = { let _ = &mouse_mode; (mouse_rect.x, mouse_rect.y) };
                         event.x = ((event.x - origin_x) as f64 * width as f64 / mouse_rect.width as f64).round() as i32;
                         event.y = ((event.y - origin_y) as f64 * height as f64 / mouse_rect.height as f64).round() as i32;
                         events.lock().map_err(|e| e.to_string())?.push(event);
@@ -192,17 +213,28 @@ impl RecordingService {
                 hook.stop().map_err(|e| e.to_string())
             }));
         }
-        if audio_mode == "system" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.system.wav", output.display())), true, origin)?); }
-        if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.microphone.wav", output.display())), false, origin)?); }
-        match ready_rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(()) => (),
+        #[cfg(target_os = "windows")]
+        {
+            if audio_mode == "system" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.system.wav", output.display())), true, origin)?); }
+            if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.microphone.wav", output.display())), false, origin)?); }
+        }
+        // 音频采集目前只有 Windows（WASAPI）实现；其它平台先录制无声视频，而不是让整次录制失败。
+        #[cfg(not(target_os = "windows"))]
+        if audio_mode != "none" { log::warn!("当前平台暂不支持音频采集（请求的模式: {audio_mode}），本次录制不包含音频"); }
+        #[cfg_attr(target_os = "windows", allow(unused_variables))]
+        let first_frame_ms = match ready_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(()) => origin.elapsed().as_millis() as u64,
             Err(error) => { let diagnostic = recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default(); return Err(format!("录屏未能产生视频帧: {error}\n{diagnostic}").into()); }
         };
         // gdigrab timestamps packets with av_gettime(). Its input start timestamp
         // identifies the first captured frame even when probing/encoding buffers
         // frames for hundreds of ms before reporting the first output progress.
-        recording.startup_ms = capture_clock_rx.recv_timeout(Duration::from_secs(1))
-            .map_err(|_| "无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步")?;
+        let capture_clock = capture_clock_rx.recv_timeout(Duration::from_secs(1));
+        #[cfg(target_os = "windows")]
+        { recording.startup_ms = capture_clock.map_err(|_| "无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步")?; }
+        // 其它平台拿不到采集时钟时退回到“首帧编码完成”的时间，同步精度略低但不中断录制。
+        #[cfg(not(target_os = "windows"))]
+        { recording.startup_ms = capture_clock.unwrap_or_else(|_| { log::warn!("未获得录屏首帧时间，改用首帧编码时间对齐"); first_frame_ms }); }
         if let Some(status) = recording.process.try_wait()? { return Err(format!("FFmpeg 提前退出: {status}\n{}", recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
         recording.metadata.audio_wav_offset_ms = recording.startup_ms;
         recording.metadata.audio_tracks = recording.audio.iter().map(|a| AudioTrack { label: a.label.clone(), path: a.path.clone() }).collect();
@@ -325,12 +357,82 @@ fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<Recordin
                 let mut origin = POINT::default(); if !ClientToScreen(hwnd, &mut origin).as_bool() { return Err("无法确定窗口坐标".into()); }
                 Ok(RecordingRect { x: origin.x, y: origin.y, width: (rect.right - rect.left).max(0) as u32, height: (rect.bottom - rect.top).max(0) as u32 })
             }
-            #[cfg(not(target_os = "windows"))] { let _ = id; Err("窗口录制目前仅支持 Windows".into()) }
+            // macOS：录制开始时窗口所在的屏幕范围。
+            #[cfg(target_os = "macos")] {
+                let windows = crate::platform::window_detector::create_window_detector().get_windows()?;
+                let window = windows.into_iter().find(|w| &w.id == id).ok_or("目标窗口已关闭或最小化")?;
+                Ok(window.rect)
+            }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))] { let _ = id; Err("窗口录制目前仅支持 Windows 和 macOS".into()) }
         }
     }
 }
+/// macOS：确定采集哪台显示器，并把录制范围裁到这台显示器之内。
+#[cfg(target_os = "macos")]
+fn macos_capture_target(mode: &RecordingMode, screen_id: Option<u32>, rect: RecordingRect) -> Result<(RecordingRect, crate::platform::macos::Display), Box<dyn std::error::Error>> {
+    let displays = crate::platform::macos::displays();
+    let main = || displays.iter().find(|d| d.is_main).or_else(|| displays.first());
+    let display = match (mode, screen_id) {
+        // 未指定显示器的全屏录制：录主显示器。
+        (RecordingMode::FullScreen, None) => main(),
+        _ => {
+            let (cx, cy) = (rect.x as i64 + rect.width as i64 / 2, rect.y as i64 + rect.height as i64 / 2);
+            displays.iter().find(|d| {
+                let (ox, oy) = d.pixel_origin();
+                cx >= ox as i64 && cx < ox as i64 + d.pixel_width as i64 && cy >= oy as i64 && cy < oy as i64 + d.pixel_height as i64
+            }).or_else(main)
+        }
+    }.ok_or("未检测到显示器")?.clone();
+    let (ox, oy) = display.pixel_origin();
+    let rect = if matches!((mode, screen_id), (RecordingMode::FullScreen, None)) {
+        RecordingRect { x: ox, y: oy, width: display.pixel_width, height: display.pixel_height }
+    } else {
+        let x = rect.x.max(ox); let y = rect.y.max(oy);
+        let right = (rect.x as i64 + rect.width as i64).min(ox as i64 + display.pixel_width as i64);
+        let bottom = (rect.y as i64 + rect.height as i64).min(oy as i64 + display.pixel_height as i64);
+        if right - (x as i64) < 2 || bottom - (y as i64) < 2 { return Err("选择区域不在显示器范围内，请重新选择".into()); }
+        RecordingRect { x, y, width: (right - x as i64) as u32, height: (bottom - y as i64) as u32 }
+    };
+    Ok((rect, display))
+}
+
+/// 裁剪表达式按实际采集到的画面尺寸（iw/ih）换算，不依赖采集分辨率与显示器像素尺寸完全一致。
+#[cfg(target_os = "macos")]
+fn macos_crop_filter(rect: &RecordingRect, display: &crate::platform::macos::Display) -> String {
+    let (ox, oy) = display.pixel_origin();
+    let (dw, dh) = (display.pixel_width.max(1), display.pixel_height.max(1));
+    if rect.x == ox && rect.y == oy && rect.width == dw && rect.height == dh { return String::new(); }
+    format!("crop={}*iw/{dw}:{}*ih/{dh}:{}*iw/{dw}:{}*ih/{dh},", rect.width, rect.height, rect.x - ox, rect.y - oy)
+}
+
+/// 在 avfoundation 设备列表里找到 “Capture screen N” 对应的视频设备序号。
+#[cfg(target_os = "macos")]
+fn avfoundation_screen_device(ffmpeg: &Path, screen_index: u32) -> Result<u32, Box<dyn std::error::Error>> {
+    let output = Command::new(ffmpeg).args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]).output()
+        .map_err(|e| format!("无法启动 FFmpeg（{}）: {e}。请先安装 FFmpeg", ffmpeg.display()))?;
+    let listing = String::from_utf8_lossy(&output.stderr);
+    parse_avfoundation_screen(&listing, screen_index)
+        .ok_or_else(|| format!("FFmpeg 未列出屏幕采集设备 {screen_index}，请确认已授予“屏幕录制”权限\n{listing}").into())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
+    let wanted = format!("Capture screen {screen_index}");
+    listing.lines().find_map(|line| {
+        let (head, name) = line.rsplit_once("] ")?;
+        if name.trim() != wanted { return None; }
+        head.rsplit_once('[')?.1.trim().parse().ok()
+    })
+}
+
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn avfoundation_listing_maps_screen_to_device_index() {
+        let listing = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] [1] Capture screen 0\n[AVFoundation indev @ 0x1] [2] Capture screen 1\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone";
+        assert_eq!(parse_avfoundation_screen(listing, 0), Some(1));
+        assert_eq!(parse_avfoundation_screen(listing, 1), Some(2));
+        assert_eq!(parse_avfoundation_screen(listing, 2), None);
+    }
     #[test]
     fn shortcut_filter_keeps_modifier_pairs_and_suppresses_repeat() {
         let mut pressed = std::collections::BTreeSet::new();
@@ -367,6 +469,41 @@ fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<Recordin
         assert_eq!(output_dimensions(&ultrawide, "4k").unwrap(), (3840, 1620));
         let portrait = RecordingRect { x: 0, y: 0, width: 1080, height: 1920 };
         assert_eq!(output_dimensions(&portrait, "1080p").unwrap(), (1080, 1920));
+    }
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
+    fn macos_recording_captures_cropped_region_and_writes_sidecars() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None) };
+        let folder = std::env::temp_dir().join(format!("shibacast-capture-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("capture.mp4");
+        let start = |rect: RecordingRect, audio| service.start_recording(RecordingMode::Region(rect), &output.to_string_lossy(), false, Some("high"), None, true, true, false, true, Some("30"), Some("libx264"), None, Some(audio), Some("source"));
+        // 超出显示器的区域会被裁到显示器范围内；请求音频不会让录制失败。
+        start(RecordingRect { x: -20, y: 100, width: 660, height: 360 }, "system").unwrap();
+        let status = service.get_recording_status().unwrap();
+        assert!(status.recording);
+        let actual = status.capture_rect.unwrap();
+        assert_eq!((actual.x, actual.y, actual.width, actual.height), (0, 100, 640, 360));
+        assert!(start(RecordingRect { x: 0, y: 0, width: 64, height: 64 }, "none").unwrap_err().to_string().contains("进行中"));
+        thread::sleep(Duration::from_millis(1200));
+        assert_eq!(service.stop_recording().unwrap(), output.to_string_lossy());
+        assert_eq!(service.stop_recording().unwrap(), "");
+        let result = Command::new(root.join("ffmpeg/bin/ffprobe")).args(["-v", "error", "-show_streams", "-of", "json"]).arg(&output).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let streams = metadata["streams"].as_array().unwrap();
+        assert!(streams.iter().any(|s| s["codec_type"] == "video" && s["width"] == 640 && s["height"] == 360));
+        let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{}.capture.json", output.display())).unwrap()).unwrap();
+        println!("capture metadata: {capture}");
+        println!("video duration: {}", streams[0]["duration"]);
+        assert!(capture["duration"].as_f64().unwrap() > 0.8);
+        for suffix in [".mouse.json", ".keyboard.json"] {
+            let events: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{}{suffix}", output.display())).unwrap()).unwrap();
+            println!("{suffix}: {} events", events.as_array().unwrap().len());
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
     #[test]
     #[cfg(target_os = "windows")]

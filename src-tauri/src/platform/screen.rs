@@ -207,6 +207,7 @@ mod windows_impl {
 #[cfg(target_os = "macos")]
 mod macos_impl {
     use super::{ScreenDetector, ScreenInfo};
+    use crate::platform::macos;
 
     pub struct MacOSScreenDetector;
 
@@ -216,22 +217,29 @@ mod macos_impl {
         }
     }
 
+    // 坐标与尺寸统一为物理像素（点 × 缩放），与 Windows 实现和 Tauri 的物理坐标保持一致。
+    fn to_info(display: &macos::Display) -> ScreenInfo {
+        let (x, y) = display.pixel_origin();
+        ScreenInfo {
+            id: display.index,
+            name: if display.is_main { "主显示器".to_string() } else { format!("显示器 {}", display.index + 1) },
+            x,
+            y,
+            width: display.pixel_width,
+            height: display.pixel_height,
+            is_primary: display.is_main,
+        }
+    }
+
     impl ScreenDetector for MacOSScreenDetector {
         fn get_screens(&self) -> Result<Vec<ScreenInfo>, Box<dyn std::error::Error>> {
-            // TODO: 使用 CoreGraphics API
-            Ok(vec![ScreenInfo {
-                id: 0,
-                name: "Main Display".to_string(),
-                x: 0,
-                y: 0,
-                width: 1920,
-                height: 1080,
-                is_primary: true,
-            }])
+            let screens: Vec<_> = macos::displays().iter().map(to_info).collect();
+            if screens.is_empty() { return Err("未检测到显示器".into()); }
+            Ok(screens)
         }
 
-        fn get_screen_at_point(&self, _x: i32, _y: i32) -> Result<Option<ScreenInfo>, Box<dyn std::error::Error>> {
-            Ok(None)
+        fn get_screen_at_point(&self, x: i32, y: i32) -> Result<Option<ScreenInfo>, Box<dyn std::error::Error>> {
+            Ok(self.get_screens()?.into_iter().find(|s| x >= s.x && x < s.x + s.width as i32 && y >= s.y && y < s.y + s.height as i32))
         }
     }
 }

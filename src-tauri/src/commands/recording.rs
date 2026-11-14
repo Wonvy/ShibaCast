@@ -472,6 +472,19 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
             }
         }
     }
+    // macOS：窗口不能跨显示器铺开，覆盖主显示器；并把这台显示器的物理原点同步给前端。
+    #[cfg(target_os = "macos")]
+    {
+        let displays = crate::platform::macos::displays();
+        if let Some(display) = displays.iter().find(|d| d.is_main).or_else(|| displays.first()) {
+            let (x, y) = display.pixel_origin();
+            win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: display.pixel_width, height: display.pixel_height })).ok();
+            win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y })).ok();
+            let _ = win.emit("region-selector-origin-sync", [x, y]);
+        }
+        // 尽量不让选区边框和工具栏出现在录制画面里。
+        win.set_content_protected(true).ok();
+    }
     // 先设置穿透，避免显示过程中短暂拦截鼠标事件
     win.set_ignore_cursor_events(true).ok();
     // 最后再显示窗口，减少首次显示合成闪烁
@@ -1153,58 +1166,12 @@ pub fn transcode_to_playable_mp4(app: AppHandle, input_path: String) -> Result<S
 }
 
 fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
-    use std::path::PathBuf;
-    
-    log::debug!("查找 FFmpeg 路径...");
-    
-    // 复用 recording_service 的查找逻辑
-    let resource_dir = app_handle.path().resource_dir().ok();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
-    
-    let current_dir = std::env::current_dir().ok();
-    
-    // 从当前工作目录查找（开发模式）
-    if let Some(dir) = &current_dir {
-        let project_ffmpeg = dir.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-        if project_ffmpeg.exists() {
-            log::info!("找到 FFmpeg: {}", project_ffmpeg.display());
-            return project_ffmpeg;
-        }
-        
-        let tauri_ffmpeg = dir.join("../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-        if tauri_ffmpeg.exists() {
-            log::info!("找到 FFmpeg: {}", tauri_ffmpeg.display());
-            return tauri_ffmpeg;
-        }
-    }
-    
-    // 从资源目录查找（发布模式）
-    if let Some(resource) = &resource_dir {
-        let resource_ffmpeg = resource.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-        if resource_ffmpeg.exists() {
-            log::info!("找到 FFmpeg: {}", resource_ffmpeg.display());
-            return resource_ffmpeg;
-        }
-    }
-    
-    // 从可执行文件目录查找（发布模式）
-    if let Some(exe) = &exe_dir {
-        let exe_ffmpeg = exe.join("ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe");
-        if exe_ffmpeg.exists() {
-            log::info!("找到 FFmpeg: {}", exe_ffmpeg.display());
-            return exe_ffmpeg;
-        }
-    }
-    
-    // 如果项目内找不到，使用系统 PATH 中的 ffmpeg
-    log::warn!("未找到项目内的 FFmpeg，将使用系统 PATH 中的 ffmpeg");
-    PathBuf::from("ffmpeg")
+    crate::platform::ffmpeg::find_tool(app_handle, "ffmpeg")
 }
 
 #[tauri::command] pub fn get_log_file_path(app: AppHandle) -> Result<String, String> { crate::core::logging::get_log_file_path(&app).map(|p| p.to_string_lossy().to_string()).map_err(|e| e.to_string()) }
 #[tauri::command] pub fn get_screens() -> Result<Vec<crate::platform::screen::ScreenInfo>, String> { crate::platform::screen::create_screen_detector().get_screens().map_err(|e| e.to_string()) }
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 #[tauri::command] pub fn focus_window(id: String) -> Result<(), String> {
     #[cfg(target_os = "windows")] { use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE}; use windows::Win32::Foundation::HWND; let val: isize = id.parse::<isize>().map_err(|e| e.to_string())?; let hwnd = HWND(val); unsafe { let _ = ShowWindow(hwnd, SW_RESTORE); if !SetForegroundWindow(hwnd).as_bool() { return Err("Failed".into()); } } }
     Ok(())
@@ -1227,7 +1194,8 @@ fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
         apps.sort_by(|a, b| b.window_count.cmp(&a.window_count)); Ok(apps)
     }).await.map_err(|e| e.to_string())?; res
 }
-#[tauri::command] pub fn get_global_mouse_position() -> Result<(i32, i32), String> { #[cfg(target_os = "windows")] { use windows::Win32::Foundation::POINT; use windows::Win32::UI::WindowsAndMessaging::GetCursorPos; let mut p = POINT { x: 0, y: 0 }; unsafe { if GetCursorPos(&mut p).is_ok() { Ok((p.x, p.y)) } else { Err("Failed".into()) } } } #[cfg(not(target_os = "windows"))] { Err("Not implemented".into()) } }
+#[tauri::command] pub fn get_global_mouse_position() -> Result<(i32, i32), String> { #[cfg(target_os = "windows")] { use windows::Win32::Foundation::POINT; use windows::Win32::UI::WindowsAndMessaging::GetCursorPos; let mut p = POINT { x: 0, y: 0 }; unsafe { if GetCursorPos(&mut p).is_ok() { Ok((p.x, p.y)) } else { Err("Failed".into()) } } } #[cfg(target_os = "macos")] { crate::platform::macos::cursor_position().ok_or_else(|| "Failed".to_string()) } #[cfg(not(any(target_os = "windows", target_os = "macos")))] { Err("Not implemented".into()) } }
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 #[tauri::command] pub fn capture_screen_region(x: i32, y: i32, width: u32, height: u32) -> Result<String, String> {
     #[cfg(target_os = "windows")] {
         use windows::Win32::Graphics::Gdi::*; use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow; use image::{ImageEncoder, RgbaImage}; use base64::{Engine, engine::general_purpose}; use std::io::Cursor;
@@ -1242,6 +1210,14 @@ fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
         }
     } #[cfg(not(target_os = "windows"))] { Err("Not implemented".into()) }
 }
+/// 放大镜取样目前只有 Windows 实现；其它平台返回空帧，前端会跳过绘制。
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub async fn capture_screen_region_raw(_x: i32, _y: i32, _width: u32, _height: u32) -> Result<Option<crate::platform::screen_capture::RawRgbaFrame>, String> {
+    Ok(None)
+}
+
+#[cfg(target_os = "windows")]
 #[tauri::command]
 pub async fn capture_screen_region_raw(
     x: i32,

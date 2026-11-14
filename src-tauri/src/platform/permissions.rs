@@ -63,16 +63,25 @@ mod macos_impl {
 
     impl PermissionChecker for MacOSPermissionChecker {
         fn check_permission(&self, permission: Permission) -> Result<bool, Box<dyn std::error::Error>> {
-            // TODO: 使用 macOS API 检查权限
-            match permission {
-                Permission::Accessibility => Ok(false),
-                Permission::ScreenRecording => Ok(false),
-                Permission::InputMonitoring => Ok(false),
-            }
+            use crate::platform::macos;
+            Ok(match permission {
+                Permission::Accessibility => macos::has_accessibility_access(),
+                Permission::ScreenRecording => macos::has_screen_capture_access(),
+                Permission::InputMonitoring => macos::has_input_monitoring_access(),
+            })
         }
 
         fn request_permission(&self, permission: Permission) -> Result<(), Box<dyn std::error::Error>> {
-            // TODO: 请求权限
+            use crate::platform::macos;
+            // 系统只在首次请求时弹窗；之后需要用户到“系统设置”里手动开启，所以同时打开对应的设置页。
+            let pane = match permission {
+                Permission::Accessibility => "Privacy_Accessibility",
+                Permission::ScreenRecording => { macos::request_screen_capture_access(); "Privacy_ScreenCapture" }
+                Permission::InputMonitoring => { macos::request_input_monitoring_access(); "Privacy_ListenEvent" }
+            };
+            std::process::Command::new("open")
+                .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
+                .spawn()?;
             Ok(())
         }
     }

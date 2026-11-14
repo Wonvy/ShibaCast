@@ -620,6 +620,13 @@ mod windows_impl {
 #[cfg(target_os = "macos")]
 mod macos_impl {
     use super::{WindowDetector, WindowInfo};
+    use crate::platform::macos;
+    use crate::services::recording_service::RecordingRect;
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
 
     pub struct MacOSWindowDetector;
 
@@ -629,13 +636,64 @@ mod macos_impl {
         }
     }
 
+    type WindowDict = CFDictionary<CFString, CFType>;
+
+    fn number(dict: &WindowDict, key: &'static str) -> Option<i64> {
+        dict.find(CFString::from_static_string(key)).and_then(|value| value.downcast::<CFNumber>()).and_then(|n| n.to_i64())
+    }
+
+    fn string(dict: &WindowDict, key: &'static str) -> Option<String> {
+        dict.find(CFString::from_static_string(key)).and_then(|value| value.downcast::<CFString>()).map(|s| s.to_string())
+    }
+
+    /// 屏幕上的普通窗口，按从前到后的顺序返回。
+    fn list_windows() -> Vec<WindowInfo> {
+        // kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements
+        let raw = unsafe { macos::CGWindowListCopyWindowInfo(1 | 16, 0) };
+        if raw.is_null() { return vec![]; }
+        let windows: CFArray<WindowDict> = unsafe { CFArray::wrap_under_create_rule(raw as _) };
+        let own_pid = std::process::id() as i64;
+        let mut result = Vec::new();
+        for dict in windows.iter() {
+            // layer 0 是普通应用窗口；菜单栏、程序坞、浮层等在其它层。
+            if number(&dict, "kCGWindowLayer") != Some(0) { continue; }
+            if number(&dict, "kCGWindowOwnerPID") == Some(own_pid) { continue; }
+            let Some(id) = number(&dict, "kCGWindowNumber") else { continue };
+            let Some(bounds) = dict.find(CFString::from_static_string("kCGWindowBounds")) else { continue };
+            let mut rect = macos::CGRect::default();
+            if !unsafe { macos::CGRectMakeWithDictionaryRepresentation(bounds.as_CFTypeRef() as _, &mut rect) } { continue; }
+            let (x, y, width, height) = macos::rect_to_pixels(&rect);
+            if width < 40 || height < 40 { continue; }
+            let owner = string(&dict, "kCGWindowOwnerName");
+            // 没有“屏幕录制”权限时系统不提供窗口标题，这时退回到应用名称。
+            let title = string(&dict, "kCGWindowName").filter(|t| !t.trim().is_empty()).or_else(|| owner.clone()).unwrap_or_default();
+            result.push(WindowInfo {
+                id: id.to_string(),
+                title,
+                rect: RecordingRect { x, y, width, height },
+                is_minimized: false,
+                is_maximized: false,
+                is_visible: true,
+                process_name: owner,
+                process_path: None,
+                icon: None,
+            });
+        }
+        result
+    }
+
     impl WindowDetector for MacOSWindowDetector {
         fn get_windows(&self) -> Result<Vec<WindowInfo>, Box<dyn std::error::Error>> {
-            // TODO: 使用 CGWindowListCopyWindowInfo
-            Ok(vec![])
+            Ok(list_windows())
         }
 
-        fn get_window_at_point(&self, _x: i32, _y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>> {
+        fn get_window_at_point(&self, x: i32, y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>> {
+            Ok(list_windows().into_iter().find(|w| {
+                x >= w.rect.x && x < w.rect.x + w.rect.width as i32 && y >= w.rect.y && y < w.rect.y + w.rect.height as i32
+            }))
+        }
+
+        fn get_window_icon(&self, _window_id: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
             Ok(None)
         }
     }
@@ -660,6 +718,10 @@ mod linux_impl {
         }
 
         fn get_window_at_point(&self, _x: i32, _y: i32) -> Result<Option<WindowInfo>, Box<dyn std::error::Error>> {
+            Ok(None)
+        }
+
+        fn get_window_icon(&self, _window_id: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
             Ok(None)
         }
     }
