@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { installErrorLogging, logToFile } from './shared/diagnostics'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
@@ -19,11 +20,15 @@ window.addEventListener('unhandledrejection', (event) => {
   event.preventDefault() // 阻止默认的错误处理
 })
 
+// 这个窗口里未处理的报错写进日志文件，方便排查
+installErrorLogging()
+
 const app = createApp(App)
 
 // Vue 错误处理
 app.config.errorHandler = (err, instance, info) => {
   console.error('Vue error:', err, info)
+  logToFile('error', `Vue 错误 (${info}): ${err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)}`)
   // 不抛出错误，只记录
 }
 

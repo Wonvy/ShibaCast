@@ -34,16 +34,27 @@
         ><component :is="option.icon" :size="15" /> {{ t(option.label) }}</button>
       </div>
     </section>
+
+    <section class="card">
+      <h3 class="card-title"><LifeBuoy :size="16" /> {{ t('general.feedback') }}</h3>
+      <p class="card-hint">{{ t('general.feedbackHint') }}</p>
+      <div class="row">
+        <button type="button" class="btn" :disabled="exportingDiagnostics" @click="exportDiagnostics"><FileText :size="15" /> {{ t('general.exportDiagnostics') }}</button>
+        <button type="button" class="btn" @click="openLogFolder"><FolderOpen :size="15" /> {{ t('general.openLogFolder') }}</button>
+      </div>
+      <p v-if="diagnosticsMessage" class="message" :class="{ error: diagnosticsIsError }" role="status">{{ diagnosticsMessage }}</p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { Download, Languages, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
+import { Download, FileText, FolderOpen, Languages, LifeBuoy, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
 import { t, locale, languages, setLocale, exportLanguageXml, importLanguageXml, removeLanguage } from '@/shared/i18n'
 import { themeMode, setThemeMode, type ThemeMode } from '@/shared/theme'
 import * as ipc from '@/shared/ipc'
+import { collectFrontendInfo } from '@/shared/diagnostics'
 
 const themeOptions: Array<{ value: ThemeMode; label: string; icon: unknown }> = [
   { value: 'system', label: 'general.themeSystem', icon: Monitor },
@@ -76,6 +87,31 @@ async function importLanguage() {
   } catch (error) { notify(t('general.importFailed', { error: error instanceof Error ? error.message : String(error) }), true) }
 }
 
+// ---------- 问题反馈 ----------
+const diagnosticsMessage = ref('')
+const diagnosticsIsError = ref(false)
+const exportingDiagnostics = ref(false)
+
+async function exportDiagnostics() {
+  if (exportingDiagnostics.value) return
+  try {
+    const now = new Date()
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`
+    const path = await save({ title: t('general.diagnosticsDialogTitle'), defaultPath: `shibacast-diagnostics-${stamp}.txt`, filters: [{ name: t('general.textFilter'), extensions: ['txt'] }] })
+    if (typeof path !== 'string') return
+    exportingDiagnostics.value = true
+    const saved = await ipc.exportDiagnostics(path, collectFrontendInfo({ 界面语言: locale.value, 主题设置: themeMode.value }))
+    diagnosticsMessage.value = t('general.diagnosticsExported', { path: saved }); diagnosticsIsError.value = false
+  } catch (error) {
+    diagnosticsMessage.value = t('general.diagnosticsFailed', { error: String(error) }); diagnosticsIsError.value = true
+  } finally { exportingDiagnostics.value = false }
+}
+
+async function openLogFolder() {
+  try { await ipc.openLogFolder() }
+  catch (error) { diagnosticsMessage.value = t('general.openLogFolderFailed', { error: String(error) }); diagnosticsIsError.value = true }
+}
+
 function removeCurrent() {
   const current = languages.value.find(language => language.code === locale.value)
   if (!current || current.builtIn) return
@@ -96,6 +132,7 @@ function removeCurrent() {
 .translate strong { display: block; margin-bottom: 0.25rem; font-size: 0.8125rem; color: var(--text-primary); }
 .btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.85rem; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .btn:hover { border-color: var(--border-hover); background: var(--bg-elevated); }
+.btn:disabled { opacity: 0.6; cursor: wait; }
 .btn.subtle { color: var(--text-secondary); font-weight: 500; }
 .message { margin: 0.75rem 0 0; font-size: 0.78rem; line-height: 1.6; color: var(--text-secondary); word-break: break-all; }
 .message.error { color: var(--record); }

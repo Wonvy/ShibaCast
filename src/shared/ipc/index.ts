@@ -259,10 +259,14 @@ export interface SetupStatus {
 export const getSetupStatus = (): Promise<SetupStatus> => invoke('get_setup_status')
 export const requestSystemPermission = (id: string): Promise<void> => invoke('request_system_permission', { id })
 export const restartApp = (): Promise<void> => invoke('restart_app')
+/** 导出诊断信息（环境信息 + 最近的日志）到指定文件。frontend 是界面自己收集的状态。 */
+export const exportDiagnostics = (path: string, frontend: string): Promise<string> => invoke('export_diagnostics', { path, frontend })
+/** 在文件管理器里打开日志文件夹。 */
+export const openLogFolder = (): Promise<void> => invoke('open_log_folder')
 /** 告诉后端界面语言：后端返回的报错会用中文或英文。 */
 export const setBackendLanguage = (code: string): Promise<void> => invoke('set_backend_language', { code })
 /** 更新系统托盘菜单的文字（跟随界面语言）。 */
-export const setTrayLabels = (labels: { show: string; stop: string; quit: string; recordingTooltip: string }): Promise<void> => invoke('set_tray_labels', labels)
+export const setTrayLabels = (labels: { show: string; stop: string; diagnostics: string; quit: string; recordingTooltip: string }): Promise<void> => invoke('set_tray_labels', labels)
 /** 读取一个文本文件的内容（用于导入语言文件）。 */
 export const readTextFile = (path: string): Promise<string> => invoke('read_file', { path })
 /** 把文字内容保存到用户在“另存为”对话框里选定的位置（用于导出语言文件）。 */

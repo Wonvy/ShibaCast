@@ -228,6 +228,19 @@ fn main() {
                 });
             }
             
+            // 命令行参数 --export-diagnostics：启动后把诊断信息写到桌面然后退出（界面完全用不了时使用）
+            if std::env::args().any(|arg| arg == "--export-diagnostics") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    match commands::diagnostics::export_to_desktop(&handle) {
+                        Ok(path) => println!("{}", path.display()),
+                        Err(error) => eprintln!("{error}"),
+                    }
+                    handle.exit(0);
+                });
+            }
+
             log::info!("应用初始化完成");
             
             Ok(())
@@ -239,6 +252,9 @@ fn main() {
             commands::system::resolve_output_folder,
             commands::system::save_text_file,
             set_tray_labels,
+            commands::diagnostics::log_frontend,
+            commands::diagnostics::open_log_folder,
+            commands::diagnostics::export_diagnostics,
             core::i18n::set_backend_language,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
@@ -426,6 +442,7 @@ fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
 struct TrayMenuItems {
     show: MenuItem<tauri::Wry>,
     stop: MenuItem<tauri::Wry>,
+    diagnostics: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
 }
 
@@ -433,8 +450,9 @@ struct TrayMenuItems {
 static RECORDING_TOOLTIP: Mutex<String> = Mutex::new(String::new());
 
 #[tauri::command]
-fn set_tray_labels(items: tauri::State<'_, TrayMenuItems>, show: String, stop: String, quit: String, recording_tooltip: String) -> Result<(), String> {
+fn set_tray_labels(items: tauri::State<'_, TrayMenuItems>, show: String, stop: String, diagnostics: String, quit: String, recording_tooltip: String) -> Result<(), String> {
     items.show.set_text(show).map_err(|e| e.to_string())?;
+    items.diagnostics.set_text(diagnostics).map_err(|e| e.to_string())?;
     items.stop.set_text(stop).map_err(|e| e.to_string())?;
     items.quit.set_text(quit).map_err(|e| e.to_string())?;
     if let Ok(mut text) = RECORDING_TOOLTIP.lock() { *text = recording_tooltip; }
@@ -446,10 +464,11 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     // 创建托盘菜单
     let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop-recording", "停止录制并保存", true, None::<&str>)?;
+    let diagnostics = MenuItem::with_id(app, "diagnostics", "导出诊断信息到桌面", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &stop, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &stop, &diagnostics, &quit])?;
     // 保存菜单项，界面切换语言时用 set_tray_labels 更新文字。
-    app.manage(TrayMenuItems { show: show.clone(), stop: stop.clone(), quit: quit.clone() });
+    app.manage(TrayMenuItems { show: show.clone(), stop: stop.clone(), diagnostics: diagnostics.clone(), quit: quit.clone() });
     
     // 创建托盘图标
     let _tray = TrayIconBuilder::with_id("main-tray")
@@ -463,6 +482,14 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
                         let _ = window.show();
                         let _ = window.set_focus();
                     }
+                }
+                "diagnostics" => {
+                    // 界面显示不正常时也能用：直接写到桌面，并在文件管理器里选中它
+                    let handle = app.clone();
+                    std::thread::spawn(move || match commands::diagnostics::export_to_desktop(&handle) {
+                        Ok(path) => { let _ = commands::recording::open_folder_and_select_file(path.to_string_lossy().into_owned()); }
+                        Err(error) => log::error!("导出诊断信息失败: {error}"),
+                    });
                 }
                 "quit" => {
                     log::info!("从托盘菜单退出应用");

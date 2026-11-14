@@ -66,6 +66,11 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Translate it yourself**: export the language file (XML, the same format as Android's `strings.xml`), translate it, and import it again. Your language then appears in the list. Untranslated entries fall back to English.
 - **Light / dark theme**: follow the system, or pick light or dark. The editor and overlays are always dark.
 
+### Troubleshooting
+
+- **Export diagnostics**: Settings > General > Troubleshooting saves the app version, system and display information, the state of each window and recent logs to a text file. If the interface is not usable, use “Export diagnostics to Desktop” in the tray menu, or start the app with `--export-diagnostics`.
+- The file does not contain your recordings.
+
 ### More
 
 - **Key display overlay**: shows the keys you press in real time during a live demo or stream.

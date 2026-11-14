@@ -9,3 +9,4 @@ pub mod cursor;
 pub mod editor;
 
 pub mod system;
+pub mod diagnostics;
