@@ -4,6 +4,7 @@
       <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>{{ t('editor.editor') }}</span></div>
       <div class="project-title"><strong>{{ project?.name || t('editor.recordingEditor') }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : t('editor.turnARecordingIntoA') }}{{ dirty ? t('editor.unsaved') : '' }}</small></div>
       <div class="header-actions">
+        <div v-if="project" class="header-history" role="group" :aria-label="t('editor.undoAndRedo')"><button :title="t('editor.undoCtrlZ')" :aria-label="t('editor.undo')" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="16" /></button><button :title="t('editor.redoCtrlShiftZ')" :aria-label="t('editor.redo')" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="16" /></button></div>
         <button v-if="project" :title="t('editor.toggleNavigator')" :aria-label="t('editor.toggleNavigator')" :class="{ active: showOverview }" @click="toggleNavigation"><Map :size="16" /></button>
         <button :title="t('editor.openRecording')" :aria-label="t('editor.openRecording')" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
         <button :title="t('editor.openProject')" :aria-label="t('editor.openProject')" :disabled="busy || exporting" @click="openProject"><FolderOpen :size="16" /></button>
@@ -133,7 +134,7 @@
             <button :title="t('editor.propertiesPanel')" :aria-label="t('editor.properties')" class="properties-toggle" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
             </div>
           </div>
-        </div><div class="timeline-right-controls"><div class="timeline-history" role="group" :aria-label="t('editor.undoAndRedo')"><button :title="t('editor.undoCtrlZ')" :aria-label="t('editor.undo')" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="14" /></button><button :title="t('editor.redoCtrlShiftZ')" :aria-label="t('editor.redo')" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="14" /></button></div><label :title="t('editor.timelineZoom')"><input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
+        </div><div class="timeline-right-controls"><label :title="t('editor.timelineZoom')"><input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
         <div class="track-column-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrackNameColumn')" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" :title="t('editor.dragToResizeTheName')" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(112)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
         <div ref="timelineRuler" class="timeline-ruler-viewport" :style="{ width: timelineViewport ? `${timelineViewport}px` : '100%' }" @wheel.prevent="timelineWheel"><div :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
           <div class="track ruler"><div class="track-label" aria-hidden="true"></div><div class="track-content" @pointerdown="scrub"><i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" /><span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span><div class="playhead" :style="playheadStyle" /></div></div>
@@ -337,11 +338,11 @@ const keyboardLayout = computed(() => {
       let lane = occupied.findIndex(end => end + 5 < start)
       if (lane < 0) lane = occupied.length
       occupied[lane] = Math.max(start + 1, event.end * scale)
-      top[event.id] = 4 + (laneOffset + lane) * 24
+      top[event.id] = 3 + (laneOffset + lane) * 20
     }
     laneOffset += Math.max(1, occupied.length)
   }
-  return { top, height: laneOffset * 24 + 8 }
+  return { top, height: laneOffset * 20 + 6 }
 })
 const rows = computed(() => {
   const p = project.value!
@@ -361,7 +362,7 @@ function readTrackHeights(): Record<string, number> {
   } catch { return {} }
 }
 function trackHeight(kind: string) {
-  const defaultHeight = kind === 'keys' ? Math.max(58, keyboardLayout.value.height) : kind === 'footage' ? 47 : kind.startsWith('audio-') ? 36 : 30
+  const defaultHeight = kind === 'keys' ? Math.max(46, keyboardLayout.value.height) : kind === 'footage' ? 47 : kind.startsWith('audio-') ? 36 : 30
   return clamp(trackHeights.value[kind] ?? defaultHeight, 30, 320)
 }
 function setTrackHeight(kind: string, height: number) {
@@ -1557,4 +1558,12 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 /* 时间码放在播放按钮旁边 */
 .transport-time { margin-left: 8px; font: 12px ui-monospace, 'SF Mono', Consolas, monospace; white-space: nowrap; color: #ffd9a8; }
 .transport-time .transport-total { color: #8e9bb6; }
+/* 撤销/重做放在顶栏，和打开、保存、导出在一起 */
+.header-history{display:flex;align-items:center;gap:2px;margin-right:6px;padding-right:8px;border-right:1px solid var(--ed-border)}
+.recording-editor .header-actions .header-history button{border:0}
+/* 快捷键轨道：两行（修饰键 / 按键）压紧 */
+.track.keys{min-height:46px}.recording-editor .keys .marker,.recording-editor .keys .marker.modifier-key{bottom:auto;height:17px}
+/* 属性面板底部：状态和按钮各一行，说明收进按钮提示里 */
+.animation-apply-footer{padding:8px 12px;gap:6px}.animation-apply-footer>span{display:none}
+.animation-apply-footer>output{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>

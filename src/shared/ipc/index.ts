@@ -167,6 +167,10 @@ export const onRegionSelectionCancelled = (callback: () => void) => {
   })
 }
 
+/** 后端每秒报告一次已录制的时长（不含暂停）。 */
+export const onRecordingElapsed = (callback: (state: { recording: boolean; paused: boolean; seconds: number }) => void) =>
+  listen<{ recording: boolean; paused: boolean; seconds: number }>('recording-elapsed', event => callback(event.payload))
+
 export const onRecordingStateChanged = (callback: (state: { recording: boolean; paused: boolean }) => void) => {
   return listen<{ recording: boolean; paused: boolean }>('recording-state-changed', (event) => {
     callback(event.payload)
@@ -266,7 +270,7 @@ export const openLogFolder = (): Promise<void> => invoke('open_log_folder')
 /** 告诉后端界面语言：后端返回的报错会用中文或英文。 */
 export const setBackendLanguage = (code: string): Promise<void> => invoke('set_backend_language', { code })
 /** 更新系统托盘菜单的文字（跟随界面语言）。 */
-export const setTrayLabels = (labels: { show: string; stop: string; diagnostics: string; quit: string; recordingTooltip: string }): Promise<void> => invoke('set_tray_labels', labels)
+export const setTrayLabels = (labels: { show: string; pause: string; resume: string; stop: string; diagnostics: string; quit: string; recordingTooltip: string }): Promise<void> => invoke('set_tray_labels', labels)
 /** 读取一个文本文件的内容（用于导入语言文件）。 */
 export const readTextFile = (path: string): Promise<string> => invoke('read_file', { path })
 /** 把文字内容保存到用户在“另存为”对话框里选定的位置（用于导出语言文件）。 */

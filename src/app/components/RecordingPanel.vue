@@ -91,7 +91,8 @@
           </button>
           
           <div v-else class="recording-state-btns">
-            <span role="status" class="capture-phase">{{ isStopping ? t('rec.savingState') : isStarting ? t('rec.startingState') : isSwitchingPause ? t(isPaused ? 'rec.resuming' : 'rec.pausing') : isPaused ? t('rec.pausedState') : t('rec.inProgress') }}</span>
+            <span v-if="countdown > 0" class="countdown-number" aria-hidden="true">{{ countdown }}</span>
+            <span role="status" class="capture-phase" :class="{ counting: countdown > 0 }">{{ countdown > 0 ? t('rec.countdownState') : isStopping ? t('rec.savingState') : isStarting ? t('rec.startingState') : isSwitchingPause ? t(isPaused ? 'rec.resuming' : 'rec.pausing') : (isPaused ? t('rec.pausedState') : t('rec.inProgress')) + (isRecording ? ' · ' + formatElapsed(elapsedSeconds) : '') }}</span>
             
             <button v-if="isRecording && !isStarting" @click="handleTogglePause" :disabled="isStopping || isSwitchingPause" class="action-btn pause-btn">
               <component :is="isPaused ? PlayIcon : PauseIcon" class="action-icon" />
@@ -103,7 +104,7 @@
               class="action-btn stop-btn active"
             >
               <StopIcon class="action-icon" />
-              <span>{{ isStopping ? t('rec.savingState') : isStarting ? t('rec.cancelStarting') : t('rec.stopAndSave') }}</span>
+              <span>{{ countdown > 0 ? t('rec.countdownCancel') : isStopping ? t('rec.savingState') : isStarting ? t('rec.cancelStarting') : t('rec.stopAndSave') }}</span>
             </button>
           </div>
         </div>
@@ -206,6 +207,15 @@
         </div>
       </div>
 
+      <div class="options-group">
+        <h3 class="group-title">{{ t('rec.countdown') }}</h3>
+        <div class="options-grid">
+          <div class="option-field"><select v-model.number="countdownSeconds" class="custom-select" :aria-label="t('rec.countdown')">
+            <option :value="0">{{ t('rec.countdownOff') }}</option><option v-for="count in [3, 5, 10]" :key="count" :value="count">{{ t('rec.countdownSeconds', { count }) }}</option>
+          </select><small>{{ t('rec.countdownHint') }}</small></div>
+        </div>
+      </div>
+
       <!-- 操作记录设置 -->
       <div class="options-group">
         <h3 class="group-title">{{ t('rec.inputCapture') }}</h3>
@@ -261,6 +271,7 @@
 import RecentRecordings from './RecentRecordings.vue'
 import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
+import { formatElapsed } from '@/shared/format'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
@@ -279,6 +290,21 @@ const refreshWindows = async () => {
 const selectedScreenId = ref<number | null>(null)
 const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
 const isStarting = ref(false)
+// 已录制的时长（不含暂停），由后端每秒报告
+const elapsedSeconds = ref(0)
+// 开始前倒计时：留出时间切到要录的窗口。countdown 是剩余秒数，0 表示没有在倒数。
+const storedCountdown = Number(localStorage.getItem('recording_countdown') ?? 3)
+const countdownSeconds = ref([0, 3, 5, 10].includes(storedCountdown) ? storedCountdown : 3)
+watch(countdownSeconds, value => localStorage.setItem('recording_countdown', String(value)))
+const countdown = ref(0)
+let cancelCountdown: (() => void) | null = null
+/** 倒数完返回 true，中途被取消返回 false。 */
+const runCountdown = (seconds: number) => new Promise<boolean>(resolve => {
+  countdown.value = seconds
+  const finish = (completed: boolean) => { clearInterval(timer); countdown.value = 0; cancelCountdown = null; resolve(completed) }
+  const timer = setInterval(() => { if (countdown.value <= 1) finish(true); else countdown.value -= 1 }, 1000)
+  cancelCountdown = () => finish(false)
+})
 const isStopping = ref(false)
 const isRecording = ref(false)
 const isPaused = ref(false)
@@ -481,7 +507,10 @@ const handleStartRecording = async () => {
     isRecording.value = status.recording
     isPaused.value = status.recording && status.paused
     if (status.recording) return
-  // 直接开始录制，区域选择器会在 startRecording 中隐藏
+  // 缺少窗口或区域时 startRecording 会直接提示，不必先倒数
+  const ready = recordingMode.value === 'window' ? !!selectedWindowId.value : recordingMode.value !== 'region' || !!selectedRegion.value
+  if (ready && countdownSeconds.value > 0 && !(await runCountdown(countdownSeconds.value))) return
+  // 区域选择器会在 startRecording 中隐藏
   await startRecording()
   } catch (error) { showToast(t('rec.startFailed', { error: String(error) })) }
   finally { isStarting.value = false; await syncRecordingStatus() }
@@ -624,6 +653,8 @@ const handleTogglePause = async () => {
 }
 
 const handleStopRecording = async () => {
+  // 还在倒数：只是取消，什么都没开始录
+  if (cancelCountdown) { cancelCountdown(); return }
   if (isStopping.value) return
   isStopping.value = true
   try {
@@ -662,6 +693,7 @@ const syncRecordingStatus = async () => {
 let unlistenSelected: (() => void) | null = null
 let unlistenCancelled: (() => void) | null = null
 let unlistenRecordingState: (() => void) | null = null
+let unlistenElapsed: (() => void) | null = null
 
 onUnmounted(() => {
   window.removeEventListener('focus', applyAudioSupport)
@@ -669,6 +701,8 @@ onUnmounted(() => {
   if (unlistenSelected) unlistenSelected()
   if (unlistenCancelled) unlistenCancelled()
   if (unlistenRecordingState) unlistenRecordingState()
+  unlistenElapsed?.()
+  cancelCountdown?.()
   
   // 组件卸载时隐藏区域选择器窗口
   // 注意：如果切换到其他选项卡，MainView 也会处理隐藏
@@ -822,7 +856,9 @@ onMounted(async () => {
 
   // 监听录制状态变化（region-selector 工具栏 / 主窗口都靠它同步按钮状态）
   try {
+    unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 })
     unlistenRecordingState = await ipc.onRecordingStateChanged((state) => {
+      if (!state.recording) elapsedSeconds.value = 0
       isRecording.value = !!state.recording
       isPaused.value = !!state.paused
     })
@@ -1506,4 +1542,7 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
 
 .options-section { gap: 0.875rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .options-group { border-radius: var(--radius-lg); }
+/* 开始前倒计时：一个大数字，下面是“即将开始录制”和取消按钮 */
+.countdown-number { display: block; text-align: center; font-size: 3.5rem; font-weight: 700; line-height: 1.1; color: var(--record); font-variant-numeric: tabular-nums; }
+.capture-phase.counting::before { display: none; }
 </style>

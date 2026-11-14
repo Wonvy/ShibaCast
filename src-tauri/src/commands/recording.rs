@@ -50,6 +50,12 @@ pub async fn set_recording_ui_state(app: AppHandle, state: State<'_, RecordingSt
     set_paused(app, state.service.clone(), Some(paused)).await
 }
 
+/// 托盘菜单和快捷键用：在暂停和继续之间切换。
+pub async fn toggle_pause(app: AppHandle) -> Result<(), String> {
+    let service = app.state::<RecordingState>().service.clone();
+    set_paused(app, service, None).await
+}
+
 /// `paused` 为 None 时在暂停和继续之间切换。
 async fn set_paused(app: AppHandle, service: Arc<Mutex<crate::services::recording_service::RecordingService>>, paused: Option<bool>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {

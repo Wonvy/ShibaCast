@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- README 截图用：加载真实界面代码，后端调用换成示例数据。由 scripts/capture-screenshots.mjs 打开。
-     参数 view = recording | library | general | settings | presets | setup | editor；可加 lang=en、theme=light -->
+     参数 view = recording | library | general | settings | presets | setup | editor | bar；可加 lang=en、theme=light -->
 <html lang="zh-CN"><head><meta charset="UTF-8"><title>ShibaCast screenshots</title>
 <style>
 /* 与 src/App.vue 的全局样式一致（这里不经过 App.vue）。 */
@@ -98,6 +98,10 @@ if (view === 'editor') {
   await until(() => document.querySelector('.filmstrip img'))
   await until(() => !document.querySelector('.preview-loading'))
   ;(await until(() => document.querySelectorAll('.cameras .timeline-clip')[1]))?.click()
+} else if (view === 'bar') {
+  // 录制时的悬浮控制条（实际窗口是 232×44）
+  const { default: RecordBar } = await import('/src/record-bar/RecordBar.vue')
+  createApp(RecordBar).mount('#app')
 } else {
   const { initTheme } = await import('/src/shared/theme.ts')
   initTheme()

@@ -276,7 +276,7 @@ watch(activeTab, async (newTab, oldTab) => {
 // 后端的报错和托盘菜单也要跟随界面语言：启动时同步一次，切换语言时再同步一次。
 watch(locale, () => {
   ipc.setBackendLanguage(locale.value).catch(() => {})
-  ipc.setTrayLabels({ show: t('tray.show'), stop: t('tray.stop'), diagnostics: t('tray.diagnostics'), quit: t('tray.quit'), recordingTooltip: t('tray.recordingTooltip') }).catch(() => {})
+  ipc.setTrayLabels({ show: t('tray.show'), pause: t('tray.pause'), resume: t('tray.resume'), stop: t('tray.stop'), diagnostics: t('tray.diagnostics'), quit: t('tray.quit'), recordingTooltip: t('tray.recordingTooltip') }).catch(() => {})
 }, { immediate: true })
 
 onMounted(async () => {

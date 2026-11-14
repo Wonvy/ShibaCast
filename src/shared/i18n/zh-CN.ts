@@ -627,4 +627,12 @@ export default {
   "library.count": "{count} 个",
   "library.openEditor": "打开编辑器",
   "library.openEditorTip": "打开编辑器窗口，可以在里面打开其它视频或工程文件",
+  "tray.pause": "暂停录制",
+  "tray.resume": "继续录制",
+  "rec.countdown": "开始前倒计时",
+  "rec.countdownHint": "点“开始录制”后先倒数几秒，留出时间切到要录的窗口。",
+  "rec.countdownOff": "不倒计时",
+  "rec.countdownSeconds": "{count} 秒",
+  "rec.countdownState": "即将开始录制",
+  "rec.countdownCancel": "取消",
 } as Record<string, string>

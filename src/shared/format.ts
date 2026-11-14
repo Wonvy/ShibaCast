@@ -10,6 +10,12 @@ export function formatFileSize(bytes: number): string {
   return `${value >= 100 || index === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[index]}`
 }
 
+/** 录制计时：75 → “1:15”，3725 → “1:02:05”。 */
+export function formatElapsed(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds)), pad = (value: number) => String(value).padStart(2, '0')
+  return total >= 3600 ? `${Math.floor(total / 3600)}:${pad(Math.floor(total % 3600 / 60))}:${pad(total % 60)}` : `${Math.floor(total / 60)}:${pad(total % 60)}`
+}
+
 /** 相对时间：刚刚、5 分钟前、今天 14:02、昨天 09:30、3 天前，更早的显示日期。timestamp 为毫秒。 */
 export function formatRelativeTime(timestamp: number, now = Date.now()): string {
   const date = new Date(timestamp)

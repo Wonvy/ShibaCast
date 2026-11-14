@@ -441,6 +441,7 @@ fn center_main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>
 /// 托盘菜单项。界面语言变化时由前端调用 set_tray_labels 更新文字。
 struct TrayMenuItems {
     show: MenuItem<tauri::Wry>,
+    pause: MenuItem<tauri::Wry>,
     stop: MenuItem<tauri::Wry>,
     diagnostics: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
@@ -448,9 +449,14 @@ struct TrayMenuItems {
 
 /// 录制中托盘图标的提示文字（跟随界面语言）。
 static RECORDING_TOOLTIP: Mutex<String> = Mutex::new(String::new());
+/// 托盘里“暂停录制 / 继续录制”两种文字（跟随界面语言）。
+static PAUSE_LABELS: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 
 #[tauri::command]
-fn set_tray_labels(items: tauri::State<'_, TrayMenuItems>, show: String, stop: String, diagnostics: String, quit: String, recording_tooltip: String) -> Result<(), String> {
+fn set_tray_labels(items: tauri::State<'_, TrayMenuItems>, show: String, pause: String, resume: String, stop: String, diagnostics: String, quit: String, recording_tooltip: String) -> Result<(), String> {
+    if let Ok(mut labels) = PAUSE_LABELS.lock() { *labels = (pause, resume); }
+    // 立即按当前状态刷新一次“暂停/继续”的文字
+    RECORDING_CLOCK_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
     items.show.set_text(show).map_err(|e| e.to_string())?;
     items.diagnostics.set_text(diagnostics).map_err(|e| e.to_string())?;
     items.stop.set_text(stop).map_err(|e| e.to_string())?;
@@ -463,12 +469,15 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     if let Ok(mut text) = RECORDING_TOOLTIP.lock() { if text.is_empty() { *text = "ShibaCast · 正在录制".to_string(); } }
     // 创建托盘菜单
     let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop-recording", "停止录制并保存", true, None::<&str>)?;
+    if let Ok(mut labels) = PAUSE_LABELS.lock() { if labels.0.is_empty() { *labels = ("暂停录制".to_string(), "继续录制".to_string()); } }
+    // 暂停和停止只在录制时可用
+    let pause = MenuItem::with_id(app, "toggle-pause", "暂停录制", false, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop-recording", "停止录制并保存", false, None::<&str>)?;
     let diagnostics = MenuItem::with_id(app, "diagnostics", "导出诊断信息到桌面", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &stop, &diagnostics, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &pause, &stop, &diagnostics, &quit])?;
     // 保存菜单项，界面切换语言时用 set_tray_labels 更新文字。
-    app.manage(TrayMenuItems { show: show.clone(), stop: stop.clone(), diagnostics: diagnostics.clone(), quit: quit.clone() });
+    app.manage(TrayMenuItems { show: show.clone(), pause: pause.clone(), stop: stop.clone(), diagnostics: diagnostics.clone(), quit: quit.clone() });
     
     // 创建托盘图标
     let _tray = TrayIconBuilder::with_id("main-tray")
@@ -500,6 +509,12 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
                             log::error!("退出前保存录屏失败: {error}");
                         }
                         handle.exit(0);
+                    });
+                }
+                "toggle-pause" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = commands::recording::toggle_pause(handle).await { log::error!("托盘切换暂停失败: {error}"); }
                     });
                 }
                 "stop-recording" => {
@@ -535,19 +550,27 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
         })
         .build(app)?;
     
-    // Watch the backend too: recover the idle icon if the encoder exits unexpectedly.
+    // 每半秒看一次后端的真实状态：编码器意外退出时恢复空闲图标，并更新录制计时。
     let handle = app.handle().clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        let state = handle.state::<crate::core::state::RecordingState>();
-        let recording = {
-            match state.service.try_lock() {
-                Ok(service) => service.get_recording_status().ok().map(|s| s.recording),
+    std::thread::spawn(move || {
+        let mut clock = RecordingClock::default();
+        let mut last_tick = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let state = handle.state::<crate::core::state::RecordingState>();
+            let status = match state.service.try_lock() {
+                Ok(service) => service.get_recording_status().ok().map(|s| (s.recording, s.recording && s.paused)),
                 Err(_) => None,
-            }
-        };
-        // Release the recorder lock before sending synchronous window messages.
-        if let Some(recording) = recording { update_recording_icons(&handle, recording); }
+            };
+            let now = std::time::Instant::now();
+            let delta = now.duration_since(last_tick);
+            last_tick = now;
+            // 录制服务正忙（正在开始、暂停或保存）时拿不到状态：这一拍跳过，计时不动。
+            let Some((recording, paused)) = status else { continue };
+            // 先释放录制服务的锁，再去更新窗口和托盘。
+            update_recording_icons(&handle, recording);
+            clock.tick(&handle, recording, paused, delta);
+        }
     });
     log::info!("系统托盘已初始化");
     Ok(())
@@ -574,5 +597,101 @@ pub(crate) fn update_recording_icons(app: &tauri::AppHandle, recording: bool) {
     }
     for window in app.webview_windows().values() {
         let _ = window.set_icon(icon.clone());
+    }
+}
+
+/// 托盘菜单文字变了，下一拍需要重新刷新。
+static RECORDING_CLOCK_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Clone, serde::Serialize)]
+struct RecordingElapsedEvent { recording: bool, paused: bool, seconds: u64 }
+
+/// 已录制的时长（不含暂停的时间），显示在菜单栏、主窗口和悬浮控制条上。
+#[derive(Default)]
+struct RecordingClock { recording: bool, paused: bool, elapsed: std::time::Duration, shown_seconds: u64 }
+
+pub(crate) fn format_elapsed(seconds: u64) -> String {
+    if seconds >= 3600 { format!("{}:{:02}:{:02}", seconds / 3600, seconds % 3600 / 60, seconds % 60) }
+    else { format!("{}:{:02}", seconds / 60, seconds % 60) }
+}
+
+impl RecordingClock {
+    fn tick(&mut self, app: &tauri::AppHandle, recording: bool, paused: bool, delta: std::time::Duration) {
+        use tauri::Emitter;
+        let started = recording && !self.recording;
+        if started { self.elapsed = std::time::Duration::ZERO; }
+        else if recording && !paused && !self.paused { self.elapsed += delta; }
+        let seconds = self.elapsed.as_secs();
+        let dirty = RECORDING_CLOCK_DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst);
+        let state_changed = dirty || recording != self.recording || paused != self.paused;
+        if !state_changed && (!recording || seconds == self.shown_seconds) { return; }
+        self.recording = recording; self.paused = paused; self.shown_seconds = seconds;
+
+        if state_changed {
+            let items = app.state::<TrayMenuItems>();
+            let labels = PAUSE_LABELS.lock().map(|labels| labels.clone()).unwrap_or_default();
+            let _ = items.pause.set_text(if paused { labels.1 } else { labels.0 });
+            let _ = items.pause.set_enabled(recording);
+            let _ = items.stop.set_enabled(recording);
+            sync_record_bar(app, recording);
+        }
+        // macOS：菜单栏图标旁显示计时，暂停时前面加上暂停符号。其它系统的托盘不支持文字。
+        #[cfg(target_os = "macos")]
+        if let Some(tray) = app.tray_by_id("main-tray") {
+            let title = if !recording { None } else if paused { Some(format!("⏸ {}", format_elapsed(seconds))) } else { Some(format_elapsed(seconds)) };
+            let _ = tray.set_title(title);
+        }
+        let _ = app.emit("recording-elapsed", RecordingElapsedEvent { recording, paused, seconds });
+    }
+}
+
+/// 悬浮控制条：一个置顶的小窗口，显示计时并提供暂停和停止。
+/// 它设置了“内容保护”，Windows 会把它排除在录屏画面之外。
+/// macOS 15 起系统不再支持把窗口排除出录屏，所以 macOS 默认不显示（用菜单栏代替），
+/// 只有设置了环境变量 SHIBACAST_RECORD_BAR=1 时才显示，方便调试。
+fn record_bar_enabled() -> bool {
+    cfg!(target_os = "windows") || std::env::var("SHIBACAST_RECORD_BAR").map(|value| value == "1").unwrap_or(false)
+}
+
+fn sync_record_bar(app: &tauri::AppHandle, recording: bool) {
+    const LABEL: &str = "record-bar";
+    if !recording {
+        if let Some(window) = app.get_webview_window(LABEL) { let _ = window.hide(); }
+        return;
+    }
+    if !record_bar_enabled() { return; }
+    let window = match app.get_webview_window(LABEL) {
+        Some(window) => window,
+        None => {
+            let built = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("record-bar.html".into()))
+                .title("ShibaCast")
+                .inner_size(232.0, 44.0)
+                .decorations(false).resizable(false).maximizable(false).minimizable(false)
+                .always_on_top(true).skip_taskbar(true).content_protected(true).focused(false).visible(false)
+                .build();
+            match built {
+                Ok(window) => {
+                    // 默认放在主屏幕顶部居中；之后用户可以拖到别处，位置在本次运行期间保留。
+                    if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
+                        let x = monitor.position().x + (monitor.size().width as i32 - size.width as i32) / 2;
+                        let y = monitor.position().y + (12.0 * monitor.scale_factor()) as i32;
+                        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+                    }
+                    window
+                }
+                Err(error) => { log::error!("无法创建悬浮控制条: {error}"); return; }
+            }
+        }
+    };
+    let _ = window.show();
+}
+
+#[cfg(test)]
+mod clock_tests {
+    #[test]
+    fn elapsed_time_is_formatted_like_a_stopwatch() {
+        assert_eq!(super::format_elapsed(0), "0:00");
+        assert_eq!(super::format_elapsed(75), "1:15");
+        assert_eq!(super::format_elapsed(3725), "1:02:05");
     }
 }

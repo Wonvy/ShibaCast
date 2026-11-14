@@ -627,4 +627,12 @@ export default {
   "library.count": "{count}",
   "library.openEditor": "Open editor",
   "library.openEditorTip": "Open the editor window, where you can open another video or a project file",
+  "tray.pause": "Pause recording",
+  "tray.resume": "Resume recording",
+  "rec.countdown": "Countdown before recording",
+  "rec.countdownHint": "After you click Start recording, wait a few seconds so you can switch to the window you want to record.",
+  "rec.countdownOff": "No countdown",
+  "rec.countdownSeconds": "{count} seconds",
+  "rec.countdownState": "Recording is about to start",
+  "rec.countdownCancel": "Cancel",
 } as Record<string, string>
