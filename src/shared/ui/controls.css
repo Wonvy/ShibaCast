@@ -8,7 +8,7 @@
 *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
 html body input[type="range"][min][max] {
-  --range-accent: #8ab9ef; --range-track: #454545;
+  --range-accent: #f29a38; --range-track: #454545;
   appearance: none; -webkit-appearance: none; width: 100%; height: 20px;
   margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
   cursor: pointer; outline: none; box-shadow: none;
@@ -20,9 +20,9 @@ html body input[type="range"][min][max]::-webkit-slider-runnable-track {
 html body input[type="range"][min][max]::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px;
   border: 2px solid #222222; border-radius: 50%; background: var(--range-accent);
-  box-shadow: 0 0 0 1px #8ab9ef4d; transition: box-shadow .12s;
+  box-shadow: 0 0 0 1px #f29a384d; transition: box-shadow .12s;
 }
-html body input[type="range"][min][max]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px #8ab9ef25; }
+html body input[type="range"][min][max]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px #f29a3825; }
 html body input[type="range"][min][max]::-moz-range-track { height: 4px; border-radius: 999px; background: var(--range-track); }
 html body input[type="range"][min][max]::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--range-accent); }
 html body input[type="range"][min][max]::-moz-range-thumb { width: 9px; height: 9px; border: 2px solid #222222; border-radius: 50%; background: var(--range-accent); }
@@ -41,7 +41,7 @@ html body select{
  background-repeat:no-repeat;background-position:right 8px center;cursor:pointer;transition:border-color .12s,background-color .12s;
 }
 html body select:hover{border-color:#666;background-color:#2d2d2d}
-html body select:focus-visible{outline:1px solid #8ab9ef;outline-offset:1px}
+html body select:focus-visible{outline:1px solid #f29a38;outline-offset:1px}
 html body select:disabled{opacity:.4;cursor:default}
 html body select option,html body select optgroup{background:#292929;color:#ddd;font-size:12px;padding:7px 10px}
 @supports (appearance:base-select){
@@ -52,6 +52,6 @@ html body select option,html body select optgroup{background:#292929;color:#ddd;
  html body select::picker(select){color-scheme:dark;border:1px solid #505050;border-radius:4px;padding:4px;background:#292929;box-shadow:0 8px 24px #0008;max-height:300px;margin-top:4px;font-size:12px}
  html body select option{border-radius:2px;min-height:30px;cursor:pointer;gap:8px}
  html body select option:hover,html body select option:focus-visible{background:#3c4859;outline:0}
- html body select option:checked{background:#344b66;color:#d8e9ff}
- html body select option::checkmark{color:#9bc9ff}
+ html body select option:checked{background:#344b66;color:#ffe3bf}
+ html body select option::checkmark{color:#ffb866}
 }

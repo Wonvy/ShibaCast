@@ -1,7 +1,7 @@
 <template>
   <section class="recording-editor" :class="{ 'is-exporting': exporting, 'inspector-open': inspectorExpanded, 'navigation-open': navigationExpanded }">
     <header class="editor-header">
-      <div class="editor-brand"><Clapperboard :size="22" /><strong>ShibaCast</strong><span>编辑器</span></div>
+      <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>编辑器</span></div>
       <div class="project-title"><strong>{{ project?.name || '录屏编辑器' }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : '将录制变成清晰的演示' }}{{ dirty ? ' · 未保存' : '' }}</small></div>
       <div class="header-actions">
         <button title="打开录屏" aria-label="打开录屏" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
@@ -181,6 +181,7 @@ import { Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, 
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
+import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
 import { clamp, makeId, validateProject, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
@@ -634,10 +635,10 @@ function paint() {
       const cw = w / camera.zoom, ch = h / camera.zoom
       map.fillStyle = '#00000066'; map.fillRect(0, 0, w, y); map.fillRect(0, y + ch, w, h - y - ch)
       map.fillRect(0, y, x, ch); map.fillRect(x + cw, y, w - x - cw, ch)
-      map.strokeStyle = '#8ab9ef'; map.lineWidth = 2; map.strokeRect(Math.max(1, x), Math.max(1, y), Math.min(cw, w - 2), Math.min(ch, h - 2))
+      map.strokeStyle = '#f7b15c'; map.lineWidth = 2; map.strokeRect(Math.max(1, x), Math.max(1, y), Math.min(cw, w - 2), Math.min(ch, h - 2))
       const safe = p.settings.cameraSafeZone ?? .6
       if (safe > 0) {
-        map.save(); map.strokeStyle = '#8ab9efa6'; map.lineWidth = 1; map.setLineDash([4, 3])
+        map.save(); map.strokeStyle = '#f7b15ca6'; map.lineWidth = 1; map.setLineDash([4, 3])
         map.strokeRect(x + cw * (1 - safe) / 2, y + ch * (1 - safe) / 2, cw * safe, ch * safe); map.restore()
       }
     }
@@ -1004,7 +1005,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 <style scoped>
 .recording-editor {
   --ed-bg: #181818; --ed-panel: #232323; --ed-border: #393939; --ed-muted: #929292;
-  --ed-accent: #71a9ed; --ed-status-height: 32px;
+  --ed-accent: #f29a38; --ed-status-height: 32px;
   position: relative; isolation: isolate; display: flex; flex-direction: column;
   width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
   padding-bottom: var(--ed-status-height); background: var(--ed-bg); color: #d6d6d6;
@@ -1023,7 +1024,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor button:disabled { opacity: .35; cursor: default; }
 .recording-editor button.primary { background: #365f90; color: #fff; border-color: #577ca6; }
 .recording-editor button.primary:hover { background: #416d9f; }
-.recording-editor button.active { background: #71a9ed1c; color: #b9d7ff; border-color: #71a9ed2c; }
+.recording-editor button.active { background: #f29a381c; color: #ffd9a8; border-color: #f29a382c; }
 .recording-editor button.danger { color: #fba3b0; border-color: #703744; }
 .recording-editor svg { flex-shrink: 0; }
 .editor-header { display: flex; align-items: center; gap: 20px; min-height: 60px; padding: 9px 18px; flex-shrink: 0; border-bottom: 1px solid var(--ed-border); background: #202020; }
@@ -1059,9 +1060,9 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .overview small { display: block; padding: 3px 7px; font-size: 12px; color: #7f8aa2; }
 .transport { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 49px; padding: 7px 0; flex-shrink: 0; }
 .transport>button { padding: 4px 7px; font-size: 12px; }
-.transport>button:is([aria-label="播放"],[aria-label="暂停"]) { background: #2b3a4b; color: #b9d7ff; min-width: 64px; }
+.transport>button:is([aria-label="播放"],[aria-label="暂停"]) { background: #3d2c18; color: #ffd9a8; min-width: 64px; }
 .transport output { font: 12px Consolas,monospace; color: #b7c7d9; white-space: nowrap; padding: 0 5px; }
-.transport input { flex: 1; min-width: 30px; height: 4px; accent-color: #71a9ed; }
+.transport input { flex: 1; min-width: 30px; height: 4px; accent-color: #f29a38; }
 .inspector { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--ed-border); background: var(--ed-panel); }
 .inspector-heading { display: flex; flex-shrink: 0; align-items: center; gap: 8px; padding: 12px 15px 8px; color: #a4a4a4; }
 .inspector-heading strong { color: #d0d0d0; font-size: 12px; font-weight: 500; }
@@ -1073,9 +1074,9 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-body h3 small { float: right; font-size: 12px; color: #ae9de8; border: 1px solid #493b67; padding: 0 5px; border-radius: 4px; }
 .recording-editor label { display: flex; flex-direction: column; gap: 5px; margin: 11px 0; color: #adadad; font-size: 12px; }
 .recording-editor input[type=number], .recording-editor select, .recording-editor textarea { width: 100%; min-width: 0; border: 1px solid #414141; border-radius: 5px; padding: 7px 8px; color: #d8d8d8; background: #191919; font-size: 12px; }
-.recording-editor input:not([type=range]):focus-visible, .recording-editor select:focus-visible, .recording-editor textarea:focus-visible { outline: 1px solid #71a9ed; }
+.recording-editor input:not([type=range]):focus-visible, .recording-editor select:focus-visible, .recording-editor textarea:focus-visible { outline: 1px solid #f29a38; }
 .recording-editor input[type=color] { width: 100%; height: 32px; background: #191919; border: 1px solid #414141; padding: 3px; border-radius: 5px; }
-.recording-editor input[type=checkbox] { accent-color: #71a9ed; }
+.recording-editor input[type=checkbox] { accent-color: #f29a38; }
 .recording-editor label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 13px 0; }
 .field-pair { display: flex; gap: 10px; }
 .field-pair label { flex: 1; min-width: 0; }
@@ -1085,13 +1086,13 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .click-effect-settings { margin-top: 15px; border-top: 1px solid var(--ed-border); }
 .timeline { display: flex; flex-direction: column; flex: 0 0 var(--timeline-height,272px); min-height: 150px; max-height: 60%; background: #202020; border-top: 1px solid #3a3a3a; position: relative; overflow: hidden; }
 .timeline-resizer { display: flex; align-items: center; justify-content: center; height: 7px; flex-shrink: 0; cursor: ns-resize; touch-action: none; color: #58627c; }
-.timeline-resizer:hover { background: #71a9ed25; color: #c3b3ff; }
+.timeline-resizer:hover { background: #f29a3825; color: #c3b3ff; }
 .timeline-toolbar { display: flex; align-items: center; gap: 10px; height: 35px; padding: 0 16px 5px; flex-shrink: 0; }
 .timeline-toolbar strong { color: #ced6e8; font-weight: 500; font-size: 12px; }
 .timeline-toolbar>span { font-size: 12px; color: #77849e; border-left: 1px solid #32384a; padding-left: 10px; }
 .timeline-toolbar>button { padding: 2px 7px; min-height: 24px; font-size: 12px; }
 .timeline-toolbar label { display: flex; align-items: center; flex-direction: row; gap: 7px; margin: 0 0 0 auto; font-size: 12px; color: #7c89a2; }
-.timeline-toolbar input { width: 100px; height: 3px; accent-color: #71a9ed; }
+.timeline-toolbar input { width: 100px; height: 3px; accent-color: #f29a38; }
 .timeline-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 6px; outline: none; }
 /* Suppress the browser auto outline after marquee focus; keep a quiet keyboard focus cue. */
 .timeline-scroll:focus-visible { box-shadow: inset 0 0 0 1px #414141; }
@@ -1103,8 +1104,8 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .ruler { min-height: 24px; }
 .ruler .track-content { border: 0; background: transparent; }
 .tick { position: absolute; top: 3px; height: 18px; padding-left: 4px; border-left: 1px solid #343d51; color: #72809e; font: 12px Consolas,monospace; }
-.playhead { position: absolute; top: -3px; bottom: -3px; width: 1px; background: #8ab9ef; pointer-events: none; z-index: 3; }
-.ruler .playhead:before { content: ''; position: absolute; width: 7px; height: 7px; top: -2px; left: -3px; border-radius: 2px; background: #8ab9ef; }
+.playhead { position: absolute; top: -3px; bottom: -3px; width: 1px; background: #f7b15c; pointer-events: none; z-index: 3; }
+.ruler .playhead:before { content: ''; position: absolute; width: 7px; height: 7px; top: -2px; left: -3px; border-radius: 2px; background: #f7b15c; }
 .recording-editor .timeline-clip { position: absolute; top: 3px; bottom: 3px; min-width: 5px; min-height: 0; padding: 0 8px; overflow: hidden; border: 1px solid color-mix(in srgb,var(--clip-color),transparent 60%); background: color-mix(in srgb,var(--clip-color),transparent 83%); color: var(--clip-color); border-radius: 4px; font: 12px Consolas,'Microsoft YaHei',monospace; touch-action: none; user-select: none; }
 .timeline-clip span { overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .recording-editor .timeline-clip.chosen { outline: 1px solid #d7cfff; outline-offset: 1px; z-index: 2; }
@@ -1135,7 +1136,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .editor-empty h2 { color: #d8dff1; font-size: 21px; font-weight: 500; }.editor-empty p { line-height: 1.9; }.empty-symbol { color: #9d8ef9; }
 .editor-modal-backdrop { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 18px; background: #080a12c9; backdrop-filter: blur(4px); }
 .editor-modal { width: 380px; max-width: 100%; max-height: 100%; overflow: auto; padding: 24px; background: #1d2230; border: 1px solid #45415f; border-radius: 12px; box-shadow: 0 20px 70px #0008; }
-.editor-modal h2 { font-size: 18px; font-weight: 500; margin: 0 0 16px; }.editor-modal progress { width: 100%; accent-color: #71a9ed; }.editor-modal .header-actions { justify-content: flex-end; }
+.editor-modal h2 { font-size: 18px; font-weight: 500; margin: 0 0 16px; }.editor-modal progress { width: 100%; accent-color: #f29a38; }.editor-modal .header-actions { justify-content: flex-end; }
 .is-exporting .editor-workspace, .is-exporting .timeline { pointer-events: none; opacity: .55; }
 .spin { animation: spin 1s linear infinite; }@keyframes spin { to { transform: rotate(360deg); } }
 @media(max-width:1100px) {
@@ -1164,13 +1165,13 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 }
 
 .inspector-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#202020;z-index:3}
-.inspector-resizer:hover,.inspector-resizer:focus-visible{background:#71a9ed2a;color:#b9d7ff;outline:0}
+.inspector-resizer:hover,.inspector-resizer:focus-visible{background:#f29a382a;color:#ffd9a8;outline:0}
 .inspector{border-left:0}.tool-group button span,.preview-options>button>span{display:none}
 .tool-group button{width:32px;height:30px;padding:5px}.header-actions button:not(.primary){width:32px}
 .inspector-body>.muted{display:none}.timeline-toolbar>button{font-size:12px;gap:0;padding:3px 6px}
 .status-shortcuts{font-size:12px;gap:0}.transport>button:is([aria-label="播放"],[aria-label="暂停"]){min-width:32px}
 .size-slider{display:flex;align-items:center;gap:6px;min-height:32px}
-.size-slider input[type=range]{width:100%;min-width:20px;accent-color:#71a9ed;cursor:ew-resize}
+.size-slider input[type=range]{width:100%;min-width:20px;accent-color:#f29a38;cursor:ew-resize}
 .size-slider output{min-width:34px;font:12px Consolas,monospace;text-align:right;color:#c0c0c0}
 .transport .preview-quality{padding:0 6px;border-left:1px solid #414141;margin-left:4px;flex-shrink:0}
 @media(max-width:800px){.inspector-resizer{display:none;position:absolute;right:calc(min(var(--inspector-width,288px),85%) + 8px);top:108px;bottom:44px;width:7px;z-index:11}.inspector-open .inspector-resizer{display:flex}}
@@ -1187,7 +1188,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-details{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:12px 0;color:#999999;font-size:12px}
 .navigation-details output{font:12px Consolas,monospace;color:#b5b5b5}
 .navigation-resizer{display:flex;align-items:center;justify-content:center;touch-action:none;cursor:ew-resize;color:#707070;background:#202020;z-index:3}
-.navigation-resizer:hover,.navigation-resizer:focus-visible{background:#71a9ed2a;color:#b9d7ff;outline:0}
+.navigation-resizer:hover,.navigation-resizer:focus-visible{background:#f29a382a;color:#ffd9a8;outline:0}
 .editor-workspace.navigation-collapsed{grid-template-columns:minmax(0,1fr) var(--ed-divider) var(--inspector-width,288px)}
 @container(max-width:270px){.inspector-tabs button{flex-direction:column;line-height:1.2;gap:5px}}
 .inspector{container-type:inline-size}.transport{flex-wrap:wrap}.transport input[aria-label="播放位置"]{flex:1;min-width:40px;width:0}
@@ -1209,7 +1210,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .preview-stage{border-radius:2px;padding:10px}.transport{min-height:44px;gap:5px}
 .recording-editor button{border-radius:3px}.recording-editor input[type=number],.recording-editor textarea{border-radius:3px}
 .inspector-tabs{padding:0 8px;gap:0;min-height:38px}.inspector-tabs button{border-radius:0;border:0;border-bottom:2px solid transparent;min-height:38px;color:#a6a6a6;background:transparent}
-.inspector-tabs button.active{color:#bedaff;background:transparent;border-color:#71a9ed}
+.inspector-tabs button.active{color:#ffd9a8;background:transparent;border-color:#f29a38}
 .inspector-body{padding:0 12px 16px}.inspector-body h3{margin-top:16px;padding-bottom:8px;border-bottom:1px solid #353535}
 .timeline-toolbar{min-height:36px}.timeline-toolbar label{white-space:nowrap;flex-shrink:0}.timeline-toolbar label input{flex:0 0 100px}.timeline-clip,.filmstrip{border-radius:2px}.editor-statusbar{height:var(--ed-status-height)}
 .track.keys{min-height:58px}.recording-editor .keys .marker{top:30px;bottom:4px;height:20px;border-radius:3px}
@@ -1238,10 +1239,10 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-heading,.inspector-heading{border-bottom-color:#303030}
 .navigation-resizer,.inspector-resizer{background:transparent;color:#8a9bb0}
 .navigation-resizer svg,.inspector-resizer svg,.timeline-resizer svg{opacity:0;transition:opacity .12s}
-.navigation-resizer:hover,.inspector-resizer:hover,.navigation-resizer:focus-visible,.inspector-resizer:focus-visible{background:#8ab9ef12;border-radius:4px}
+.navigation-resizer:hover,.inspector-resizer:hover,.navigation-resizer:focus-visible,.inspector-resizer:focus-visible{background:#f7b15c12;border-radius:4px}
 .navigation-resizer:hover svg,.inspector-resizer:hover svg,.navigation-resizer:focus-visible svg,.inspector-resizer:focus-visible svg,.timeline-resizer:hover svg{opacity:1}
 .timeline-resizer{height:18px;min-height:18px;background:transparent;align-self:stretch;margin:0 10px}
-.timeline-resizer:hover{background:#8ab9ef12;border-radius:4px}
+.timeline-resizer:hover{background:#f7b15c12;border-radius:4px}
 .timeline{margin:0 10px 8px;border:1px solid #303030;border-radius:4px}
 .timeline-toolstrip{border-bottom-color:#303030;background:#232323}
 .transport{padding-top:8px;padding-bottom:8px}
@@ -1283,7 +1284,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 
 /* Direct crop controls are an editor overlay; exports always render the project. */
 .camera-crop-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.camera-crop-region{position:absolute;border:1px solid #94c4ff;box-shadow:0 0 0 9999px #0005;cursor:move;touch-action:none;pointer-events:auto}
+.camera-crop-region{position:absolute;border:1px solid #ffc37a;box-shadow:0 0 0 9999px #0005;cursor:move;touch-action:none;pointer-events:auto}
 .camera-crop-region:focus-visible{outline:2px solid #d3e7ff;outline-offset:-3px}
 .camera-crop-region>output{position:absolute;right:7px;bottom:5px;color:#e2efff;font:12px Consolas,monospace;background:#111b;padding:2px 4px;pointer-events:none}
 .recording-editor .crop-handle{position:absolute;width:10px;height:10px;min-height:0;padding:0;border:1px solid #172233;border-radius:0;background:#b4d6ff;z-index:2}
@@ -1335,11 +1336,11 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 /* Track rows have their own resize edges, independent of timeline panel height. */
 .track:not(.ruler){position:relative;min-height:30px}
 .track-height-resizer{position:absolute;left:0;right:0;bottom:-2px;height:5px;z-index:6;cursor:ns-resize;touch-action:none}
-.track-height-resizer:hover,.track-height-resizer:focus-visible{background:#8ab9ef66;outline:0}
+.track-height-resizer:hover,.track-height-resizer:focus-visible{background:#f7b15c66;outline:0}
 .track-column-resizer{position:absolute;top:36px;bottom:0;width:6px;z-index:8;cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
 .track-column-resizer svg{opacity:0;transform:rotate(90deg);color:#a3bfdc}
 .track-column-resizer:hover svg,.track-column-resizer:focus-visible svg{opacity:1}
-.track-column-resizer:focus-visible{outline:0;background:#8ab9ef12}
+.track-column-resizer:focus-visible{outline:0;background:#f7b15c12}
 .footage .track-content{display:flex;align-items:stretch}.footage .filmstrip{height:auto;min-height:42px;flex:1}.filmstrip img{height:100%;align-self:stretch}
 .audio .track-content{display:flex;align-items:stretch}.audio-source-clip{height:auto;min-height:24px;flex:1}
 
@@ -1371,7 +1372,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .animation-apply-footer>span{font-size:12px;line-height:1.5;color:#919191}
 .selection-summary{display:flex;align-items:center;gap:3px;font-size:12px;color:#acc9e9}
 .recording-editor .selection-summary button{padding:0;min-height:20px;border:0}
-.timeline-scroll{position:relative}.timeline-marquee{position:absolute;pointer-events:none;z-index:10;background:#8ab9ef20;border:1px solid #94c4ff}
+.timeline-scroll{position:relative}.timeline-marquee{position:absolute;pointer-events:none;z-index:10;background:#f7b15c20;border:1px solid #ffc37a}
 
 /* Quiet single-line lanes. The image strip never contributes intrinsic row height. */
 .timeline .track:not(.ruler){border-bottom:1px solid #343434;box-sizing:border-box}
@@ -1387,11 +1388,11 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .timeline .tick{top:6px;height:calc(100% - 6px);border:0;font-size:12px;color:#97979e;padding-left:4px;white-space:nowrap}
 .timeline .tick::after{content:'';position:absolute;bottom:0;left:0;height:9px;width:1px;background:#5b5b60}
 .timeline .minor-tick{position:absolute;bottom:0;height:5px;width:1px;background:#414146;pointer-events:none}
-.timeline .playhead{top:0;bottom:-1px;width:1px;background:#3999e5;z-index:7}
+.timeline .playhead{top:0;bottom:-1px;width:1px;background:#f29a38;z-index:7}
 .timeline .ruler .playhead{top:24px}
-.timeline .ruler .playhead::before{content:'';position:absolute;width:12px;height:14px;top:-4px;left:-5.5px;background:#3999e5;border:0;border-radius:0;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
-.recording-editor .transport>input[type=range][min][max]::-webkit-slider-thumb{width:12px;height:14px;margin-top:-6px;border:0;border-radius:0;box-shadow:none;background:#3999e5;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
-.recording-editor .transport>input[type=range][min][max]::-moz-range-thumb{width:12px;height:14px;border:0;border-radius:0;box-shadow:none;background:#3999e5;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
+.timeline .ruler .playhead::before{content:'';position:absolute;width:12px;height:14px;top:-4px;left:-5.5px;background:#f29a38;border:0;border-radius:0;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
+.recording-editor .transport>input[type=range][min][max]::-webkit-slider-thumb{width:12px;height:14px;margin-top:-6px;border:0;border-radius:0;box-shadow:none;background:#f29a38;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
+.recording-editor .transport>input[type=range][min][max]::-moz-range-thumb{width:12px;height:14px;border:0;border-radius:0;box-shadow:none;background:#f29a38;clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%)}
 .recording-editor .transport>input[type=range][min][max]::-webkit-slider-runnable-track{height:2px}
 /* Inspector parameters share a filled control surface and quiet inline options. */
 .inspector-body .parameter-bar{margin:0 0 8px;flex-shrink:0}
@@ -1406,7 +1407,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .inspector-body input[type=checkbox]::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#b7b7bd;transition:transform .12s}
 .inspector-body input[type=checkbox]:checked{background:#d9d9df!important}
 .inspector-body input[type=checkbox]:checked::after{transform:translateX(12px);background:#202023}
-.inspector-body input[type=checkbox]:focus-visible{outline:1px solid #8ab9ef;outline-offset:3px}
+.inspector-body input[type=checkbox]:focus-visible{outline:1px solid #f7b15c;outline-offset:3px}
 .cursor-style-preview{flex-shrink:0;margin:10px 12px 0;overflow:hidden;border-radius:7px;background:#151518}
 .cursor-style-preview canvas{display:block;width:100%;height:96px;cursor:pointer}
 .cursor-style-preview>div{display:flex;align-items:center;gap:4px;padding:2px 8px 5px;color:#8e8e98;font-size:12px}
@@ -1445,7 +1446,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .timeline-toolbar>label{grid-column:3;grid-row:1;justify-self:end;margin:0}
 .timeline-toolbar .preview-tools{position:relative;gap:0}
 .timeline-toolbar .preview-options{position:absolute;left:100%;margin-left:4px}
-.timeline-toolbar>.timeline-timecode{grid-column:1;grid-row:1;justify-self:start;font:12px Consolas,monospace;white-space:nowrap;color:#bedaff;min-width:0}
+.timeline-toolbar>.timeline-timecode{grid-column:1;grid-row:1;justify-self:start;font:12px Consolas,monospace;white-space:nowrap;color:#ffd9a8;min-width:0}
 .timeline-timecode .transport-total{color:#8e9bb6}
 .timeline-toolbar>.selection-summary{margin-left:154px;border:0;padding:0}
 @media(max-width:760px){.timeline-toolbar>.selection-summary{display:none}}

@@ -542,7 +542,7 @@ onUnmounted(() => {
 
 .view-btn.active {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
 }
 
 .view-icon {

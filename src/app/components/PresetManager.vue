@@ -326,7 +326,7 @@ const handleEditorSaved = async () => {
   font-size: 0.65rem;
   padding: 0.05rem 0.4rem;
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border-radius: 8px;
   font-weight: 600;
   text-transform: uppercase;
@@ -453,7 +453,7 @@ const handleEditorSaved = async () => {
 
 .btn-primary-small {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border: none;
   padding: 0.5rem 1rem;
   border-radius: 6px;

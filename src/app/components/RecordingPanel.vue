@@ -1297,7 +1297,7 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
   white-space: nowrap;
   padding: 0 1rem;
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border: none;
   border-radius: 6px;
   font-size: 0.85rem;

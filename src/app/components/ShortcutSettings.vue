@@ -863,7 +863,7 @@ onUnmounted(() => {
 }
 
 .adjustment-active {
-  background: rgba(94, 106, 210, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .toggle-label-xs {
@@ -892,7 +892,7 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 
-.btn-primary-xs { background: var(--accent); color: white; }
+.btn-primary-xs { background: var(--accent); color: var(--accent-contrast); }
 .btn-primary-xs:hover { background: var(--accent-hover); transform: translateY(-1px); }
 
 .btn-danger-xs { background: rgba(255, 82, 82, 0.1); color: #ff5252; border: 1px solid rgba(255, 82, 82, 0.2); }
@@ -1036,34 +1036,18 @@ onUnmounted(() => {
 .window-tab-large:hover {
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  border-color: rgba(94, 106, 210, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
   transform: translateY(-1px);
 }
 
 .window-tab-large.active {
-  background: var(--accent);
-  color: white;
+  background: var(--accent-light);
+  color: var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 2px 8px rgba(94, 106, 210, 0.3);
 }
 
 .window-tab-large.active:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-
-.window-tab-large.active .toggle .slider {
-  background: rgba(255, 255, 255, 0.3);
-  border-color: rgba(255, 255, 255, 0.4);
-}
-
-.window-tab-large.active .toggle input:checked + .slider {
-  background: white;
-  border-color: white;
-}
-
-.window-tab-large.active .toggle input:checked + .slider::before {
-  background: var(--accent);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .window-tab-content {
@@ -1181,7 +1165,7 @@ onUnmounted(() => {
 .custom-style-selector:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 /* Modal Styles */
@@ -1289,7 +1273,7 @@ onUnmounted(() => {
 .form-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .btn-primary, .btn-secondary {
@@ -1304,7 +1288,7 @@ onUnmounted(() => {
 
 .btn-primary {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
 }
 
 .btn-primary:hover {
@@ -1351,7 +1335,7 @@ onUnmounted(() => {
 
 .style-item.active {
   border-color: var(--accent);
-  background: rgba(94, 106, 210, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
 .style-info {
@@ -1468,13 +1452,13 @@ onUnmounted(() => {
 
 .style-dropdown:hover {
   border-color: var(--accent);
-  background-color: rgba(94, 106, 210, 0.05);
+  background-color: rgba(var(--accent-rgb), 0.05);
 }
 
 .style-dropdown:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 /* 下拉选项样式 */
@@ -1866,7 +1850,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 .param-input:focus {
   border-color: var(--accent);
   background: var(--bg-elevated);
-  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.1);
 }
 
 .param-input::-webkit-inner-spin-button,
@@ -1926,7 +1910,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 .param-spinner-btn:hover {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
 }
 
 .param-spinner-btn:active {
@@ -1991,7 +1975,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 .style-tab:hover {
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  border-color: rgba(94, 106, 210, 0.35);
+  border-color: rgba(var(--accent-rgb), 0.35);
   z-index: 2;
 }
 
@@ -2074,14 +2058,14 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 
 .mouse-style-option:hover {
   background: var(--bg-elevated);
-  border-color: rgba(94, 106, 210, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
   color: var(--text-primary);
 }
 
 .mouse-style-option.active {
-  background: var(--accent);
+  background: var(--accent-light);
   border-color: var(--accent);
-  color: white;
+  color: var(--accent);
 }
 
 .mouse-style-option.active:hover {

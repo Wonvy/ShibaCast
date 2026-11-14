@@ -200,7 +200,7 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-color: rgba(94, 106, 210, 0.15); /* 调整模式专属背景色 */
+  background-color: rgba(var(--accent-rgb), 0.15); /* 调整模式专属背景色 */
   z-index: 0;
 }
 
@@ -226,7 +226,7 @@ body {
   z-index: 9998;
   pointer-events: auto;
   cursor: move;
-  background: rgba(94, 106, 210, 0.05);
+  background: rgba(var(--accent-rgb), 0.05);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- README 截图用：加载真实界面代码，后端调用换成示例数据。由 scripts/capture-screenshots.mjs 打开。
-     参数 view = recording | library | setup | editor -->
+     参数 view = recording | library | settings | presets | setup | editor -->
 <html lang="zh-CN"><head><meta charset="UTF-8"><title>ShibaCast screenshots</title>
 <style>
 /* 与 src/App.vue 的全局样式一致（这里不经过 App.vue）。 */
@@ -8,7 +8,7 @@
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background: #1a1a1a; color: #e0e0e0; }
 #app { width: 100%; height: 100vh; }
 /* 无界面浏览器不推进动画帧：关掉过渡和动画，避免截到淡入淡出的中间状态。 */
-*, *::before, *::after { transition: none !important; animation: none !important; }
+*, *::before, *::after { transition: none !important; animation-duration: 0s !important; animation-delay: 0s !important; }
 </style></head>
 <body><div id="app"></div>
 <script>
@@ -95,6 +95,8 @@ if (view === 'editor') {
   const { default: MainView } = await import('/src/app/views/MainView.vue')
   createApp(MainView).use(createPinia()).mount('#app')
   if (view === 'library') await clickTab('视频库')
+  if (view === 'settings' || view === 'presets') await clickTab('设置')
+  if (view === 'presets') (await until(() => [...document.querySelectorAll('.sub-tabs button')].find(button => button.textContent.includes('预设'))))?.click()
 }
 await wait(1500)
 document.title = 'ready'

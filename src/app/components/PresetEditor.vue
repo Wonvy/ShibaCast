@@ -692,7 +692,7 @@ onUnmounted(() => {
   outline: none;
   border-color: var(--accent);
   background: var(--bg-primary);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .binding-input {
@@ -801,7 +801,7 @@ onUnmounted(() => {
   outline: none;
   border-color: var(--accent);
   background: var(--bg-primary);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .mappings-list {
@@ -860,7 +860,7 @@ onUnmounted(() => {
   outline: none;
   border-color: var(--accent);
   background: var(--bg-primary);
-  box-shadow: 0 0 0 4px rgba(94, 106, 210, 0.15);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.15);
   transform: scale(1.02);
 }
 
@@ -950,7 +950,7 @@ onUnmounted(() => {
 .mapping-fields input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.1);
 }
 
 .mapping-actions {
@@ -981,7 +981,7 @@ onUnmounted(() => {
   gap: 0.3rem;
   padding: 0.4rem 0.75rem;
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border: none;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -1086,7 +1086,7 @@ onUnmounted(() => {
 
 .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
 .btn-ghost:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-.btn-primary { background: var(--accent); color: white; box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.3); }
+.btn-primary { background: var(--accent); color: var(--accent-contrast); box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.3); }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.5); }
 
