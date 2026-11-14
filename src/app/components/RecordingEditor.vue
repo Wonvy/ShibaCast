@@ -180,7 +180,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
+import { isMac } from '@/shared/platform'
+import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
 import { clamp, makeId, validateProject, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
@@ -840,6 +841,7 @@ async function loadVideo(path: string) {
   try {
     const info = await loadSource(path)
     if (generation !== loadGeneration || unmounted) return
+    applyShortcutPlatform(info)
     const source = { path: info.videoPath, width: info.width, height: info.height, duration: info.duration, fps: info.fps, cursorBaked: info.cursorBaked, audioTracks: sourceAudioTracks(info) }
     let next = createProject(source, info.mouseEvents as RawMouseEvent[], info.keyboardEvents as RawKeyEvent[])
     const defaultPath = `${path}.shibacast.json`
@@ -864,7 +866,27 @@ async function openProject() {
   const path = await open({ title: '打开录屏工程', multiple: false, filters: [{ name: 'ShibaCast 工程', extensions: ['json'] }] })
   if (typeof path !== 'string') return
   await flushAutosave(); busy.value = true
-  try { const p = validateProject(await loadProjectFile(path)); const info = await loadSource(p.source.path); p.source.audioTracks = sourceAudioTracks(info); projectPath.value = path; await installProject(p); notify('工程已打开。') } catch (e) { notify(`打开工程失败：${String(e)}`, true) } finally { busy.value = false }
+  try {
+    const p = validateProject(await loadProjectFile(path))
+    let info: EditorSourceInfo, relinked = false
+    try { info = await loadSource(p.source.path) }
+    catch (e) {
+      // 工程只保存视频的路径；视频被移动或改名后，让用户重新指定它的位置。
+      if (!String(e).includes('找不到视频文件')) throw e
+      const name = p.source.path.split(/[\\/]/).pop() || p.source.path
+      const located = await open({ title: `找不到录屏“${name}”，请选择它现在的位置`, multiple: false, filters: [{ name: '录屏', extensions: ['mp4', 'mkv'] }] })
+      if (typeof located !== 'string') throw new Error(`找不到录屏文件：${p.source.path}`)
+      info = await loadSource(located); p.source.path = info.videoPath; relinked = true
+    }
+    applyShortcutPlatform(info)
+    p.source.audioTracks = sourceAudioTracks(info); projectPath.value = path; await installProject(p)
+    notify(relinked ? '已重新关联录屏文件，保存工程后生效。' : '工程已打开。')
+  } catch (e) { notify(`打开工程失败：${String(e)}`, true) } finally { busy.value = false }
+}
+// 快捷键提示里的修饰键名称跟随录制所在的系统；旧录屏没有这项信息时按当前系统处理。
+function applyShortcutPlatform(info: EditorSourceInfo) {
+  const recorded = typeof info.capture?.platform === 'string' ? info.capture.platform : null
+  setShortcutPlatform(recorded ?? (isMac ? 'macos' : null))
 }
 async function saveProject() {
   if (!project.value) return

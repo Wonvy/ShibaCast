@@ -19,6 +19,8 @@ pub struct RecordingStatus { pub recording: bool, pub paused: bool, pub output_p
 struct CaptureMetadata {
     width: u32, height: u32, fps: u32, cursor_baked: bool, capture_rect: RecordingRect,
     duration: f64, coordinate_space: &'static str, audio_tracks: Vec<AudioTrack>, audio_wav_offset_ms: u64,
+    /// 录制所在的系统（windows / macos / linux）：编辑器据此显示 Cmd/Option 或 Win/Alt。
+    platform: &'static str,
 }
 #[derive(Debug, Clone, Serialize)]
 struct AudioTrack { label: String, path: String }
@@ -135,7 +137,7 @@ impl RecordingService {
         let running = Arc::new(AtomicBool::new(true));
         let mut recording = ActiveRecording { process, output: output.clone(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
             mouse_events: Arc::new(Mutex::new(vec![])), keyboard_events: Arc::new(Mutex::new(vec![])), audio: vec![],
-            metadata: CaptureMetadata { width, height, fps, cursor_baked: !record_mouse && show_cursor, capture_rect: rect.clone(), duration: 0.0, coordinate_space: "output_pixels", audio_tracks: vec![], audio_wav_offset_ms: 0 },
+            metadata: CaptureMetadata { width, height, fps, cursor_baked: !record_mouse && show_cursor, capture_rect: rect.clone(), duration: 0.0, coordinate_space: "output_pixels", audio_tracks: vec![], audio_wav_offset_ms: 0, platform: std::env::consts::OS },
             diagnostics: Arc::new(Mutex::new(String::new())), log_worker: None };
         let diagnostics = recording.diagnostics.clone();
         let (capture_clock_tx, capture_clock_rx) = mpsc::sync_channel(1);

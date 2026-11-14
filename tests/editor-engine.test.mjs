@@ -575,3 +575,16 @@ test('selected camera advance is repeatable and does not overwrite other clips',
   validateProject(beginning)
   assert.throws(() => applyAnimationPatch(source, 'cameras', { cameraAdvance: -1 }))
 })
+
+test('shortcut labels follow the platform the recording was made on', async () => {
+  const { setShortcutPlatform } = await import(pathToFileURL(join(dir, 'engine.mjs')).href)
+  assert.equal(formatShortcut('MetaLeft+C'), 'Win + C')
+  assert.equal(formatShortcut('AltLeft+Tab'), 'Alt + Tab')
+  setShortcutPlatform('macos')
+  try {
+    assert.equal(formatShortcut('MetaLeft+C'), 'Cmd + C')
+    assert.equal(formatShortcut('AltRight+ShiftLeft+K'), 'Option + Shift + K')
+    assert.equal(formatShortcut('ControlLeft+A'), 'Ctrl + A')
+  } finally { setShortcutPlatform(null) }
+  assert.equal(formatShortcut('MetaLeft+C'), 'Win + C')
+})

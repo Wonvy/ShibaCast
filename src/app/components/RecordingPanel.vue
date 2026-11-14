@@ -145,8 +145,8 @@
           <div class="option-field full-width">
             <label><FolderIcon class="field-icon" /> 保存位置</label>
             <div class="output-folder-row">
-              <div class="output-folder-path" :title="outputFolder">
-                {{ outputFolder }}
+              <div class="output-folder-path" :title="resolvedOutputFolder || outputFolder">
+                {{ resolvedOutputFolder || outputFolder }}
                 <button @click.stop="selectOutputFolder" class="folder-btn-inline" title="选择保存文件夹">
                   <FolderIcon class="refresh-icon" />
                 </button>
@@ -310,6 +310,11 @@ const syncFullscreenRect = async (newScreenId: number | null = selectedScreenId.
 watch(selectedScreenId, syncFullscreenRect)
 
 const outputFolder = ref('recordings')
+// 界面上显示保存位置的完整路径，让用户知道录屏实际存到了哪里。
+const resolvedOutputFolder = ref('')
+watch(outputFolder, async folder => {
+  try { resolvedOutputFolder.value = (await ipc.resolveOutputFolder(folder || 'recordings')) || '' } catch { resolvedOutputFolder.value = '' }
+}, { immediate: true })
 // 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
 const audioSupport = ref({ system: true, microphone: true })
 const applyAudioSupport = async () => {

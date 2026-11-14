@@ -126,6 +126,12 @@ pub fn request_system_permission(id: String) -> Result<(), String> {
     { let _ = id; Ok(()) }
 }
 
+/// 把保存位置（可能是相对路径，如默认的 recordings）解析成完整路径，供界面显示。
+#[tauri::command]
+pub fn resolve_output_folder(path: String) -> String {
+    crate::platform::paths::resolve_user_path(path).to_string_lossy().into_owned()
+}
+
 /// macOS 的权限变更要重启应用后才生效。
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {

@@ -236,6 +236,7 @@ fn main() {
             commands::system::get_setup_status,
             commands::system::request_system_permission,
             commands::system::restart_app,
+            commands::system::resolve_output_folder,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
             commands::editor::load_editor_project,
@@ -303,12 +304,23 @@ fn main() {
             commands::recording::convert_mkv_to_mp4,
             commands::recording::transcode_to_playable_mp4,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .map_err(|e| {
             log::error!("Tauri 应用运行失败: {}", e);
             e
         })
-        .expect("error while running tauri application");
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // macOS：关闭主窗口只是隐藏它；点击程序坞图标时要把窗口重新显示出来。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
 
 fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {

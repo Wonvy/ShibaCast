@@ -75,11 +75,18 @@ export function mouseTrackColor(event: ClickClip): string {
   return palette[event.gesture === 'double' ? 1 : event.gesture === 'hold' ? 2 : 0]
 }
 
+// 快捷键提示按“录制所在的系统”显示修饰键名称：macOS 是 Cmd / Option，其它系统是 Win / Alt。
+let macShortcutLabels = false
+/** 打开一段录屏时调用：platform 取自录制元数据（capture.json 的 platform），例如 'macos'、'windows'。 */
+export function setShortcutPlatform(platform?: string | null): void { macShortcutLabels = platform === 'macos' }
+
 export function formatShortcut(key: string): string {
   return key.split(/\s*\+\s*/).map(token => {
     const k = token.trim().replace(/^(Key|Digit)(?=\w$)/, '')
     if (/^(Control|Ctrl)(Left|Right)?$/i.test(k)) return 'Ctrl'
-    if (/^(Alt|Shift|Meta|Win)(Left|Right)?$/i.test(k)) return /^alt/i.test(k) ? 'Alt' : /^shift/i.test(k) ? 'Shift' : 'Win'
+    if (/^(Meta|Win|Cmd|Command)(Left|Right)?$/i.test(k)) return macShortcutLabels ? 'Cmd' : 'Win'
+    if (/^(Alt|Option)(Left|Right)?$/i.test(k)) return macShortcutLabels ? 'Option' : 'Alt'
+    if (/^Shift(Left|Right)?$/i.test(k)) return 'Shift'
     return k.length === 1 ? k.toUpperCase() : k
   }).join(' + ')
 }
