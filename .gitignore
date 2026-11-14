@@ -41,3 +41,6 @@ ffmpeg/
 ffmpeg.zip
 ffmpeg-*.zip
 
+
+# 构建时由 build.rs 编译出的助手程序
+src-tauri/helpers/

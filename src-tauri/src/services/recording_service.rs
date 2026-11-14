@@ -57,7 +57,11 @@ struct Session {
     /// 已经收尾的分段（按时间顺序）。
     parts: Vec<PathBuf>, paused: bool,
 }
-pub struct RecordingService { ffmpeg_path: PathBuf, active: Mutex<Option<ActiveRecording>>, session: Mutex<Option<Session>> }
+pub struct RecordingService {
+    ffmpeg_path: PathBuf, active: Mutex<Option<ActiveRecording>>, session: Mutex<Option<Session>>,
+    /// macOS 的系统声音采集助手；没有随应用附带时为 None。
+    #[cfg(target_os = "macos")] system_audio_helper: Option<PathBuf>,
+}
 impl RecordingService {
     pub fn get_recording_status(&self) -> Result<RecordingStatus, String> {
         let mut guard = self.active.lock().map_err(|e| e.to_string())?;
@@ -78,7 +82,10 @@ impl RecordingService {
         }
     }
     pub fn new(_app_state: AppState, app: AppHandle) -> Self {
-        Self { ffmpeg_path: crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) }
+        Self {
+            ffmpeg_path: crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), active: Mutex::new(None), session: Mutex::new(None),
+            #[cfg(target_os = "macos")] system_audio_helper: crate::platform::ffmpeg::find_helper(&app, "shibacast-system-audio"),
+        }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn start_recording(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
@@ -378,10 +385,13 @@ impl RecordingService {
             if audio_mode == "system" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.system.wav", output.display())), true, origin)?); }
             if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start(Path::new(&format!("{}.microphone.wav", output.display())), false, origin)?); }
         }
-        // macOS：麦克风通过 FFmpeg 录制；系统声音暂不支持，请求时只录麦克风或录成无声，而不是让整次录制失败。
+        // macOS：系统声音由附带的助手程序采集，麦克风通过 FFmpeg 录制，各自保存为独立音轨。
         #[cfg(target_os = "macos")]
         {
-            if audio_mode == "system" || audio_mode == "both" { log::warn!("macOS 暂不支持采集系统声音（请求的模式: {audio_mode}）"); }
+            if audio_mode == "system" || audio_mode == "both" {
+                let helper = self.system_audio_helper.as_deref().ok_or_else(|| crate::tr!("没有找到系统声音采集助手，无法录制系统声音。请把音频源改为“麦克风”或“静音”", "The system audio helper was not found, so system audio cannot be recorded. Set the audio source to Microphone or None"))?;
+                recording.audio.push(AudioRecording::start_system(helper, &self.ffmpeg_path, Path::new(&format!("{}.system.wav", output.display())), origin)?);
+            }
             if audio_mode == "microphone" || audio_mode == "both" { recording.audio.push(AudioRecording::start_microphone(&self.ffmpeg_path, Path::new(&format!("{}.microphone.wav", output.display())), origin)?); }
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -685,10 +695,45 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     }
     #[test]
     #[cfg(target_os = "macos")]
+    #[ignore = "requires a real macOS desktop, screen recording permission, ffmpeg/bin and the built system audio helper; plays a short quiet sound"]
+    fn macos_system_audio_is_recorded_as_a_track() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let helper = root.join("src-tauri/helpers/shibacast-system-audio");
+        assert!(helper.is_file(), "build the app once so build.rs compiles the helper");
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None), system_audio_helper: Some(helper) };
+        let folder = std::env::temp_dir().join(format!("shibacast-system-audio-smoke-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("capture.mp4");
+        service.start_recording(RecordingMode::Region(RecordingRect { x: 0, y: 100, width: 640, height: 360 }), &output.to_string_lossy(), false, Some("high"), None, false, false, false, true, Some("30"), Some("libx264"), None, Some("system"), Some("source")).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        // 播放一小段很轻的系统提示音，确认录到的不是静音
+        let _ = Command::new("afplay").args(["-v", "0.15", "/System/Library/Sounds/Ping.aiff"]).status();
+        thread::sleep(Duration::from_millis(600));
+        service.stop_recording().unwrap();
+        let probe = Command::new(root.join("ffmpeg/bin/ffprobe")).args(["-v", "error", "-show_streams", "-of", "json"]).arg(&output).output().unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&probe.stdout).unwrap();
+        let streams = metadata["streams"].as_array().unwrap();
+        let audio: Vec<_> = streams.iter().filter(|s| s["codec_type"] == "audio").collect();
+        assert_eq!(audio.len(), 1, "expected one audio track");
+        let video = streams.iter().find(|s| s["codec_type"] == "video").unwrap();
+        let volume = Command::new(root.join("ffmpeg/bin/ffmpeg")).args(["-hide_banner", "-i"]).arg(&output).args(["-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
+        let report = String::from_utf8_lossy(&volume.stderr);
+        let max_volume: f64 = report.split("max_volume:").nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|v| v.parse().ok()).unwrap();
+        let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{}.capture.json", output.display())).unwrap()).unwrap();
+        println!("video {}s, audio {}s ({} Hz, {} ch), max volume {max_volume} dB, tracks {}", video["duration"], audio[0]["duration"], audio[0]["sample_rate"], audio[0]["channels"], capture["audioTracks"]);
+        assert_eq!(capture["audioTracks"][0]["label"], "system");
+        assert!(max_volume > -60.0, "the track is silent: {max_volume} dB");
+        let (video_s, audio_s) = (video["duration"].as_str().unwrap().parse::<f64>().unwrap(), audio[0]["duration"].as_str().unwrap().parse::<f64>().unwrap());
+        assert!((video_s - audio_s).abs() < 0.25, "audio {audio_s}s vs video {video_s}s");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
     fn macos_pause_and_resume_produce_one_joined_recording() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None), system_audio_helper: Some(root.join("src-tauri/helpers/shibacast-system-audio")).filter(|helper| helper.is_file()) };
         let folder = std::env::temp_dir().join(format!("shibacast-pause-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("capture.mp4");
@@ -733,7 +778,7 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
     fn macos_hardware_encoder_produces_a_playable_h264_file() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None), system_audio_helper: Some(root.join("src-tauri/helpers/shibacast-system-audio")).filter(|helper| helper.is_file()) };
         let folder = std::env::temp_dir().join(format!("shibacast-hardware-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("capture.mp4");
@@ -755,7 +800,7 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
     #[ignore = "requires a real macOS desktop, screen recording permission and ffmpeg/bin in the project"]
     fn macos_recording_captures_cropped_region_and_writes_sidecars() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None) };
+        let service = RecordingService { ffmpeg_path: root.join("ffmpeg/bin/ffmpeg"), active: Mutex::new(None), session: Mutex::new(None), system_audio_helper: Some(root.join("src-tauri/helpers/shibacast-system-audio")).filter(|helper| helper.is_file()) };
         let folder = std::env::temp_dir().join(format!("shibacast-capture-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let output = folder.join("capture.mp4");

@@ -49,7 +49,7 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Quality**: source size, 1080p, 1440p or 2160p at up to 60 fps. The actual frame rate depends on your hardware.
 - **Cursor kept separate from the video**: the cursor is not baked into the picture, so you can restyle it, resize it and add click effects afterwards.
 - **Input capture**: mouse movement, left and right clicks, and keyboard shortcuts are saved with timestamps.
-- **Audio**: system audio and microphone on Windows, each as its own track; microphone on macOS.
+- **Audio**: system audio and microphone, each saved as its own track. On macOS, system audio needs macOS 13 or later.
 
 ### Editing
 
@@ -105,7 +105,7 @@ Download the installer for your system from the [Releases](https://github.com/Wo
 | Mouse and shortcut capture | ✅ | ✅ |
 | Editing and export | ✅ | ✅ |
 | Microphone | ✅ | ✅ |
-| System audio | ✅ | ❌ |
+| System audio | ✅ | ✅ macOS 13 or later |
 | Recording several displays at once | ✅ | ❌ one at a time |
 | Window capture follows a moved window | ✅ | ❌ |
 | Capturing the real cursor image | ✅ | ✅ |

@@ -87,15 +87,21 @@ fn capture(_: &Path, _: bool, _: Instant, _: Arc<AtomicBool>, ready: mpsc::SyncS
 impl AudioRecording {
     /// 录制系统默认麦克风。
     pub fn start_microphone(ffmpeg: &Path, path: &Path, origin: Instant) -> Result<Self, String> {
-        Self::start_ffmpeg_input(ffmpeg, path, origin, vec!["-f".into(), "avfoundation".into(), "-i".into(), ":default".into()], "microphone")
+        Self::start_ffmpeg_input(ffmpeg, None, path, origin, vec!["-f".into(), "avfoundation".into(), "-i".into(), ":default".into()], "microphone")
     }
 
-    fn start_ffmpeg_input(ffmpeg: &Path, path: &Path, origin: Instant, input: Vec<String>, label: &str) -> Result<Self, String> {
+    /// 录制系统正在播放的声音。由随应用附带的助手程序（ScreenCaptureKit）采集，FFmpeg 只负责最后的对齐。
+    pub fn start_system(helper: &Path, ffmpeg: &Path, path: &Path, origin: Instant) -> Result<Self, String> {
+        Self::start_ffmpeg_input(ffmpeg, Some(helper), path, origin, vec![], "system")
+    }
+
+    /// `helper` 为 None 时用 FFmpeg 按 `input` 采集；否则用助手程序采集（忽略 `input`）。
+    fn start_ffmpeg_input(ffmpeg: &Path, helper: Option<&Path>, path: &Path, origin: Instant, input: Vec<String>, label: &str) -> Result<Self, String> {
         let running = Arc::new(AtomicBool::new(true));
         let flag = running.clone();
-        let (ffmpeg, output) = (ffmpeg.to_path_buf(), path.to_path_buf());
+        let (ffmpeg, output, helper) = (ffmpeg.to_path_buf(), path.to_path_buf(), helper.map(Path::to_path_buf));
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let worker = thread::spawn(move || capture_with_ffmpeg(&ffmpeg, &output, input, origin, flag, ready_tx));
+        let worker = thread::spawn(move || capture_with_ffmpeg(&ffmpeg, helper.as_deref(), &output, input, origin, flag, ready_tx));
         let mut recording = Self { running, worker: Some(worker), path: path.to_string_lossy().into_owned(), label: label.into() };
         // 首次使用时系统会弹出麦克风授权提示，等待时间放宽一些。
         match ready_rx.recv_timeout(Duration::from_secs(15)) {
@@ -107,7 +113,7 @@ impl AudioRecording {
 }
 
 #[cfg(target_os = "macos")]
-fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin: Instant, running: Arc<AtomicBool>, ready: mpsc::SyncSender<Result<(), String>>) -> Result<(), String> {
+fn capture_with_ffmpeg(ffmpeg: &Path, helper: Option<&Path>, output: &Path, input: Vec<String>, origin: Instant, running: Arc<AtomicBool>, ready: mpsc::SyncSender<Result<(), String>>) -> Result<(), String> {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
 
@@ -116,10 +122,12 @@ fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin:
     // origin 时刻对应的主机时钟读数，用来换算采集起点相对 origin 的偏移。
     let origin_host = crate::platform::macos::host_clock_seconds() - origin.elapsed().as_secs_f64();
     let spawned_at = origin.elapsed();
-    let mut child = match Command::new(ffmpeg)
-        .args(["-y", "-hide_banner", "-loglevel", "info"]).args(&input)
-        .args(["-vn", "-c:a", "pcm_s16le", "-ar", "48000"]).arg(&raw)
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
+    let mut command = match helper {
+        // 助手程序：参数只有输出文件，同样用标准输入的 q 结束
+        Some(helper) => { let mut command = Command::new(helper); command.arg(&raw); command }
+        None => { let mut command = Command::new(ffmpeg); command.args(["-y", "-hide_banner", "-loglevel", "info"]).args(&input).args(["-vn", "-c:a", "pcm_s16le", "-ar", "48000"]).arg(&raw); command }
+    };
+    let mut child = match command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
         Ok(child) => child,
         Err(error) => return fail(crate::tr!("无法启动 FFmpeg 录制麦克风: {error}", "Could not start FFmpeg to record the microphone: {error}")),
     };
@@ -139,6 +147,9 @@ fn capture_with_ffmpeg(ffmpeg: &Path, output: &Path, input: Vec<String>, origin:
         if let Ok(start) = start_rx.recv_timeout(Duration::from_millis(50)) { break start; }
         if child.try_wait().map_err(|e| e.to_string())?.is_some() {
             let detail = log.join().unwrap_or_default();
+            if helper.is_some() {
+                return fail(crate::tr!("无法采集系统声音：需要 macOS 13 或更高版本，并在“系统设置 > 隐私与安全性 > 屏幕录制”中允许 ShibaCast。\n{detail}", "Could not capture system audio: it needs macOS 13 or later, and ShibaCast must be allowed in System Settings > Privacy & Security > Screen Recording.\n{detail}"));
+            }
             return fail(crate::tr!("无法打开麦克风：未检测到可用的音频输入设备，或没有麦克风权限。请把音频源改为“静音”，或在“系统设置 > 隐私与安全性 > 麦克风”中允许 ShibaCast。\n{detail}", "Could not open the microphone: no audio input device was found, or microphone permission is missing. Set the audio source to “None” (静音), or allow ShibaCast in System Settings > Privacy & Security > Microphone.\n{detail}"));
         }
         if Instant::now() > deadline || !running.load(Ordering::SeqCst) {
@@ -210,7 +221,7 @@ mod start_tests {
         thread::sleep(Duration::from_millis(300));
         // 关闭 -re 默认的 0.5 秒初始突发，让合成音源像真实设备一样按实时速度出数据。
         let input = ["-re", "-readrate_initial_burst", "0.001", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"].map(String::from).to_vec();
-        let mut capture = AudioRecording::start_ffmpeg_input(&ffmpeg, &path, origin, input, "microphone").unwrap();
+        let mut capture = AudioRecording::start_ffmpeg_input(&ffmpeg, None, &path, origin, input, "microphone").unwrap();
         thread::sleep(Duration::from_millis(1000));
         capture.stop().unwrap();
         let elapsed = origin.elapsed().as_secs_f64();
@@ -233,7 +244,7 @@ mod start_tests {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
         let path = std::env::temp_dir().join(format!("shibacast-audio-missing-{}.wav", std::process::id()));
         let input = ["-f", "avfoundation", "-i", ":shibacast-no-such-device"].map(String::from).to_vec();
-        let error = AudioRecording::start_ffmpeg_input(&root.join("ffmpeg/bin/ffmpeg"), &path, Instant::now(), input, "microphone").err().unwrap();
+        let error = AudioRecording::start_ffmpeg_input(&root.join("ffmpeg/bin/ffmpeg"), None, &path, Instant::now(), input, "microphone").err().unwrap();
         assert!(error.contains("静音"), "{error}");
     }
 }

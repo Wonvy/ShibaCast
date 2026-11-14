@@ -39,6 +39,22 @@ pub fn find_tool(app: &AppHandle, name: &str) -> PathBuf {
     }
 }
 
+/// 查找随应用附带的助手程序（例如 macOS 的系统声音采集助手）。找不到时返回 None。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn find_helper(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(current) = std::env::current_dir() {
+        if let Some(parent) = current.parent() { roots.push(parent.to_path_buf()); }
+        roots.push(current);
+    }
+    if let Ok(resource) = app.path().resource_dir() { roots.push(resource); }
+    if let Ok(exe) = std::env::current_exe() { if let Some(parent) = exe.parent() { roots.push(parent.to_path_buf()); } }
+    // 开发时在 src-tauri/helpers（由 build.rs 编译），安装包里在资源目录的 helpers 下
+    roots.iter()
+        .flat_map(|root| ["helpers", "src-tauri/helpers"].map(|dir| root.join(dir).join(name)))
+        .find(|candidate| candidate.is_file())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

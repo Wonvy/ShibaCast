@@ -43,7 +43,8 @@
 - 准备 FFmpeg（Apple 芯片）：运行 `scripts/fetch-ffmpeg-macos.sh`，会下载并校验 `ffmpeg`、`ffprobe` 到 `ffmpeg/bin/`。也可以用 `brew install ffmpeg`，应用会在 `/opt/homebrew/bin`、`/usr/local/bin` 里查找。
 - 打包：`npm run tauri -- build --bundles app`，产物在 `src-tauri/target/release/bundle/macos/ShibaCast.app`，`ffmpeg/bin/` 里的两个程序会一起打进应用。安装包未做 Apple 签名和公证，换一台 Mac 首次打开需要在“隐私与安全性”里放行；每次重新构建后系统权限也要重新授予。
 - 安装版的默认保存位置是 `~/Movies/ShibaCast/recordings`。
-- 目前的限制：不能采集系统声音；一次只录一台显示器，区域选择窗口只覆盖主显示器；窗口录制按开始时的窗口范围裁剪，不跟随移动；暂无鼠标指针图像采集和放大镜。
+- 系统声音由随应用附带的助手程序 `shibacast-system-audio` 采集（Swift + ScreenCaptureKit，源码在 `src-tauri/macos/system-audio/`，构建时由 `build.rs` 用 `swiftc` 编译到 `src-tauri/helpers/`），需要 macOS 13 及以上和“屏幕录制”权限。
+- 目前的限制：一次只录一台显示器，区域选择窗口只覆盖主显示器；窗口录制按开始时的窗口范围裁剪，不跟随移动；暂无鼠标指针图像采集和放大镜。
 - 桌面冒烟测试（需要真实桌面、权限和 `ffmpeg/bin/`）：`cargo test --manifest-path src-tauri/Cargo.toml -- --ignored macos --test-threads=1`（录屏测试不能并行，同时采集屏幕会互相抢占）。
 
 ### Windows 打包
