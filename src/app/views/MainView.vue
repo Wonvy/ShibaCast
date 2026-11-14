@@ -1,29 +1,32 @@
 <template>
   <div class="main-view">
     <header class="header">
-      <div class="header-content">
-        <div class="logo">
-          <CubeTransparentIcon class="logo-icon" />
-          <h1>ShibaCast</h1>
-        </div>
+      <div class="logo">
+        <ShibaLogo :size="30" />
+        <h1>ShibaCast</h1>
       </div>
+      <nav class="tabs-header" aria-label="主导航">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          class="tab-button"
+          :class="{ active: tab.matches.includes(activeTab) }"
+          @click="activeTab = tab.id"
+        >
+          <component :is="tab.icon" class="tab-icon" />
+          <span class="tab-label">{{ tab.label }}</span>
+        </button>
+      </nav>
     </header>
     <SetupGuide />
     <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? '正在结束录制并保存，请稍候…' : '正在录制 · 切换页面或关闭主窗口不会停止录制' }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? '保存中…' : '停止并保存' }}</button></div>
     <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">打开编辑器</button></div>
 
     <div class="tabs-container">
-      <div class="tabs-header">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          class="tab-button"
-          :class="{ active: activeTab === tab.id }"
-          @click="activeTab = tab.id"
-        >
-          <component :is="tab.icon" class="tab-icon" />
-          <span class="tab-label">{{ tab.label }}</span>
-        </button>
+      <!-- “设置”里的两个子页面 -->
+      <div v-if="activeTab === 'shortcuts' || activeTab === 'presets'" class="sub-tabs" role="tablist">
+        <button role="tab" :aria-selected="activeTab === 'shortcuts'" :class="{ active: activeTab === 'shortcuts' }" @click="activeTab = 'shortcuts'">按键显示</button>
+        <button role="tab" :aria-selected="activeTab === 'presets'" :class="{ active: activeTab === 'presets' }" @click="activeTab = 'presets'">快捷键预设</button>
       </div>
 
       <div class="tabs-content">
@@ -55,9 +58,10 @@ import RecordingPanel from '../components/RecordingPanel.vue'
 import VideoList from '../components/VideoList.vue'
 import RecordingEditor from '../components/RecordingEditor.vue'
 import SetupGuide from '../components/SetupGuide.vue'
+import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
-import { Video as VideoCameraIcon, Terminal as CommandLineIcon, Settings as Cog6ToothIcon, Box as CubeTransparentIcon, Play as PlayIcon } from '@lucide/vue'
+import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Scissors as CubeTransparentIcon, Play as PlayIcon } from '@lucide/vue'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
@@ -80,12 +84,13 @@ async function stopCurrentRecording() {
 
 const activeTab = ref<'recording' | 'shortcuts' | 'presets' | 'playback' | 'editor'>('recording')
 
-const tabs = [
-  { id: 'recording' as const, label: '录屏', icon: VideoCameraIcon },
-  { id: 'playback' as const, label: '视频库', icon: PlayIcon },
-  { id: 'editor' as const, label: '编辑', icon: CubeTransparentIcon },
-  { id: 'shortcuts' as const, label: '快捷键', icon: CommandLineIcon },
-  { id: 'presets' as const, label: '预设', icon: Cog6ToothIcon },
+// 顶部导航：“设置”包含按键显示（shortcuts）和快捷键预设（presets）两个子页面。
+type TabId = 'recording' | 'shortcuts' | 'presets' | 'playback' | 'editor'
+const tabs: Array<{ id: TabId; matches: TabId[]; label: string; icon: unknown }> = [
+  { id: 'recording', matches: ['recording'], label: '录制', icon: VideoCameraIcon },
+  { id: 'playback', matches: ['playback'], label: '视频库', icon: PlayIcon },
+  { id: 'editor', matches: ['editor'], label: '编辑', icon: CubeTransparentIcon },
+  { id: 'shortcuts', matches: ['shortcuts', 'presets'], label: '设置', icon: Cog6ToothIcon },
 ]
 
 let unlistenKey: (() => void) | null = null
@@ -338,37 +343,72 @@ onUnmounted(() => {
 }
 
 .header {
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  padding: 1rem 1.5rem;
-}
-
-.header-content {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 1rem;
+  flex-shrink: 0;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
 }
 
 .logo {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  color: var(--text-primary);
-}
-
-.logo-icon {
-  width: 24px;
-  height: 24px;
-  color: var(--accent);
+  gap: 0.6rem;
+  flex-shrink: 0;
 }
 
 .header h1 {
-  font-size: 1.25rem;
-  font-weight: 600;
   margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: -0.2px;
   color: var(--text-primary);
-  letter-spacing: -0.3px;
+}
+
+.tabs-header {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding: 0.25rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tab-button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.tab-button:hover {
+  color: var(--text-primary);
+}
+
+.tab-button.active {
+  background: var(--bg-elevated);
+  color: var(--accent);
+}
+
+.tab-icon {
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
+.tab-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .tabs-container {
@@ -378,56 +418,33 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.tabs-header {
+.sub-tabs {
   display: flex;
+  gap: 1.25rem;
+  flex-shrink: 0;
+  padding: 0 1.25rem;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
-  padding: 0.5rem 1rem;
-  gap: 1rem;
 }
 
-.tab-button {
-  flex: 1;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1.25rem;
-  background: transparent;
+.sub-tabs button {
+  padding: 0.7rem 0;
+  background: none;
   border: none;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  border-bottom: 2px solid transparent;
   color: var(--text-secondary);
-  position: relative;
-}
-
-.tab-button:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-}
-
-.tab-button.active {
-  background: var(--accent-light);
-  color: var(--accent);
-}
-
-.tab-icon {
-  width: 24px;
-  height: 24px;
-  color: currentColor;
-  transition: transform 0.2s ease;
-}
-
-.tab-button:hover .tab-icon {
-  transform: translateY(-1px);
-}
-
-.tab-label {
-  font-size: 0.9375rem;
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.2px;
+  cursor: pointer;
+}
+
+.sub-tabs button:hover {
+  color: var(--text-primary);
+}
+
+.sub-tabs button.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 .tabs-content {

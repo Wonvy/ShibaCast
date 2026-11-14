@@ -3,7 +3,7 @@
     <!-- 顶部主要控制区 -->
     <div class="main-controls-section">
       <div class="control-group">
-        <h3 class="group-title">录制范围</h3>
+        <h3 class="group-title"><ViewfinderCircleIcon class="title-icon" /> 录制范围</h3>
         <div class="mode-selector-wrapper">
           <div class="mode-buttons">
             <button 
@@ -61,6 +61,20 @@
         </div>
       </div>
 
+      <div class="control-group">
+        <h3 class="group-title"><SpeakerWaveIcon class="title-icon" /> 声音</h3>
+        <div class="segmented" role="radiogroup" aria-label="音频源">
+          <button
+            v-for="choice in audioChoices" :key="choice.value" type="button" role="radio"
+            :aria-checked="recordingOptions.audio === choice.value"
+            :class="['segment', { active: recordingOptions.audio === choice.value }]"
+            :disabled="!choice.supported || isRecording || isStarting || isStopping"
+            :title="choice.supported ? choice.label : `${choice.label}（当前系统暂不支持）`"
+            @click="recordingOptions.audio = choice.value"
+          >{{ choice.label }}</button>
+        </div>
+      </div>
+
       <div class="action-section">
         <div class="record-actions-main">
           <button
@@ -69,7 +83,7 @@
             :disabled="isStarting || isStopping"
             class="action-btn start-btn"
           >
-            <VideoCameraIcon class="action-icon" />
+            <span class="record-dot" aria-hidden="true"></span>
             <span>开始录制</span>
           </button>
           
@@ -89,8 +103,14 @@
       </div>
     </div>
 
-    <!-- 底部详细设置区 -->
-    <fieldset class="options-section" :disabled="isRecording || isStarting || isStopping">
+    <!-- 高级设置：默认收起，只显示一行当前参数摘要 -->
+    <button type="button" class="advanced-toggle" :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced">
+      <AdjustmentsHorizontalIcon class="title-icon" />
+      <span class="advanced-title">高级设置</span>
+      <span class="advanced-summary">{{ settingsSummary }}</span>
+      <span class="advanced-chevron" :class="{ open: showAdvanced }" aria-hidden="true">›</span>
+    </button>
+    <fieldset v-show="showAdvanced" class="options-section" :disabled="isRecording || isStarting || isStopping">
       <div class="options-group">
         <h3 class="group-title">视频参数</h3>
         <div class="options-grid">
@@ -157,15 +177,6 @@
             </div>
           </div>
 
-          <div class="option-field">
-            <label><SpeakerWaveIcon class="field-icon" /> 音频源</label>
-            <select v-model="recordingOptions.audio" class="custom-select">
-              <option value="system" :disabled="!audioSupport.system">系统声音{{ audioSupport.system ? '' : '（当前系统暂不支持）' }}</option>
-              <option value="microphone" :disabled="!audioSupport.microphone">麦克风{{ audioSupport.microphone ? '' : '（当前系统暂不支持）' }}</option>
-              <option value="both" :disabled="!audioSupport.system || !audioSupport.microphone">系统声音 + 麦克风（独立音轨）{{ audioSupport.system && audioSupport.microphone ? '' : '（当前系统暂不支持）' }}</option>
-              <option value="none">静音</option>
-            </select>
-          </div>
 
           <div class="option-field">
             <label><ChartBarIcon class="field-icon" /> 比特率</label>
@@ -236,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -315,6 +326,24 @@ const resolvedOutputFolder = ref('')
 watch(outputFolder, async folder => {
   try { resolvedOutputFolder.value = (await ipc.resolveOutputFolder(folder || 'recordings')) || '' } catch { resolvedOutputFolder.value = '' }
 }, { immediate: true })
+// “高级设置”默认收起，记住用户上次的选择
+const showAdvanced = ref(localStorage.getItem('recording_show_advanced') === 'true')
+watch(showAdvanced, open => localStorage.setItem('recording_show_advanced', String(open)))
+const settingsSummary = computed(() => {
+  const o = recordingOptions.value
+  const resolution = ({ source: '原始尺寸', '1080p': '1080p', '1440p': '1440p', '2160p': '4K' } as Record<string, string>)[o.resolution] || o.resolution
+  const quality = ({ highest: '极高', high: '高', medium: '中', low: '低', lowest: '最低' } as Record<string, string>)[o.quality] || o.quality
+  return `${resolution} · ${o.framerate} 帧 · 清晰度${quality} · ${String(o.format).toUpperCase()}`
+})
+const audioChoices = computed(() => {
+  const { system, microphone } = audioSupport.value
+  return [
+    { value: 'microphone', label: '麦克风', supported: microphone },
+    { value: 'system', label: '系统声音', supported: system },
+    { value: 'both', label: '两者', supported: system && microphone },
+    { value: 'none', label: '静音', supported: true },
+  ]
+})
 // 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
 const audioSupport = ref({ system: true, microphone: true })
 const applyAudioSupport = async () => {
@@ -1454,4 +1483,53 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
     border-top: 1px solid var(--border);
   }
 }
+
+/* ---------- 界面改版：单列流程（范围 → 声音 → 录制），其余参数收进“高级设置” ---------- */
+.recording-panel { gap: 0.875rem; padding: 1.25rem; }
+.group-title { gap: 0.4rem; text-transform: none; letter-spacing: 0; font-size: 0.8125rem; margin-bottom: 0.625rem; }
+.title-icon { width: 15px; height: 15px; color: var(--text-tertiary); }
+
+.main-controls-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+.mode-selector-wrapper { gap: 0.75rem; }
+.mode-btn { flex-direction: row; justify-content: center; padding: 0.7rem; border-radius: var(--radius-md); font-size: 0.875rem; font-weight: 600; }
+.mode-btn.active { box-shadow: none; }
+.mode-btn-icon { width: 18px; height: 18px; }
+/* 去掉“框套框”：选项明细不再有自己的底色和边框 */
+.mode-details { background: transparent; padding: 0; border: 0; }
+
+.segmented { display: flex; gap: 0.25rem; padding: 0.25rem; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.segment { flex: 1; padding: 0.5rem 0.25rem; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; transition: color 0.15s ease, background 0.15s ease; }
+.segment:hover:not(:disabled) { color: var(--text-primary); }
+.segment.active { background: var(--bg-elevated); color: var(--accent); }
+.segment:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.action-section { border-left: 0; padding-left: 0; }
+.action-btn { height: 56px; border-radius: var(--radius-md); font-size: 1rem; }
+/* 录制统一用红色 */
+.start-btn { background: var(--record); color: #fff; box-shadow: 0 6px 18px rgba(var(--record-rgb), 0.28); }
+.start-btn:hover { background: var(--record-hover); transform: none; box-shadow: 0 6px 22px rgba(var(--record-rgb), 0.4); }
+.start-btn:disabled { opacity: 0.6; cursor: wait; }
+.record-dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.stop-btn { height: 56px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid rgba(var(--record-rgb), 0.6); box-shadow: none; }
+.stop-btn:hover { background: rgba(var(--record-rgb), 0.16); transform: none; }
+.stop-btn .action-icon { color: var(--record); width: 20px; height: 20px; }
+.capture-phase { display: flex; align-items: center; justify-content: center; gap: 0.5rem; color: var(--text-secondary); }
+.capture-phase::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--record); }
+
+.advanced-toggle { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.8rem 1.25rem; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text-primary); cursor: pointer; text-align: left; flex-shrink: 0; }
+.advanced-toggle:hover { border-color: var(--border-hover); }
+.advanced-title { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.advanced-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 0.75rem; color: var(--text-tertiary); }
+.advanced-chevron { color: var(--text-tertiary); font-size: 1.1rem; line-height: 1; transition: transform 0.15s ease; }
+.advanced-chevron.open { transform: rotate(90deg); }
+
+.options-section { gap: 0.875rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.options-group { border-radius: var(--radius-lg); }
 </style>

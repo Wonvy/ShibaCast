@@ -1,5 +1,12 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-  <rect width="512" height="512" fill="#4A9EFF"/>
-  <text x="256" y="320" font-family="Arial, sans-serif" font-size="200" font-weight="bold" fill="white" text-anchor="middle">SC</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- ShibaCast 应用图标：极简柴犬头像（Shiba 系列共用的符号）+ 录制红点（录屏）。四周留白符合 macOS 图标规范。 -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#1F1D25"/>
+  <g transform="translate(512 548) scale(9.6) translate(-32 -33)">
+    <path d="M10 30 L13 10 Q14 6.5 17 8.5 L28 17 Q32 16 36 17 L47 8.5 Q50 6.5 51 10 L54 30 Q58 35 58 40 C58 51 47 58 32 58 C17 58 6 51 6 40 Q6 35 10 30 Z" fill="#F29A38"/>
+    <path d="M32 34 C37 34 40 37 45 37 C51 37 55.5 41 55.5 45.5 C53 53 44 58 32 58 C20 58 11 53 8.5 45.5 C8.5 41 13 37 19 37 C24 37 27 34 32 34 Z" fill="#FFF4E1"/>
+    <circle cx="21.5" cy="33" r="2.7" fill="#2A2230"/>
+    <circle cx="42.5" cy="33" r="2.7" fill="#2A2230"/>
+    <ellipse cx="32" cy="44" rx="3.8" ry="2.7" fill="#2A2230"/>
+  </g>
+  <circle cx="784" cy="240" r="66" fill="#FF4D4F"/>
 </svg>

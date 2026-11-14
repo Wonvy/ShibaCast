@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" width="112" alt="ShibaCast">
+
 # ShibaCast
 
 **A screen recorder that remembers every click and shortcut, then turns the recording into a tutorial video with automatic zooms.**

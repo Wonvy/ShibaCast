@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" width="112" alt="ShibaCast">
+
 # ShibaCast
 
 **录屏时自动记下每一次点击和快捷键，录完直接得到带镜头缩放的教学视频。**
