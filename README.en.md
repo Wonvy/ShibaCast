@@ -108,7 +108,7 @@ Download the installer for your system from the [Releases](https://github.com/Wo
 | System audio | ✅ | ❌ |
 | Recording several displays at once | ✅ | ❌ one at a time |
 | Window capture follows a moved window | ✅ | ❌ |
-| Capturing the real cursor image | ✅ | ❌ |
+| Capturing the real cursor image | ✅ | ✅ |
 
 Pausing a recording is not supported yet; stop and record in segments instead. Screen recording is not supported on Linux.
 
