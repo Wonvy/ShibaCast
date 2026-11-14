@@ -43,6 +43,7 @@
           <span class="coords-position">{{ Math.round(selectionRect.x * windowScaleFactor) }}, {{ Math.round(selectionRect.y * windowScaleFactor) }}</span>
         </div>
 
+        <output v-if="isRecording" class="toolbar-time">{{ formatElapsed(elapsedSeconds) }}</output>
         <button 
           class="toolbar-btn record-btn" 
           type="button" 
@@ -51,7 +52,8 @@
           @click.stop.prevent="handleRecordOrPause"
         >
           <template v-if="!isRecording">
-            <Circle :size="18" color="#ff3b30" fill="currentColor" />
+            <span v-if="countdown > 0" class="toolbar-countdown">{{ countdown }}</span>
+            <Circle v-else :size="18" color="#ff3b30" fill="currentColor" />
           </template>
           <template v-else>
             <!-- 继续按钮 (三角形) -->
@@ -63,7 +65,7 @@
         <button 
           class="toolbar-btn stop-btn" 
           type="button" 
-          :title="isStopping ? t('region.savingTip') : t('region.stopTip')"
+          :title="countdown > 0 ? t('rec.countdownCancel') : isStopping ? t('region.savingTip') : t('region.stopTip')"
           :disabled="isStopping"
           @click.stop.prevent="handleStopRecording"
         >
@@ -129,6 +131,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import * as ipc from '../../shared/ipc'
+import { formatElapsed } from '../../shared/format'
+import { storedCountdownSeconds, useCountdown } from '../../shared/countdown'
 
 // --- 响应式状态 ---
 const selectionRect = ref<ipc.RecordingRect | null>({ x: 100, y: 100, width: 800, height: 600 })
@@ -472,6 +476,13 @@ const handleKeyDown = (e: KeyboardEvent) => {
   }
 }
 
+const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = useCountdown()
+// 已录制的时长（不含暂停），由后端每秒报告
+const elapsedSeconds = ref(0)
+let unlistenElapsed: (() => void) | null = null
+onMounted(async () => { unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 }) })
+onUnmounted(() => { unlistenElapsed?.(); cancelCountdown() })
+
 const handleRecordOrPause = async () => {
   if (isStarting.value || isStopping.value) return
   if (!selectionRect.value) return
@@ -488,6 +499,8 @@ const handleRecordOrPause = async () => {
       const status = await ipc.getRecordingStatus()
       isRecording.value = status.recording
       if (status.recording) return
+      // 开始前倒计时（和主窗口共用同一个设置）；倒数期间点停止按钮可以取消
+      if (!(await runCountdown(storedCountdownSeconds()))) return
       allScreens.value = await ipc.getScreens()
       const sf = windowScaleFactor.value
       await updateWindowOrigin()
@@ -527,6 +540,7 @@ const handleRecordOrPause = async () => {
 }
 
 const handleStopRecording = async () => {
+  if (cancelCountdown()) return
   if (isStopping.value) return
   isStopping.value = true
   try {
@@ -707,4 +721,6 @@ onUnmounted(() => {
 .custom-app-selector,.app-dropdown-list{background:#28282e}
 .move-icon{background:#24242a;color:#fff}
 .capture-feedback{position:absolute;top:100%;left:0;margin-top:4px;padding:4px 8px;border-radius:4px;background:#202024;color:#fff;font-size:12px;white-space:nowrap}
+.toolbar-countdown { min-width: 18px; font-size: 16px; font-weight: 700; line-height: 18px; text-align: center; color: #ff3b30; font-variant-numeric: tabular-nums; }
+.toolbar-time { padding: 0 6px; font-size: 13px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

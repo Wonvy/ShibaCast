@@ -272,6 +272,7 @@ import RecentRecordings from './RecentRecordings.vue'
 import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { formatElapsed } from '@/shared/format'
+import { storedCountdownSeconds, useCountdown } from '@/shared/countdown'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
@@ -293,18 +294,9 @@ const isStarting = ref(false)
 // 已录制的时长（不含暂停），由后端每秒报告
 const elapsedSeconds = ref(0)
 // 开始前倒计时：留出时间切到要录的窗口。countdown 是剩余秒数，0 表示没有在倒数。
-const storedCountdown = Number(localStorage.getItem('recording_countdown') ?? 3)
-const countdownSeconds = ref([0, 3, 5, 10].includes(storedCountdown) ? storedCountdown : 3)
+const countdownSeconds = ref(storedCountdownSeconds())
 watch(countdownSeconds, value => localStorage.setItem('recording_countdown', String(value)))
-const countdown = ref(0)
-let cancelCountdown: (() => void) | null = null
-/** 倒数完返回 true，中途被取消返回 false。 */
-const runCountdown = (seconds: number) => new Promise<boolean>(resolve => {
-  countdown.value = seconds
-  const finish = (completed: boolean) => { clearInterval(timer); countdown.value = 0; cancelCountdown = null; resolve(completed) }
-  const timer = setInterval(() => { if (countdown.value <= 1) finish(true); else countdown.value -= 1 }, 1000)
-  cancelCountdown = () => finish(false)
-})
+const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = useCountdown()
 const isStopping = ref(false)
 const isRecording = ref(false)
 const isPaused = ref(false)
@@ -509,7 +501,7 @@ const handleStartRecording = async () => {
     if (status.recording) return
   // 缺少窗口或区域时 startRecording 会直接提示，不必先倒数
   const ready = recordingMode.value === 'window' ? !!selectedWindowId.value : recordingMode.value !== 'region' || !!selectedRegion.value
-  if (ready && countdownSeconds.value > 0 && !(await runCountdown(countdownSeconds.value))) return
+  if (ready && !(await runCountdown(countdownSeconds.value))) return
   // 区域选择器会在 startRecording 中隐藏
   await startRecording()
   } catch (error) { showToast(t('rec.startFailed', { error: String(error) })) }
@@ -654,7 +646,7 @@ const handleTogglePause = async () => {
 
 const handleStopRecording = async () => {
   // 还在倒数：只是取消，什么都没开始录
-  if (cancelCountdown) { cancelCountdown(); return }
+  if (cancelCountdown()) return
   if (isStopping.value) return
   isStopping.value = true
   try {
@@ -702,7 +694,7 @@ onUnmounted(() => {
   if (unlistenCancelled) unlistenCancelled()
   if (unlistenRecordingState) unlistenRecordingState()
   unlistenElapsed?.()
-  cancelCountdown?.()
+  cancelCountdown()
   
   // 组件卸载时隐藏区域选择器窗口
   // 注意：如果切换到其他选项卡，MainView 也会处理隐藏
