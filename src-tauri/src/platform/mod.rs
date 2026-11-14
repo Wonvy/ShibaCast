@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(target_os = "macos")]
+pub mod macos_cursor;
 pub mod ffmpeg;
 pub mod paths;
 pub mod keyboard_hook;

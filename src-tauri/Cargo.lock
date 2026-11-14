@@ -3977,6 +3977,7 @@ dependencies = [
  "env_logger",
  "image",
  "log",
+ "objc2",
  "percent-encoding",
  "serde",
  "serde_json",
