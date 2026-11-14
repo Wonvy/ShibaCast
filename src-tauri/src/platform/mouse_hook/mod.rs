@@ -122,6 +122,8 @@ impl MouseHook for UnsupportedMouseHook {
 }
 
 // 检测双击事件（需要在应用层实现，因为 Windows 钩子不直接提供双击事件）
+// 目前没有调用方：双击由编辑器根据点击时间间隔判断。保留以备悬浮窗使用。
+#[allow(dead_code)]
 pub struct DoubleClickDetector {
     last_click_time: Option<std::time::Instant>,
     last_click_pos: Option<(i32, i32)>,
@@ -129,6 +131,7 @@ pub struct DoubleClickDetector {
     double_click_distance: i32,
 }
 
+#[allow(dead_code)]
 impl DoubleClickDetector {
     pub fn new() -> Self {
         Self {

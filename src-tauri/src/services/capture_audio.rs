@@ -13,6 +13,8 @@ pub struct AudioRecording {
 }
 
 impl AudioRecording {
+    // 只有 Windows（WASAPI）使用；macOS 走下面的 start_microphone。
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn start(path: &Path, loopback: bool, origin: Instant) -> Result<Self, String> {
         let running = Arc::new(AtomicBool::new(true));
         let flag = running.clone();

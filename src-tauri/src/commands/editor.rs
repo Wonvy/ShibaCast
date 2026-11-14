@@ -11,7 +11,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 const MAX_JSON_BYTES: u64 = 128 * 1024 * 1024;
 static EXPORT_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -86,6 +86,7 @@ fn tool_path(app: &AppHandle, name: &str) -> PathBuf {
 }
 
 fn hidden_command(program: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut command = Command::new(program);
     #[cfg(windows)]
     {
