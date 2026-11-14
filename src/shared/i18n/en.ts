@@ -583,4 +583,5 @@ export default {
   "tray.stop": "Stop recording and save",
   "tray.quit": "Quit",
   "tray.recordingTooltip": "ShibaCast · recording",
+  "rec.noMicrophone": "{label} (no microphone detected; connect one and try again)",
 } as Record<string, string>

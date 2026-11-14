@@ -583,4 +583,5 @@ export default {
   "tray.stop": "停止录制并保存",
   "tray.quit": "退出",
   "tray.recordingTooltip": "ShibaCast · 正在录制",
+  "rec.noMicrophone": "{label}（未检测到麦克风，请接上麦克风后重试）",
 } as Record<string, string>

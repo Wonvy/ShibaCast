@@ -253,7 +253,7 @@ export interface SetupStatus {
   platform: 'windows' | 'macos' | 'linux' | string
   tools: ToolStatus[]
   permissions: PermissionStatus[]
-  audio: { system: boolean; microphone: boolean }
+  audio: { system: boolean; microphone: boolean; microphoneMissing?: boolean }
   ready: boolean
 }
 export const getSetupStatus = (): Promise<SetupStatus> => invoke('get_setup_status')

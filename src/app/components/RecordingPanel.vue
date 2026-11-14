@@ -69,7 +69,7 @@
             :aria-checked="recordingOptions.audio === choice.value"
             :class="['segment', { active: recordingOptions.audio === choice.value }]"
             :disabled="!choice.supported || isRecording || isStarting || isStopping"
-            :title="choice.supported ? t(choice.label) : t('rec.audioUnsupported', { label: t(choice.label) })"
+            :title="choice.supported ? t(choice.label) : t(choice.reason, { label: t(choice.label) })"
             @click="recordingOptions.audio = choice.value"
           >{{ t(choice.label) }}</button>
         </div>
@@ -337,16 +337,18 @@ const settingsSummary = computed(() => {
   return t('rec.summary', { resolution, fps: o.framerate, quality, format: String(o.format).toUpperCase() })
 })
 const audioChoices = computed(() => {
-  const { system, microphone } = audioSupport.value
+  const { system, microphone, microphoneMissing } = audioSupport.value
+  // 没接麦克风和“系统不支持”是两回事，给出不同的说明
+  const micReason = microphoneMissing ? 'rec.noMicrophone' : 'rec.audioUnsupported'
   return [
-    { value: 'microphone', label: 'rec.audioMicrophone', supported: microphone },
-    { value: 'system', label: 'rec.audioSystem', supported: system },
-    { value: 'both', label: 'rec.audioBoth', supported: system && microphone },
-    { value: 'none', label: 'rec.audioNone', supported: true },
+    { value: 'microphone', label: 'rec.audioMicrophone', supported: microphone, reason: micReason },
+    { value: 'system', label: 'rec.audioSystem', supported: system, reason: 'rec.audioUnsupported' },
+    { value: 'both', label: 'rec.audioBoth', supported: system && microphone, reason: system ? micReason : 'rec.audioUnsupported' },
+    { value: 'none', label: 'rec.audioNone', supported: true, reason: 'rec.audioUnsupported' },
   ]
 })
 // 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
-const audioSupport = ref({ system: true, microphone: true })
+const audioSupport = ref<{ system: boolean; microphone: boolean; microphoneMissing?: boolean }>({ system: true, microphone: true })
 const applyAudioSupport = async () => {
   try { audioSupport.value = (await ipc.getSetupStatus()).audio } catch { return }
   const { system, microphone } = audioSupport.value
@@ -660,6 +662,7 @@ let unlistenCancelled: (() => void) | null = null
 let unlistenRecordingState: (() => void) | null = null
 
 onUnmounted(() => {
+  window.removeEventListener('focus', applyAudioSupport)
   if (statusPoll) clearInterval(statusPoll)
   if (unlistenSelected) unlistenSelected()
   if (unlistenCancelled) unlistenCancelled()
@@ -785,6 +788,8 @@ onMounted(async () => {
   recordingOptions.value.encoder = 'libx264'
   recordingOptions.value.format = 'mp4'
   await applyAudioSupport()
+  // 用户接上或拔掉麦克风后回到窗口时，重新检测可用的音频源
+  window.addEventListener('focus', applyAudioSupport)
   localStorage.setItem('recording_encoder', 'libx264')
   localStorage.setItem('recording_format', 'mp4')
 

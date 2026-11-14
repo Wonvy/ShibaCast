@@ -29,7 +29,10 @@ pub struct PermissionStatus {
 #[serde(rename_all = "camelCase")]
 pub struct AudioSupport {
     pub system: bool,
+    /// 现在能否录麦克风：系统支持，并且检测到了音频输入设备。
     pub microphone: bool,
+    /// 系统支持录麦克风，但这台电脑上没有检测到任何音频输入设备（例如没接麦克风的台式机）。
+    pub microphone_missing: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,17 +95,51 @@ fn permissions() -> Vec<PermissionStatus> {
 #[cfg(not(target_os = "macos"))]
 fn permissions() -> Vec<PermissionStatus> { vec![] }
 
+#[cfg(target_os = "windows")]
+fn audio_support(_tools: &[ToolStatus]) -> AudioSupport {
+    AudioSupport { system: true, microphone: true, microphone_missing: false }
+}
+
+/// macOS：麦克风通过 FFmpeg 录制，先看 FFmpeg 能不能列出音频输入设备。
+#[cfg(target_os = "macos")]
+fn audio_support(tools: &[ToolStatus]) -> AudioSupport {
+    let ffmpeg = tools.iter().find(|tool| tool.name == "ffmpeg" && tool.available);
+    // FFmpeg 不可用时无法判断，按“有设备”处理，缺 FFmpeg 的问题由环境检查提示。
+    let has_input = ffmpeg.map(|tool| {
+        Command::new(&tool.path).args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]).output()
+            .map(|output| count_avfoundation_audio_devices(&String::from_utf8_lossy(&output.stderr)) > 0)
+            .unwrap_or(true)
+    }).unwrap_or(true);
+    AudioSupport { system: false, microphone: has_input, microphone_missing: !has_input }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn audio_support(_tools: &[ToolStatus]) -> AudioSupport {
+    AudioSupport { system: false, microphone: false, microphone_missing: false }
+}
+
+/// 统计 FFmpeg 设备列表里 “AVFoundation audio devices:” 之后列出的设备数量。
+#[cfg(any(target_os = "macos", test))]
+fn count_avfoundation_audio_devices(listing: &str) -> usize {
+    listing.lines()
+        .skip_while(|line| !line.contains("AVFoundation audio devices"))
+        .skip(1)
+        .filter(|line| line.rsplit_once("] [").is_some_and(|(_, rest)| rest.split_once("] ").is_some_and(|(index, name)| index.trim().parse::<u32>().is_ok() && !name.trim().is_empty())))
+        .count()
+}
+
 #[tauri::command]
 pub async fn get_setup_status(app: AppHandle) -> Result<SetupStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let tools = vec![probe_tool(&app, "ffmpeg"), probe_tool(&app, "ffprobe")];
         let permissions = permissions();
         let ready = tools.iter().all(|t| t.available) && permissions.iter().all(|p| p.granted);
+        let audio = audio_support(&tools);
         SetupStatus {
             platform: std::env::consts::OS.to_string(),
             tools,
             permissions,
-            audio: AudioSupport { system: cfg!(target_os = "windows"), microphone: cfg!(any(target_os = "windows", target_os = "macos")) },
+            audio,
             ready,
         }
     }).await.map_err(|e| e.to_string())
@@ -156,7 +193,34 @@ mod tests {
     }
 
     #[test]
+    fn counts_audio_input_devices_in_ffmpeg_listing() {
+        let none = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] Capture screen 0\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[in#0 @ 0x2] Error opening input: Input/output error";
+        assert_eq!(count_avfoundation_audio_devices(none), 0);
+        let two = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] [1] Capture screen 0\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone\n[AVFoundation indev @ 0x1] [1] USB Audio Device";
+        assert_eq!(count_avfoundation_audio_devices(two), 2);
+        assert_eq!(count_avfoundation_audio_devices("unrelated output"), 0);
+    }
+
+    #[test]
     fn missing_tool_reports_unavailable() {
         assert_eq!(tool_version(Path::new("/nonexistent/shibacast-ffmpeg")), None);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_audio_tests {
+    use super::*;
+
+    /// 在真实机器上打印检测结果：没接麦克风的台式机应报告 microphone_missing。
+    #[test]
+    #[ignore = "requires ffmpeg/bin in the project"]
+    fn macos_reports_whether_an_audio_input_exists() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let path = root.join("ffmpeg/bin/ffmpeg");
+        let tools = vec![ToolStatus { name: "ffmpeg".into(), available: true, path: path.to_string_lossy().into_owned(), version: None }];
+        let audio = audio_support(&tools);
+        println!("microphone: {}, microphone_missing: {}", audio.microphone, audio.microphone_missing);
+        assert_eq!(audio.microphone, !audio.microphone_missing);
+        assert!(!audio.system);
     }
 }
