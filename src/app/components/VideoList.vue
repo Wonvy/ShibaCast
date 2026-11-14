@@ -1,14 +1,14 @@
 <template>
   <div class="video-list">
     <div class="header-section">
-      <h2 class="section-title">录制视频</h2>
+      <h2 class="section-title">{{ t('library.title') }}</h2>
       <div class="header-actions">
         <div class="view-toggle">
           <button 
             @click="viewMode = 'grid'" 
             class="view-btn"
             :class="{ active: viewMode === 'grid' }"
-            title="网格视图"
+            :title="t('library.gridView')"
           >
             <Squares2X2Icon class="view-icon" />
           </button>
@@ -16,12 +16,12 @@
             @click="viewMode = 'list'" 
             class="view-btn"
             :class="{ active: viewMode === 'list' }"
-            title="列表视图"
+            :title="t('library.listView')"
           >
             <ListBulletIcon class="view-icon" />
           </button>
         </div>
-        <button @click="refreshVideos" class="refresh-btn" title="刷新列表">
+        <button @click="refreshVideos" class="refresh-btn" :title="t('library.refreshList')">
           <ArrowPathIcon class="refresh-icon" :class="{ spinning: isRefreshing }" />
         </button>
       </div>
@@ -29,13 +29,13 @@
 
     <div v-if="isLoading" class="loading-state">
       <div class="spinner"></div>
-      <p>加载中...</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
 
     <div v-else-if="videos.length === 0" class="empty-state">
       <VideoCameraIcon class="empty-icon" />
-      <p>暂无录制视频</p>
-      <p class="empty-hint">开始录制后，视频将显示在这里</p>
+      <p>{{ t('library.empty') }}</p>
+      <p class="empty-hint">{{ t('library.emptyHint') }}</p>
     </div>
 
     <!-- 网格视图 -->
@@ -61,7 +61,7 @@
             @error="(e) => onVideoError(e, video)"
           ></video>
           <div v-else class="unplayable-hint">
-            MKV 通常无法在 WebView 内直接播放
+            {{ t('library.mkvUnplayable') }}
           </div>
           <div class="video-overlay">
             <PlayIcon class="play-icon" />
@@ -88,7 +88,7 @@
           </div>
           <div v-if="video.hasMouseData" class="mouse-indicator">
             <CursorArrowRaysIcon class="mouse-icon" />
-            <span>包含鼠标轨迹</span>
+            <span>{{ t('library.hasMouseData') }}</span>
           </div>
         </div>
       </div>
@@ -117,7 +117,7 @@
             @error="(e) => onVideoError(e, video)"
           ></video>
           <div v-else class="unplayable-hint">
-            MKV 通常无法在 WebView 内直接播放
+            {{ t('library.mkvUnplayable') }}
           </div>
           <div class="list-overlay">
             <PlayIcon class="list-play-icon" />
@@ -147,7 +147,7 @@
           <div class="list-info-extra">
             <div v-if="video.hasMouseData" class="list-mouse-indicator">
               <CursorArrowRaysIcon class="mouse-icon" />
-              <span>鼠标轨迹</span>
+              <span>{{ t('library.mouseData') }}</span>
             </div>
           </div>
         </div>
@@ -163,31 +163,31 @@
     >
       <div class="context-menu-item" @click="handleContextMenuPlay">
         <PlayIcon class="context-menu-icon" />
-        <span>编辑 / 播放</span>
+        <span>{{ t('library.editPlay') }}</span>
       </div>
       <div class="context-menu-item" @click="handleContextMenuOpenFolder">
         <FolderIcon class="context-menu-icon" />
-        <span>打开文件夹</span>
+        <span>{{ t('common.openFolder') }}</span>
       </div>
       <div class="context-menu-divider"></div>
       <div class="context-menu-item danger" @click="handleContextMenuDelete">
         <TrashIcon class="context-menu-icon" />
-        <span>删除</span>
+        <span>{{ t('common.delete') }}</span>
       </div>
     </div>
 
     <!-- 删除确认对话框 -->
     <div v-if="showDeleteDialog" class="modal-overlay" @click.self="showDeleteDialog = false">
       <div class="modal-dialog">
-        <h3 class="modal-title">确认删除</h3>
+        <h3 class="modal-title">{{ t('library.deleteTitle') }}</h3>
         <p class="modal-message">
-          确定要删除视频文件吗？<br>
+          {{ t('library.deleteQuestion') }}<br>
           <strong>{{ videoToDelete?.name }}</strong><br><br>
-          如果存在对应的鼠标数据文件，也将一并删除。
+          {{ t('library.deleteNote') }}
         </p>
         <div class="modal-actions">
-          <button class="modal-btn cancel" @click="showDeleteDialog = false">取消</button>
-          <button class="modal-btn confirm" @click="confirmDelete">确认删除</button>
+          <button class="modal-btn cancel" @click="showDeleteDialog = false">{{ t('common.cancel') }}</button>
+          <button class="modal-btn confirm" @click="confirmDelete">{{ t('library.deleteConfirm') }}</button>
         </div>
       </div>
     </div>
@@ -195,6 +195,7 @@
 </template>
 
 <script setup lang="ts">
+import { t, locale } from '@/shared/i18n'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
@@ -294,7 +295,7 @@ const loadVideos = async () => {
   } catch (error) {
     console.error('Failed to load videos:', error)
     // 显示错误提示
-    alert('加载视频列表失败: ' + (error as Error).message)
+    alert(t('library.loadFailed', { error: (error as Error).message }))
   } finally {
     isLoading.value = false
     isRefreshing.value = false
@@ -402,13 +403,13 @@ const formatDate = (timestamp: number): string => {
   const days = Math.floor(diff / (1000 * 60 * 60 * 24))
   
   if (days === 0) {
-    return '今天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    return t('library.today', { time: date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }) })
   } else if (days === 1) {
-    return '昨天 ' + date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    return t('library.yesterday', { time: date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }) })
   } else if (days < 7) {
-    return `${days}天前`
+    return t('library.daysAgo', { count: days })
   } else {
-    return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    return date.toLocaleDateString(locale.value, { year: 'numeric', month: '2-digit', day: '2-digit' })
   }
 }
 
@@ -423,7 +424,7 @@ const playVideo = async (video: VideoInfo) => {
   try {
     await ipc.openVideoPlayer(video.path, video.mouseDataPath || null)
   } catch (error) {
-    alert('打开编辑器失败: ' + String(error))
+    alert(t('library.openEditorFailed', { error: String(error) }))
   }
 }
 const showContextMenu = (event: MouseEvent, video: VideoInfo) => {
@@ -452,7 +453,7 @@ const handleContextMenuOpenFolder = async () => {
       await ipc.openFolderAndSelectFile(contextMenu.value.video.path)
     } catch (error) {
       console.error('打开文件夹失败:', error)
-      alert('打开文件夹失败: ' + (error as Error).message)
+      alert(t('library.openFolderFailed', { error: (error as Error).message }))
     }
   }
   hideContextMenu()
@@ -476,7 +477,7 @@ const confirmDelete = async () => {
     await refreshVideos()
   } catch (error) {
     console.error('删除失败:', error)
-    alert('删除失败: ' + (error as Error).message)
+    alert(t('library.deleteFailed', { error: (error as Error).message }))
   }
 }
 

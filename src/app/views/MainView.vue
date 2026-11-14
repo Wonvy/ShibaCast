@@ -5,7 +5,7 @@
         <ShibaLogo :size="30" />
         <h1>ShibaCast</h1>
       </div>
-      <nav class="tabs-header" aria-label="主导航">
+      <nav class="tabs-header" :aria-label="t('nav.main')">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -14,19 +14,20 @@
           @click="activeTab = tab.id"
         >
           <component :is="tab.icon" class="tab-icon" />
-          <span class="tab-label">{{ tab.label }}</span>
+          <span class="tab-label">{{ t(tab.label) }}</span>
         </button>
       </nav>
     </header>
     <SetupGuide />
-    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? '正在结束录制并保存，请稍候…' : '正在录制 · 切换页面或关闭主窗口不会停止录制' }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? '保存中…' : '停止并保存' }}</button></div>
-    <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">打开编辑器</button></div>
+    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
+    <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">{{ t('main.openEditor') }}</button></div>
 
     <div class="tabs-container">
       <!-- “设置”里的两个子页面 -->
-      <div v-if="activeTab === 'shortcuts' || activeTab === 'presets'" class="sub-tabs" role="tablist">
-        <button role="tab" :aria-selected="activeTab === 'shortcuts'" :class="{ active: activeTab === 'shortcuts' }" @click="activeTab = 'shortcuts'">按键显示</button>
-        <button role="tab" :aria-selected="activeTab === 'presets'" :class="{ active: activeTab === 'presets' }" @click="activeTab = 'presets'">快捷键预设</button>
+      <div v-if="activeTab === 'general' || activeTab === 'shortcuts' || activeTab === 'presets'" class="sub-tabs" role="tablist">
+        <button role="tab" :aria-selected="activeTab === 'general'" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'">{{ t('nav.general') }}</button>
+        <button role="tab" :aria-selected="activeTab === 'shortcuts'" :class="{ active: activeTab === 'shortcuts' }" @click="activeTab = 'shortcuts'">{{ t('nav.keyDisplay') }}</button>
+        <button role="tab" :aria-selected="activeTab === 'presets'" :class="{ active: activeTab === 'presets' }" @click="activeTab = 'presets'">{{ t('nav.presets') }}</button>
       </div>
 
       <div class="tabs-content">
@@ -37,6 +38,7 @@
             <RecordingEditor v-else-if="activeTab === 'editor'" />
             <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
             <PresetManager v-else-if="activeTab === 'presets'" />
+            <GeneralSettings v-else-if="activeTab === 'general'" />
           </div>
         </Transition>
       </div>
@@ -45,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { ref, onMounted, onUnmounted, watch, h } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -58,6 +61,7 @@ import RecordingPanel from '../components/RecordingPanel.vue'
 import VideoList from '../components/VideoList.vue'
 import RecordingEditor from '../components/RecordingEditor.vue'
 import SetupGuide from '../components/SetupGuide.vue'
+import GeneralSettings from '../components/GeneralSettings.vue'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
@@ -74,7 +78,7 @@ let unlistenRecordingStatus: (() => void) | null = null
 async function stopCurrentRecording() {
   if (recordingStopping.value) return
   recordingStopping.value = true
-  try { await ipc.stopRecording() } catch (error) { editorStatus.value = `录屏结束时遇到问题：${String(error)}` }
+  try { await ipc.stopRecording() } catch (error) { editorStatus.value = t('main.stopFailed', { error: String(error) }) }
   finally {
     recordingStopping.value = false
     const status = await ipc.getRecordingStatus().catch(() => null)
@@ -82,15 +86,15 @@ async function stopCurrentRecording() {
   }
 }
 
-const activeTab = ref<'recording' | 'shortcuts' | 'presets' | 'playback' | 'editor'>('recording')
+const activeTab = ref<TabId>('recording')
 
-// 顶部导航：“设置”包含按键显示（shortcuts）和快捷键预设（presets）两个子页面。
-type TabId = 'recording' | 'shortcuts' | 'presets' | 'playback' | 'editor'
+// 顶部导航：label 是多语言键名。“设置”包含通用、按键显示（shortcuts）和快捷键预设（presets）三个子页面。
+type TabId = 'recording' | 'general' | 'shortcuts' | 'presets' | 'playback' | 'editor'
 const tabs: Array<{ id: TabId; matches: TabId[]; label: string; icon: unknown }> = [
-  { id: 'recording', matches: ['recording'], label: '录制', icon: VideoCameraIcon },
-  { id: 'playback', matches: ['playback'], label: '视频库', icon: PlayIcon },
-  { id: 'editor', matches: ['editor'], label: '编辑', icon: CubeTransparentIcon },
-  { id: 'shortcuts', matches: ['shortcuts', 'presets'], label: '设置', icon: Cog6ToothIcon },
+  { id: 'recording', matches: ['recording'], label: 'nav.recording', icon: VideoCameraIcon },
+  { id: 'playback', matches: ['playback'], label: 'nav.library', icon: PlayIcon },
+  { id: 'editor', matches: ['editor'], label: 'nav.editor', icon: CubeTransparentIcon },
+  { id: 'general', matches: ['general', 'shortcuts', 'presets'], label: 'nav.settings', icon: Cog6ToothIcon },
 ]
 
 let unlistenKey: (() => void) | null = null
@@ -275,14 +279,14 @@ onMounted(async () => {
   await refreshRecording()
   recordingPoll = setInterval(refreshRecording, 1500)
   unlistenRecording = await ipc.onRecordingStopped(async ({ output_path }) => {
-    editorStatus.value = '正在分析点击事件并生成编辑工程…'
+    editorStatus.value = t('main.analyzing')
     lastRecordingPath.value = output_path
     try {
       const info = await loadSource(output_path)
       const project = createProject({ path: info.videoPath, width: info.width, height: info.height, duration: info.duration, fps: info.fps, cursorBaked: info.cursorBaked }, info.mouseEvents as RawMouseEvent[], info.keyboardEvents as RawKeyEvent[])
       await saveProjectFile(`${output_path}.shibacast.json`, project)
-      editorStatus.value = `编辑工程已生成 · ${project.clicks.length} 次鼠标点击 · 可继续调整镜头与轨迹`
-    } catch (error) { editorStatus.value = `录屏已保存，自动美化未完成：${String(error)}` }
+      editorStatus.value = t('main.projectReady', { count: project.clicks.length })
+    } catch (error) { editorStatus.value = t('main.projectFailed', { error: String(error) }) }
   })
   await presetStore.loadPresets()
 

@@ -1,15 +1,15 @@
 <template>
   <div class="preset-manager">
     <div class="header-actions">
-      <h3>快捷键预设</h3>
+      <h3>{{ t('presets.title') }}</h3>
       <div class="action-buttons">
-        <button @click="handleRefresh" class="btn-icon-text" title="重新加载文件">
+        <button @click="handleRefresh" class="btn-icon-text" :title="t('presets.reloadFiles')">
           <ArrowPathIcon class="icon" />
-          <span>刷新</span>
+          <span>{{ t('common.refresh') }}</span>
         </button>
-        <button @click="handleImport" class="btn-icon-text" title="导入 .json 预设">
+        <button @click="handleImport" class="btn-icon-text" :title="t('presets.importJson')">
           <FolderArrowDownIcon class="icon" />
-          <span>导入</span>
+          <span>{{ t('common.import') }}</span>
         </button>
       </div>
     </div>
@@ -45,11 +45,11 @@
         <div class="preset-info">
           <div class="preset-main">
             <span class="preset-name">{{ preset.name }}</span>
-            <span v-if="presetStore.activePreset?.preset_id === preset.preset_id" class="active-badge">当前使用</span>
+            <span v-if="presetStore.activePreset?.preset_id === preset.preset_id" class="active-badge">{{ t('presets.inUse') }}</span>
           </div>
           <div class="preset-details">
             <span class="app-name" v-if="preset.app_name">{{ preset.app_name }}</span>
-            <span class="mapping-count">{{ preset.mappings.length }} 个快捷键</span>
+            <span class="mapping-count">{{ t('presets.shortcutCount', { count: preset.mappings.length }) }}</span>
           </div>
         </div>
         
@@ -57,7 +57,7 @@
           <button 
             @click="handleEditPreset(preset)"
             class="action-btn"
-            title="编辑预设 (JSON)"
+            :title="t('presets.editJson')"
           >
             <PencilIcon class="icon" />
           </button>
@@ -78,8 +78,8 @@
         <div class="empty-icon">
           <FolderArrowDownIcon />
         </div>
-        <p>暂无预设</p>
-        <button @click="handleImport" class="btn-primary-small">立即导入</button>
+        <p>{{ t('presets.empty') }}</p>
+        <button @click="handleImport" class="btn-primary-small">{{ t('presets.importNow') }}</button>
       </div>
     </div>
     
@@ -93,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { Check } from "@lucide/vue"
 import { ref, onMounted } from 'vue'
 import { usePresetStore } from '@/shared/stores/preset'

@@ -3,6 +3,10 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import './style.css'
+import { initTheme } from './shared/theme'
+
+// 主窗口支持亮色 / 暗色主题（编辑器和悬浮窗始终是深色）
+initTheme()
 
 // 全局错误处理，防止未捕获的错误导致窗口关闭
 window.addEventListener('error', (event) => {

@@ -69,12 +69,14 @@ async function waitForServer(url) {
 }
 
 // 用浏览器自带的命令行截图模式：打开页面，等待 settle 毫秒后截图。
-function shot(browser, profile, view, width, height, settle) {
-  const file = path.join(outDir, `${view}.png`)
+function shot(browser, profile, view, width, height, settle, variant = '') {
+  // variant 形如 'lang=en&theme=light'：英文和亮色的截图文件名带后缀，例如 recording-en-light.png
+  const suffix = variant ? '-' + variant.split('&').map(part => part.split('=')[1]).join('-') : ''
+  const file = path.join(outDir, `${view}${suffix}.png`)
   fs.rmSync(file, { force: true })
   const result = spawnSync(browser, ['--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--force-device-scale-factor=2',
     `--window-size=${width},${height}`, `--timeout=${settle}`, `--screenshot=${file}`, `--user-data-dir=${profile}`,
-    `${base}/tests/harness/screenshots.html?view=${view}`], { timeout: settle + 60000, stdio: 'ignore' })
+    `${base}/tests/harness/screenshots.html?view=${view}${variant ? '&' + variant : ''}`], { timeout: settle + 60000, stdio: 'ignore' })
   if (!fs.existsSync(file)) throw new Error(`截图失败: ${view}（浏览器退出码 ${result.status}）`)
   console.log('已生成', path.relative(root, file))
 }
@@ -92,6 +94,9 @@ async function main() {
     // “设置”页在无界面浏览器里渲染不稳定（标签切换的过渡不推进），所以不在这里截图。
     for (const view of ['recording', 'library', 'setup']) shot(browser, profile, view, 760, 900, 10000)
     shot(browser, profile, 'editor', 1440, 900, 12000)
+    // 英文界面和亮色主题
+    shot(browser, profile, 'recording', 760, 900, 10000, 'lang=en&theme=light')
+    shot(browser, profile, 'library', 760, 900, 10000, 'lang=en&theme=light')
   } finally {
     server.kill()
     fs.rmSync(profile, { recursive: true, force: true })

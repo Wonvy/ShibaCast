@@ -259,5 +259,9 @@ export interface SetupStatus {
 export const getSetupStatus = (): Promise<SetupStatus> => invoke('get_setup_status')
 export const requestSystemPermission = (id: string): Promise<void> => invoke('request_system_permission', { id })
 export const restartApp = (): Promise<void> => invoke('restart_app')
+/** 读取一个文本文件的内容（用于导入语言文件）。 */
+export const readTextFile = (path: string): Promise<string> => invoke('read_file', { path })
+/** 把文字内容保存到用户在“另存为”对话框里选定的位置（用于导出语言文件）。 */
+export const saveTextFile = (path: string, content: string): Promise<void> => invoke('save_text_file', { path, content })
 /** 保存位置的完整路径（相对路径如 recordings 会解析到实际文件夹）。 */
 export const resolveOutputFolder = (path: string): Promise<string> => invoke('resolve_output_folder', { path })

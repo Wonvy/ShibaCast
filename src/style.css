@@ -30,6 +30,53 @@
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
+/* 亮色主题：只覆盖颜色。主窗口通过 <html data-theme="light"> 启用（见 shared/theme.ts）。 */
+:root[data-theme="light"] {
+  --bg-primary: #f5f3f0;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #f1eeea;
+  --bg-elevated: #ffffff;
+  --text-primary: #211d1a;
+  --text-secondary: #6a635d;
+  --text-tertiary: #9a928b;
+  --accent: #e07f1c;
+  --accent-rgb: 224, 127, 28;
+  --accent-hover: #c96f14;
+  --accent-light: rgba(224, 127, 28, 0.12);
+  --accent-contrast: #ffffff;
+  --record: #e5383b;
+  --record-hover: #d22f32;
+  --record-rgb: 229, 56, 59;
+  --border: rgba(30, 20, 10, 0.1);
+  --border-hover: rgba(30, 20, 10, 0.2);
+  --shadow-sm: 0 1px 2px rgba(60, 40, 20, 0.1);
+  --shadow-md: 0 4px 12px rgba(60, 40, 20, 0.12);
+  --shadow-lg: 0 8px 24px rgba(60, 40, 20, 0.16);
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* 下面这些地方的颜色在组件里是按深色写死的，亮色主题下单独给出对应的浅色。 */
+:root[data-theme="light"] .setup-guide { background: #fff4e0; border-bottom-color: #f0d9ac; color: #6b4a12; }
+:root[data-theme="light"] .setup-guide .setup-item { background: rgba(255, 255, 255, 0.7); }
+:root[data-theme="light"] .setup-guide .setup-name { color: #4a3208; }
+:root[data-theme="light"] .setup-guide .setup-hint,
+:root[data-theme="light"] .setup-guide .setup-footer { color: #7a5a1e; }
+:root[data-theme="light"] .setup-guide .link,
+:root[data-theme="light"] .setup-guide .action.secondary { color: #a8640a; border-color: #dcb776; }
+:root[data-theme="light"] .setup-guide .action:not(.secondary) { background: #e07f1c; color: #ffffff; }
+:root[data-theme="light"] .main-view .recording-status { background: #ffe9ea; color: #a3262a; }
+:root[data-theme="light"] .main-view .editor-status { background: #f3eefe; color: #5a44a8; }
+:root[data-theme="light"] .main-view .editor-status button { background: #ffffff; color: #5a44a8; border-color: #cdbef5; }
+/* 下拉框等通用控件默认是深色外观；亮色主题下改成浅色（内嵌的编辑器除外，它始终是深色）。 */
+:root[data-theme="light"] body select:not(.recording-editor select) {
+  color-scheme: light; background-color: #ffffff; color: #211d1a; border-color: rgba(30, 20, 10, 0.18);
+}
+:root[data-theme="light"] body select:not(.recording-editor select):hover { background-color: #faf8f5; border-color: rgba(30, 20, 10, 0.3); }
+:root[data-theme="light"] body select:not(.recording-editor select) option { background: #ffffff; color: #211d1a; }
+:root[data-theme="light"] * { scrollbar-color: #c9c2ba transparent; }
+:root[data-theme="light"] *::-webkit-scrollbar-thumb { background-color: #c9c2ba; }
+
 body {
   margin: 0;
   padding: 0;

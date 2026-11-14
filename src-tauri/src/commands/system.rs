@@ -132,6 +132,12 @@ pub fn resolve_output_folder(path: String) -> String {
     crate::platform::paths::resolve_user_path(path).to_string_lossy().into_owned()
 }
 
+/// 把文字内容写到用户在“另存为”对话框里选定的位置（导出语言文件用）。
+#[tauri::command]
+pub fn save_text_file(path: String, content: String) -> Result<(), String> {
+    std::fs::write(&path, content).map_err(|e| format!("{path}: {e}"))
+}
+
 /// macOS 的权限变更要重启应用后才生效。
 #[tauri::command]
 pub fn restart_app(app: AppHandle) {

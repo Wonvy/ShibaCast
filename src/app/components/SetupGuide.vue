@@ -2,35 +2,36 @@
   <section v-if="status && !status.ready" class="setup-guide" role="alert">
     <header class="setup-header">
       <TriangleAlert class="setup-icon" :size="16" />
-      <strong>还差 {{ issues }} 步就能开始录制</strong>
-      <button class="link" :disabled="checking" @click="refresh">{{ checking ? '检查中…' : '重新检查' }}</button>
+      <strong>{{ t('setup.stepsLeft', { count: issues }) }}</strong>
+      <button class="link" :disabled="checking" @click="refresh">{{ checking ? t('setup.checking') : t('setup.recheck') }}</button>
     </header>
 
     <ul class="setup-list">
       <li v-for="tool in missingTools" :key="tool.name" class="setup-item">
         <div class="setup-text">
-          <span class="setup-name">未找到 {{ tool.name }}</span>
+          <span class="setup-name">{{ t('setup.toolMissing', { name: tool.name }) }}</span>
           <span class="setup-hint">{{ toolHint }}</span>
         </div>
       </li>
       <li v-for="permission in missingPermissions" :key="permission.id" class="setup-item">
         <div class="setup-text">
-          <span class="setup-name">需要“{{ permission.label }}”权限</span>
-          <span class="setup-hint">{{ permission.description }}。在系统设置里打开 ShibaCast 的开关后，重启应用生效。</span>
+          <span class="setup-name">{{ t('setup.permissionNeeded', { label: t(`setup.permission.${permission.id}.label`) }) }}</span>
+          <span class="setup-hint">{{ t('setup.permissionHint', { description: t(`setup.permission.${permission.id}.description`) }) }}</span>
         </div>
-        <button class="action" @click="grant(permission.id)">去设置</button>
+        <button class="action" @click="grant(permission.id)">{{ t('setup.openSettings') }}</button>
       </li>
     </ul>
 
     <footer v-if="missingPermissions.length" class="setup-footer">
-      <span>已经在系统设置里打开了开关？</span>
-      <button class="action secondary" @click="ipc.restartApp()">重启 ShibaCast</button>
+      <span>{{ t('setup.alreadyGranted') }}</span>
+      <button class="action secondary" @click="ipc.restartApp()">{{ t('setup.restart') }}</button>
     </footer>
     <p v-if="error" class="setup-error">{{ error }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
+import { t } from '@/shared/i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { TriangleAlert } from '@lucide/vue'
 import * as ipc from '@/shared/ipc'
@@ -45,9 +46,9 @@ const missingPermissions = computed(() => status.value?.permissions.filter(permi
 const issues = computed(() => missingTools.value.length + missingPermissions.value.length)
 const toolHint = computed(() => {
   switch (status.value?.platform) {
-    case 'macos': return '录制和导出都需要它。可在终端运行 brew install ffmpeg 安装，然后点“重新检查”。'
-    case 'windows': return '录制和导出都需要它。请安装 FFmpeg 并把它的 bin 目录加入系统 PATH，然后点“重新检查”。'
-    default: return '录制和导出都需要它。请用系统的软件包管理器安装 FFmpeg，然后点“重新检查”。'
+    case 'macos': return t('setup.ffmpegHintMac')
+    case 'windows': return t('setup.ffmpegHintWindows')
+    default: return t('setup.ffmpegHintOther')
   }
 })
 
@@ -55,7 +56,7 @@ const refresh = async () => {
   if (checking.value) return
   checking.value = true
   try { status.value = await ipc.getSetupStatus(); error.value = '' }
-  catch (e) { error.value = `环境检查失败：${String(e)}` }
+  catch (e) { error.value = t('setup.checkFailed', { error: String(e) }) }
   finally { checking.value = false }
   // 条件都满足后就不用再轮询了。
   if (status.value?.ready && poll) { clearInterval(poll); poll = null }
@@ -63,7 +64,7 @@ const refresh = async () => {
 
 const grant = async (id: string) => {
   try { await ipc.requestSystemPermission(id) }
-  catch (e) { error.value = `无法打开系统设置：${String(e)}` }
+  catch (e) { error.value = t('setup.openSettingsFailed', { error: String(e) }) }
 }
 
 onMounted(async () => {

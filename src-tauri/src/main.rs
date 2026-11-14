@@ -237,6 +237,7 @@ fn main() {
             commands::system::request_system_permission,
             commands::system::restart_app,
             commands::system::resolve_output_folder,
+            commands::system::save_text_file,
             commands::editor::load_editor_source,
             commands::editor::save_editor_project,
             commands::editor::load_editor_project,
