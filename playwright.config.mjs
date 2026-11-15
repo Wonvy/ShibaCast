@@ -4,7 +4,7 @@ import path from 'node:path'
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['editor-ui.spec.mjs', 'recording-ui.spec.mjs'],
+  testMatch: ['editor-ui.spec.mjs', 'recording-ui.spec.mjs', 'font-size.spec.mjs'],
   fullyParallel: false,
   workers: 1,
   timeout: 90000,

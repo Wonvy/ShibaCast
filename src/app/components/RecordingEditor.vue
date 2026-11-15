@@ -1290,7 +1290,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .cut-restore { position: absolute; top: 2px; width: 16px; height: 16px; min-height: 0; margin-left: -8px; padding: 0; display: grid; place-items: center; border: 1px solid #6a4a4a; border-radius: 50%; background: #3a2a2c; color: #f0b5b5; cursor: pointer; z-index: 5; box-shadow: none; }
 .recording-editor .cut-restore:hover { background: #5a3537; color: #fff; }
 .audio-source-clip.muted { opacity: .45; }
-.recording-editor .audio-source-clip .audio-volume { margin: 0 6px 0 auto; display: flex; flex-direction: row; align-items: center; gap: 6px; flex-shrink: 0; color: #8acdbb; font-size: 11px; }
+.recording-editor .audio-source-clip .audio-volume { margin: 0 6px 0 auto; display: flex; flex-direction: row; align-items: center; gap: 6px; flex-shrink: 0; color: #8acdbb; font-size: 12px; }
 .recording-editor .audio-volume input[type=range] { width: 84px; height: 14px; margin: 0; flex-shrink: 0; }
 .audio-volume output { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .recording-editor button.status-shortcuts { background: transparent; border: 0; border-left: 1px solid #3a393e; border-radius: 0; min-height: 0; height: 100%; cursor: pointer; box-shadow: none; font: inherit; font-size: 12px; }
@@ -1744,7 +1744,7 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .navigation-panel, .preview-panel, .inspector, .timeline, .editor-modal > div, .empty-editor { border-radius: 10px; }
 /* 属性面板较窄时，图标下面仍然显示名称（之前只剩图标，看不出每个标签是什么） */
 @container (max-width: 330px) {
-  .inspector-tabs button { flex-direction: column; gap: 3px; padding: 6px 2px 5px; min-height: 46px; font-size: 11px; line-height: 1.2; }
+  .inspector-tabs button { flex-direction: column; gap: 3px; padding: 6px 2px 5px; min-height: 46px; font-size: 12px; line-height: 1.2; }
   .inspector-tabs button > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 /* 快捷键片段的宽度表示按住的时长，往往比文字窄：片段至少和文字一样宽，不再截成 “Ctr…” */
@@ -1763,6 +1763,6 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 /* 导出预设：一排可选的卡片 */
 .export-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px}
 .recording-editor .export-presets button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:8px 9px;border:1px solid var(--ed-border);border-radius:6px;background:#2a292e;text-align:left}
-.export-presets button strong{font-size:12px;font-weight:600}.export-presets button small{font-size:11px;color:var(--ed-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.export-presets button strong{font-size:12px;font-weight:600}.export-presets button small{font-size:12px;color:var(--ed-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .recording-editor .export-presets button.active{border-color:#f29a38;background:#f29a381f}
 </style>

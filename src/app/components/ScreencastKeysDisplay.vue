@@ -1203,7 +1203,7 @@ defineExpose({
   color: #00ff00;
   padding: 8px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 12px;
   font-family: monospace;
   z-index: 100000;
   border: 1px solid #00ff00;
@@ -1414,7 +1414,7 @@ defineExpose({
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 4px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.9);
   text-align: center;
@@ -1441,7 +1441,7 @@ defineExpose({
 
 .mouse-action-secondary {
   margin-top: 1px;
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.6);
   font-weight: 500;
   white-space: nowrap;
@@ -1463,7 +1463,7 @@ defineExpose({
 }
 
 .action-text {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.5);
   font-style: normal;
   font-weight: 400;
@@ -1491,7 +1491,7 @@ defineExpose({
 }
 
 .placeholder-text {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.5);
   text-align: center;
 }
@@ -1507,7 +1507,7 @@ defineExpose({
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 4px;
   color: rgba(255, 255, 255, 0.8);
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
   transition: all 0.2s;
   pointer-events: auto;
@@ -1652,7 +1652,7 @@ defineExpose({
 }
 
 .key-combination-label {
-  font-size: 11px;
+  font-size: 12px;
   color: #4a9eff;
   font-style: normal;
   margin-top: 1px;

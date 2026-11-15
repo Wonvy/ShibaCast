@@ -324,7 +324,7 @@ const handleEditorSaved = async () => {
 }
 
 .active-badge {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   padding: 0.05rem 0.4rem;
   background: var(--accent);
   color: var(--accent-contrast);

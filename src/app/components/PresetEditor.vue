@@ -548,7 +548,7 @@ onUnmounted(() => {
 
 .preset-filename { 
   margin: 0; 
-  font-size: 0.7rem; 
+  font-size: 0.75rem; 
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -670,7 +670,7 @@ onUnmounted(() => {
 .form-group.full-width { grid-column: span 2; position: relative; }
 
 .form-group label {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
@@ -739,7 +739,7 @@ onUnmounted(() => {
 
 .input-hint {
   margin: 0;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
   font-style: italic;
 }
@@ -927,7 +927,7 @@ onUnmounted(() => {
 }
 
 .mapping-fields label {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
@@ -1033,7 +1033,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 0 0.75rem;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .toolbar-hint { color: #888; }

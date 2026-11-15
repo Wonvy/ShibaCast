@@ -869,7 +869,7 @@ onUnmounted(() => {
 }
 
 .toggle-label-xs {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-tertiary);
   white-space: nowrap;
@@ -939,7 +939,7 @@ onUnmounted(() => {
 .card-title {
   padding: 0.5rem 0.65rem;
   border-bottom: 1px solid var(--border);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-tertiary);
   display: flex;
@@ -1078,7 +1078,7 @@ onUnmounted(() => {
 }
 
 .window-toggle-desc {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
   line-height: 1.2;
 }
@@ -1093,7 +1093,7 @@ onUnmounted(() => {
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-tertiary);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   cursor: pointer;
   transition: all 0.2s;
   white-space: nowrap;
@@ -1353,7 +1353,7 @@ onUnmounted(() => {
 }
 
 .style-meta {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
 }
 
@@ -1492,7 +1492,7 @@ onUnmounted(() => {
   background: transparent;
 }
 
-.preview-hint { text-align: center; font-size: 0.65rem; color: var(--text-tertiary); }
+.preview-hint { text-align: center; font-size: 0.75rem; color: var(--text-tertiary); }
 
 /* Key Preview Styles - 匹配实际KeyDisplay组件 */
 .key-preview-item {
@@ -1652,14 +1652,18 @@ onUnmounted(() => {
 }
 
 .kb-key-mini {
-  width: 20px;
-  height: 20px;
+  /* 字号不小于 12px：键帽按文字撑开，不再固定 20px 宽 */
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  white-space: nowrap;
   background: rgba(45, 45, 45, 0.9);
   border-radius: 3px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: 12px;
   color: #aaa;
   border-bottom: 1.5px solid rgba(0, 0, 0, 0.3);
 }
@@ -1685,7 +1689,7 @@ onUnmounted(() => {
 }
 
 .preview-keyboard-win .preview-label, .preview-keyboard-mac .preview-label {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: #aaa;
 }
 
@@ -1761,7 +1765,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 }
 
 .param-hint {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
   font-weight: 400;
   line-height: 1.3;
@@ -1886,7 +1890,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   line-height: 1;
   cursor: pointer;
   transition: all 0.15s;
@@ -1935,7 +1939,7 @@ input:checked + .slider::before { transform: translateX(14px); background: white
 }
 
 .param-value {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--text-primary);
   font-weight: 600;
   min-width: 55px;

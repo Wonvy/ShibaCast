@@ -692,9 +692,9 @@ onUnmounted(() => {
 .magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .magnifier-canvas.overlay { z-index: 2; }
 .selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; cursor: move; }
-.toolbar-coords { font-family: monospace; font-size: 11px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
-.coords-size { color: #4caf50; font-size: 11px; }
-.coords-position { color: #888; font-size: 10px; }
+.toolbar-coords { font-family: monospace; font-size: 12px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
+.coords-size { color: #4caf50; font-size: 12px; }
+.coords-position { color: #888; font-size: 12px; }
 .toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
 .toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
 .toolbar-btn:active { transform: scale(0.9); }

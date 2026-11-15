@@ -763,6 +763,9 @@ watch(maxDisplayCount, (newCount) => {
 .kb-key {
   min-width: 32px;
   height: 32px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  white-space: nowrap;
   background: rgba(45, 45, 45, 0.9);
   border-radius: 4px;
   display: flex;
@@ -773,7 +776,7 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 .kb-key-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: #aaa;
 }
