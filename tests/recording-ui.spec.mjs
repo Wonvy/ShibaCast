@@ -260,3 +260,27 @@ test('a busy status answer is not mistaken for a real recording', async ({ page 
   await page.evaluate(() => { window.__recordingMock.busy = false })
   expect(errors).toEqual([])
 })
+
+test('the move handle in the middle of the selection is a perfect circle', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('region_selector_mode', 'region'); localStorage.setItem('recording_countdown', '0')
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
+      async invoke(command) {
+        if (command === 'get_screens') return [{ id: 1, x: 0, y: 0, width: 1920, height: 1080, is_primary: true, name: 'Primary' }]
+        if (command === 'get_windows') return []
+        if (command === 'get_recording_status') return { recording: false, paused: false }
+        if (command.includes('scale_factor')) return 1
+        if (command.includes('position')) return { x: 0, y: 0 }
+        return null
+      }
+    }
+  })
+  await page.goto('/region-selector.html')
+  const icon = page.locator('.move-icon')
+  await expect(icon).toBeVisible()
+  const box = await icon.boundingBox()
+  expect(Math.abs(box.width - box.height)).toBeLessThan(0.5)
+  expect(await icon.evaluate(element => getComputedStyle(element).borderTopLeftRadius)).toBe('50%')
+})

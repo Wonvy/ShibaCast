@@ -724,6 +724,8 @@ onUnmounted(() => {
 .toolbar-btn:disabled{opacity:.55;cursor:default;transform:none}
 .custom-app-selector,.app-dropdown-list{background:#28282e}
 .move-icon{background:#24242a;color:#fff}
+/* 固定成正圆：图标是行内元素，不固定宽高的话会被行高撑成上下偏长的椭圆 */
+.move-icon{display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;box-sizing:border-box;line-height:0}
 .capture-feedback{position:absolute;top:100%;left:0;margin-top:4px;padding:4px 8px;border-radius:4px;background:#202024;color:#fff;font-size:12px;white-space:nowrap}
 .toolbar-countdown { min-width: 18px; font-size: 16px; font-weight: 700; line-height: 18px; text-align: center; color: #ff3b30; font-variant-numeric: tabular-nums; }
 .toolbar-time { padding: 0 6px; font-size: 13px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
