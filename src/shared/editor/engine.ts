@@ -473,7 +473,11 @@ export function sampleFrame(project: EditorProject, time: number): FrameState {
     cursor: { x: clamp(pointer.x), y: clamp(pointer.y), visible: project.cursor.visible && (project.cursor.shape !== 'system' || recorded.image?.visible !== false), state: recorded.state, image: recorded.image },
     camera: project.trackVisibility?.cameras === false ? fullCamera : cameraPosition(project.cameras, t, project.source.duration),
     clicks: project.trackVisibility?.clicks === false ? [] : project.clicks.filter(c => c.enabled && c.time <= t && t - c.time <= (project.cursor.clickEffects ?? defaultClickEffects())[c.button === 'right' ? 'right' : 'left'].duration),
-    keys: project.cursor.keyHints ? keys : [], keyOwner: keys.length ? keyOwner : undefined, annotations: project.trackVisibility?.annotations === false ? [] : project.annotations.filter(a => a.enabled && a.start <= t && t < a.end),
+    keys: project.cursor.keyHints ? keys : [], keyOwner: keys.length ? keyOwner : undefined, annotations: [
+      ...(project.trackVisibility?.annotations === false ? [] : project.annotations),
+      // 图层轨道从下到上依次叠加；隐藏的轨道不参与
+      ...(project.overlayTracks ?? []).filter(track => track.visible).flatMap(track => track.clips),
+    ].filter(a => a.enabled && a.start <= t && t < a.end),
   }
 }
 

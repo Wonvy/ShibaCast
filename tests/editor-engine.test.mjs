@@ -14,7 +14,7 @@ for (const name of ['model', 'engine']) {
   await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'"))
 }
 const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint } = await import(pathToFileURL(join(dir, 'engine.mjs')))
-const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes } = await import(pathToFileURL(join(dir, 'model.mjs')))
+const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
 test('kept segments subtract trim and overlapping cuts, and map output time back to source time', () => {
@@ -662,4 +662,33 @@ test('shortcut hints can be moved and scaled globally, and single key presses ca
     return calls.join(';')
   })
   assert.equal(new Set(looks).size, looks.length)
+})
+
+test('layer tracks stack above the built-in text track, respect visibility, and are validated', () => {
+  const p = createProject(media, [], [])
+  const text = (id, start, end) => ({ id, start, end, x: 0.5, y: 0.5, text: id, color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true })
+  p.annotations.push(text('base', 0, 5))
+  p.overlayTracks = [
+    { id: 't1', name: '图层 1', visible: true, locked: false, clips: [text('lower', 1, 4)] },
+    { id: 't2', name: '图层 2', visible: true, locked: true, clips: [text('upper', 2, 3), text('later', 6, 7)] },
+  ]
+  // 绘制顺序：内置文字在最下面，图层轨道从下到上
+  assert.deepEqual(sampleFrame(p, 2.5).annotations.map(a => a.id), ['base', 'lower', 'upper'])
+  assert.deepEqual(sampleFrame(p, 0.5).annotations.map(a => a.id), ['base'])
+  // 隐藏一条轨道：只有它的片段消失；内置文字轨道的显示开关互不影响
+  p.overlayTracks[0].visible = false
+  assert.deepEqual(sampleFrame(p, 2.5).annotations.map(a => a.id), ['base', 'upper'])
+  p.trackVisibility = { annotations: false }
+  assert.deepEqual(sampleFrame(p, 2.5).annotations.map(a => a.id), ['upper'])
+  // 查找片段在哪条轨道
+  assert.deepEqual(allAnnotations(p).map(a => a.id), ['base', 'lower', 'upper', 'later'])
+  assert.equal(findAnnotation(p, 'base').track, undefined)
+  assert.equal(findAnnotation(p, 'later').track.id, 't2')
+  assert.equal(findAnnotation(p, 'missing'), null)
+  // 保存再打开后结构不变；不合法的轨道被拒绝
+  const reopened = validateProject(JSON.parse(JSON.stringify(p)))
+  assert.equal(reopened.overlayTracks[1].clips.length, 2)
+  assert.throws(() => validateProject({ ...p, overlayTracks: [p.overlayTracks[0], { ...p.overlayTracks[1], id: 't1' }] }), /图层轨道/)
+  assert.throws(() => validateProject({ ...p, overlayTracks: [{ ...p.overlayTracks[0], clips: [{ ...text('bad', 3, 2) }] }] }))
+  assert.throws(() => validateProject({ ...p, overlayTracks: Array.from({ length: 33 }, (_, i) => ({ id: `x${i}`, name: 'x', visible: true, locked: false, clips: [] })) }), /图层轨道/)
 })

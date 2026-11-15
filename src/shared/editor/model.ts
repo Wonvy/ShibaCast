@@ -46,6 +46,20 @@ export interface AnnotationClip extends Point {
   id: string; start: number; end: number; text: string; color: string; fontSize: number
   origin: Origin; enabled: boolean
 }
+/**
+ * 用户添加的图层轨道。轨道里的片段叠加在画面上；`overlayTracks` 里越靠后的轨道越在上层，
+ * 都画在内置“文字”轨道（`annotations`）的上面。目前片段只有文字，之后会加入形状、路径、图片等类型。
+ */
+export interface OverlayTrack {
+  id: string; name: string
+  /** 隐藏的轨道不出现在预览和导出里 */
+  visible: boolean
+  /** 锁定的轨道不能移动、修改或删除其中的片段 */
+  locked: boolean
+  clips: AnnotationClip[]
+}
+export const MAX_OVERLAY_TRACKS = 32
+
 export interface EditorProject {
   schemaVersion: 1; id: string; name: string; source: MediaSource
   settings: {
@@ -63,6 +77,8 @@ export interface EditorProject {
   }
   clicks: ClickClip[]; motions: MotionClip[]; cameras: CameraClip[]; annotations: AnnotationClip[]
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
+  /** 用户添加的图层轨道（从下到上）。没有这个字段表示只有内置轨道。 */
+  overlayTracks?: OverlayTrack[]
   /** 个别快捷键的单独位置、大小和样式（键是这次按键的按下事件 id）。 */
   keyHintOverrides?: Record<string, KeyHintOverride>
   /** 裁剪开头和结尾：只保留源视频里 [start, end] 这一段（秒）。没有这个字段表示保留整段。 */
@@ -81,6 +97,21 @@ export interface FrameState {
 }
 
 export const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n))
+
+/** 工程里所有的文字片段：内置“文字”轨道的在前，然后是各图层轨道的（从下到上）。 */
+export function allAnnotations(project: EditorProject): AnnotationClip[] {
+  return [...project.annotations, ...(project.overlayTracks ?? []).flatMap(track => track.clips)]
+}
+/** 某个文字片段在哪个列表里；`track` 为空表示在内置“文字”轨道。找不到返回 null。 */
+export function findAnnotation(project: EditorProject, id: string): { clip: AnnotationClip; list: AnnotationClip[]; track?: OverlayTrack } | null {
+  const builtin = project.annotations.find(clip => clip.id === id)
+  if (builtin) return { clip: builtin, list: project.annotations }
+  for (const track of project.overlayTracks ?? []) {
+    const clip = track.clips.find(item => item.id === id)
+    if (clip) return { clip, list: track.clips, track }
+  }
+  return null
+}
 
 export interface CutRange { id: string; start: number; end: number }
 /** 源视频里的一段时间（秒）。 */
@@ -137,6 +168,8 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 // 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
 const VALIDATION_LABELS_EN: Record<string, string> = {
   '裁剪范围': 'trim range',
+  '图层轨道': 'layer track',
+  '图层轨道名称': 'layer track name',
   '快捷键位置': 'shortcut hint position',
   '剪掉的片段': 'removed section',
   '音量设置': 'volume setting',
@@ -330,7 +363,20 @@ export function validateProject(value: unknown): EditorProject {
     finite(c.transitionIn, 0, c.end - c.start, '进入时长'); finite(c.transitionOut, 0, c.end - c.start, '退出时长')
     if (c.transitionIn + c.transitionOut > c.end - c.start + 1e-8) fail('镜头过渡超过片段长度')
   }
-  for (const c of p.annotations) { base(c); interval(c); point(c); string(c.text, '标注文字', 10000); color(c.color); finite(c.fontSize, 8, 256, '标注字号') }
+  const annotation = (c: AnnotationClip) => { base(c); interval(c); point(c); string(c.text, '标注文字', 10000); color(c.color); finite(c.fontSize, 8, 256, '标注字号') }
+  for (const c of p.annotations) annotation(c)
+  if (p.overlayTracks !== undefined) {
+    if (!Array.isArray(p.overlayTracks) || p.overlayTracks.length > MAX_OVERLAY_TRACKS) fail('图层轨道')
+    const ids = new Set<string>()
+    for (const track of p.overlayTracks) {
+      if (!track) fail('图层轨道')
+      string(track.id, '图层轨道', 128); string(track.name, '图层轨道名称', 64); boolean(track.visible, '图层轨道'); boolean(track.locked, '图层轨道')
+      if (ids.has(track.id)) fail('图层轨道')
+      ids.add(track.id)
+      if (!Array.isArray(track.clips) || track.clips.length > 100000) fail('图层轨道')
+      for (const c of track.clips) annotation(c)
+    }
+  }
   for (const e of p.originalEvents) {
     if (!e) fail('原始鼠标事件'); point(e); finite(e.time, 0, 86400, '原始鼠标时间'); string(e.id, '事件 ID'); string(e.eventType, '鼠标事件类型')
     if (e.cursorImage) {
