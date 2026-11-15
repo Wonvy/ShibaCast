@@ -976,3 +976,36 @@ test('inspector tabs and the framing box have square corners, and the browser co
   expect(await prevented('#context-probe')).toBe(false)
   expect(errors).toEqual([])
 })
+
+test('dragging a clip edge snaps to the next clip and shows a guide line; Alt turns snapping off', async ({ page }) => {
+  const errors = await launchEditor(page)
+  const before = await saveSnapshot(page)
+  const clips = page.locator('.timeline-clip[data-kind="cameras"]')
+  const id = await clips.nth(0).getAttribute('data-id'), nextId = await clips.nth(1).getAttribute('data-id')
+  const nextStart = before.cameras.find(camera => camera.id === nextId).start
+  const next = await clips.nth(1).boundingBox()
+  const handle = await clips.nth(0).locator('.resize-handle.right').boundingBox()
+  const y = handle.y + handle.height / 2
+  const edgeBox = () => page.locator(`.timeline-clip[data-id="${id}"] .resize-handle.right`).boundingBox()
+  const endOf = async () => (await saveSnapshot(page)).cameras.find(camera => camera.id === id).end
+  // 两个片段本来是挨着的。先按住 Alt 把第一个片段的右边缘往左拖 60 像素：不吸附，停在鼠标所在的位置
+  await page.mouse.move(handle.x + handle.width / 2, y)
+  await page.keyboard.down('Alt')
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2 - 60, y, { steps: 6 })
+  await expect(page.locator('.snap-guide')).toHaveCount(0)
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  const shortened = await endOf()
+  expect(shortened).toBeLessThan(nextStart - 0.1)
+  // 再拖回离下一个片段开头 5 像素的地方：应该正好对齐，并显示参考线
+  const edge = await edgeBox()
+  await page.mouse.move(edge.x + edge.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(next.x - 5, y, { steps: 8 })
+  await expect(page.locator('.snap-guide').first()).toBeVisible()
+  await page.mouse.up()
+  await expect(page.locator('.snap-guide')).toHaveCount(0)
+  expect(await endOf()).toBe(nextStart)
+  expect(errors).toEqual([])
+})

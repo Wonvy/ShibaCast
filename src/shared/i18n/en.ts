@@ -743,4 +743,6 @@ export default {
   "camera.menuDevice": "Camera",
   "camera.menuClose": "Turn off camera",
   "camera.menuResizeHint": "Hold Ctrl and scroll to resize smoothly",
+  "editor.keySnapOff": "Turn off snapping while dragging",
+  "editor.keyDrag": "drag",
 } as Record<string, string>

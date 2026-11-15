@@ -743,4 +743,6 @@ export default {
   "camera.menuDevice": "摄像头",
   "camera.menuClose": "关闭摄像头",
   "camera.menuResizeHint": "按住 Ctrl 滚动滚轮可以连续调整大小",
+  "editor.keySnapOff": "拖动时暂时关闭吸附",
+  "editor.keyDrag": "拖动",
 } as Record<string, string>
