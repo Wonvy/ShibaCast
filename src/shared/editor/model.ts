@@ -42,9 +42,65 @@ export interface CameraClip extends Point {
   id: string; start: number; end: number; zoom: number; transitionIn: number; transitionOut: number; advance?: number
   easing: Easing; origin: Origin; enabled: boolean
 }
+/** 图层片段的类型。没有写 kind 的是文字（旧工程里的文字片段都没有这个字段）。 */
+export type LayerKind = 'text' | 'shape' | 'path' | 'image'
+export const LAYER_KINDS: LayerKind[] = ['text', 'shape', 'path', 'image']
+/** 形状和标注：矩形、椭圆、直线、箭头、高亮框、聚光灯（框外变暗）、模糊、马赛克、序号圆标。 */
+export type ShapeType = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'blur' | 'mosaic' | 'badge'
+export const SHAPE_TYPES: ShapeType[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'blur', 'mosaic', 'badge']
+export const TEXT_FONTS = ['sans', 'serif', 'mono', 'rounded'] as const
+/** 花字的样式：都是可选的，没填的就是普通白字。 */
+export interface TextStyle {
+  font?: typeof TEXT_FONTS[number]; weight?: number; italic?: boolean
+  /** 描边 */
+  strokeColor?: string; strokeWidth?: number
+  /** 投影 */
+  shadowColor?: string; shadowBlur?: number; shadowOffset?: number
+  /** 底板 */
+  background?: string; backgroundOpacity?: number; backgroundRadius?: number; backgroundPadding?: number
+  /** 渐变填充的第二个颜色（第一个是片段的 color） */
+  gradientTo?: string
+}
+export const CLIP_ANIMATIONS = ['none', 'fade', 'pop', 'slide', 'typewriter', 'draw'] as const
+export type ClipAnimationName = typeof CLIP_ANIMATIONS[number]
+/** 入场和出场动画；duration 是各自占用的时长（秒）。 */
+export interface ClipAnimation { in?: ClipAnimationName; out?: ClipAnimationName; duration?: number }
+/** 钢笔路径上的一个锚点。坐标和两个曲线手柄都是相对片段中心的偏移（画面宽高的比例）。 */
+export interface PathNode { x: number; y: number; inX?: number; inY?: number; outX?: number; outY?: number }
+/** 项目里导入的素材。 */
+export interface ProjectAsset { id: string; kind: 'image'; name: string; path: string; width: number; height: number }
+
+/**
+ * 图层片段。历史原因叫 AnnotationClip：最早只有文字标注，现在还包括形状、钢笔路径和图片。
+ * x / y 是片段中心的位置。
+ */
 export interface AnnotationClip extends Point {
   id: string; start: number; end: number; text: string; color: string; fontSize: number
   origin: Origin; enabled: boolean
+  kind?: LayerKind
+  /** 位置相对什么：source 跟着录屏内容走（镜头放大时一起放大、移动），screen 固定在成片画面上。默认 source。 */
+  space?: 'source' | 'screen'
+  /** 旋转角度（度，顺时针） */
+  rotation?: number
+  opacity?: number
+  style?: TextStyle
+  animation?: ClipAnimation
+  // ---- 形状和图片 ----
+  shape?: ShapeType
+  /** 宽和高，占画面宽高的比例。直线和箭头用它表示方向，可以是负数。 */
+  width?: number; height?: number
+  /** 填充色；空字符串表示不填充 */
+  fill?: string; fillOpacity?: number
+  /** 描边色；空字符串表示不描边 */
+  stroke?: string; strokeWidth?: number
+  radius?: number
+  // ---- 钢笔路径 ----
+  nodes?: PathNode[]; closed?: boolean
+  /** 路径整体的缩放倍数 */
+  scale?: number
+  // ---- 图片 ----
+  /** 素材 id，见 EditorProject.assets */
+  asset?: string
 }
 /**
  * 用户添加的图层轨道。轨道里的片段叠加在画面上；`overlayTracks` 里越靠后的轨道越在上层，
@@ -77,6 +133,8 @@ export interface EditorProject {
   }
   clicks: ClickClip[]; motions: MotionClip[]; cameras: CameraClip[]; annotations: AnnotationClip[]
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
+  /** 项目里导入的素材（图片）。 */
+  assets?: ProjectAsset[]
   /** 用户添加的图层轨道（从下到上）。没有这个字段表示只有内置轨道。 */
   overlayTracks?: OverlayTrack[]
   /** 个别快捷键的单独位置、大小和样式（键是这次按键的按下事件 id）。 */
@@ -169,6 +227,9 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 const VALIDATION_LABELS_EN: Record<string, string> = {
   '裁剪范围': 'trim range',
   '图层轨道': 'layer track',
+  '图层类型': 'layer type', '图层位置': 'layer position', '图层旋转': 'layer rotation', '图层不透明度': 'layer opacity',
+  '形状类型': 'shape type', '图层大小': 'layer size', '描边粗细': 'stroke width', '圆角': 'corner radius',
+  '文字样式': 'text style', '图层动画': 'layer animation', '路径': 'path', '素材': 'asset',
   '图层轨道名称': 'layer track name',
   '快捷键位置': 'shortcut hint position',
   '剪掉的片段': 'removed section',
@@ -363,8 +424,51 @@ export function validateProject(value: unknown): EditorProject {
     finite(c.transitionIn, 0, c.end - c.start, '进入时长'); finite(c.transitionOut, 0, c.end - c.start, '退出时长')
     if (c.transitionIn + c.transitionOut > c.end - c.start + 1e-8) fail('镜头过渡超过片段长度')
   }
-  const annotation = (c: AnnotationClip) => { base(c); interval(c); point(c); string(c.text, '标注文字', 10000); color(c.color); finite(c.fontSize, 8, 256, '标注字号') }
+  const optional = <T>(value: T | undefined, check: (value: T) => void) => { if (value !== undefined) check(value) }
+  const colorOrNone = (v: unknown) => { if (v !== '') color(v) }
+  const annotation = (c: AnnotationClip) => {
+    base(c); interval(c); point(c); string(c.text, '标注文字', 10000); color(c.color); finite(c.fontSize, 8, 256, '标注字号')
+    optional(c.kind, v => oneOf(v, LAYER_KINDS, '图层类型')); optional(c.space, v => oneOf(v, ['source', 'screen'], '图层位置'))
+    optional(c.rotation, v => finite(v, -3600, 3600, '图层旋转')); optional(c.opacity, v => finite(v, 0, 1, '图层不透明度'))
+    optional(c.shape, v => oneOf(v, SHAPE_TYPES, '形状类型'))
+    optional(c.width, v => finite(v, -4, 4, '图层大小')); optional(c.height, v => finite(v, -4, 4, '图层大小'))
+    optional(c.fill, colorOrNone); optional(c.stroke, colorOrNone); optional(c.fillOpacity, v => finite(v, 0, 1, '图层不透明度'))
+    optional(c.strokeWidth, v => finite(v, 0, 200, '描边粗细')); optional(c.radius, v => finite(v, 0, 1000, '圆角'))
+    optional(c.scale, v => finite(v, 0.05, 20, '图层大小')); optional(c.closed, v => boolean(v, '路径'))
+    optional(c.asset, v => string(v, '素材', 128))
+    if (c.style !== undefined) {
+      const s = c.style
+      if (!s || typeof s !== 'object') fail('文字样式')
+      optional(s.font, v => oneOf(v, [...TEXT_FONTS], '文字样式')); optional(s.weight, v => finite(v, 100, 900, '文字样式')); optional(s.italic, v => boolean(v, '文字样式'))
+      optional(s.strokeColor, color); optional(s.strokeWidth, v => finite(v, 0, 60, '文字样式'))
+      optional(s.shadowColor, color); optional(s.shadowBlur, v => finite(v, 0, 100, '文字样式')); optional(s.shadowOffset, v => finite(v, 0, 100, '文字样式'))
+      optional(s.background, color); optional(s.backgroundOpacity, v => finite(v, 0, 1, '文字样式'))
+      optional(s.backgroundRadius, v => finite(v, 0, 200, '文字样式')); optional(s.backgroundPadding, v => finite(v, 0, 200, '文字样式'))
+      optional(s.gradientTo, color)
+    }
+    if (c.animation !== undefined) {
+      if (!c.animation || typeof c.animation !== 'object') fail('图层动画')
+      optional(c.animation.in, v => oneOf(v, [...CLIP_ANIMATIONS], '图层动画')); optional(c.animation.out, v => oneOf(v, [...CLIP_ANIMATIONS], '图层动画'))
+      optional(c.animation.duration, v => finite(v, 0, 10, '图层动画'))
+    }
+    if (c.nodes !== undefined) {
+      if (!Array.isArray(c.nodes) || c.nodes.length > 2000) fail('路径')
+      for (const node of c.nodes) {
+        if (!node) fail('路径')
+        for (const value of [node.x, node.y]) finite(value, -4, 4, '路径')
+        for (const value of [node.inX, node.inY, node.outX, node.outY]) optional(value, v => finite(v, -4, 4, '路径'))
+      }
+    }
+  }
   for (const c of p.annotations) annotation(c)
+  if (p.assets !== undefined) {
+    if (!Array.isArray(p.assets) || p.assets.length > 2000) fail('素材')
+    for (const asset of p.assets) {
+      if (!asset) fail('素材')
+      string(asset.id, '素材', 128); string(asset.name, '素材', 512); string(asset.path, '素材', 32768); oneOf(asset.kind, ['image'], '素材')
+      finite(asset.width, 1, 32768, '素材'); finite(asset.height, 1, 32768, '素材')
+    }
+  }
   if (p.overlayTracks !== undefined) {
     if (!Array.isArray(p.overlayTracks) || p.overlayTracks.length > MAX_OVERLAY_TRACKS) fail('图层轨道')
     const ids = new Set<string>()

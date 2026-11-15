@@ -8,10 +8,10 @@ import ts from 'typescript'
 
 // Run the production TypeScript without adding a test framework or bundler to the application.
 const dir = await mkdtemp(join(tmpdir(), 'shibacast-editor-test-'))
-for (const name of ['model', 'engine']) {
+for (const name of ['model', 'layers', 'engine']) {
   const source = await readFile(new URL(`../src/shared/editor/${name}.ts`, import.meta.url), 'utf8')
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
-  await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'"))
+  await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'").replaceAll("'./layers'", "'./layers.mjs'"))
 }
 const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint } = await import(pathToFileURL(join(dir, 'engine.mjs')))
 const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation } = await import(pathToFileURL(join(dir, 'model.mjs')))
@@ -350,9 +350,11 @@ test('text annotation position follows source coordinates through the camera tra
   const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 20 }) },
     { get: (target, key) => key in target ? target[key] : (...args) => calls.push([key, ...args]) })
   renderFrame(ctx, {}, p, 2)
-  const text = calls.find(c => c[0] === 'fillText' && c[1] === '位置'), camera = sampleFrame(p, 2).camera
-  approximately(text[2], ((0.4 - camera.x) * camera.zoom + 0.5) * media.width)
-  approximately(text[3], ((0.7 - camera.y) * camera.zoom + 0.5) * media.height)
+  // 文字画在“移到片段中心之后”的原点上：位置由它前面那次 translate 决定
+  const index = calls.findIndex(c => c[0] === 'fillText' && c[1] === '位置'), camera = sampleFrame(p, 2).camera
+  const text = calls[index], move = calls.slice(0, index).reverse().find(c => c[0] === 'translate')
+  approximately(move[1] + text[2], ((0.4 - camera.x) * camera.zoom + 0.5) * media.width)
+  approximately(move[2] + text[3], ((0.7 - camera.y) * camera.zoom + 0.5) * media.height)
 })
 
 
@@ -691,4 +693,62 @@ test('layer tracks stack above the built-in text track, respect visibility, and 
   assert.throws(() => validateProject({ ...p, overlayTracks: [p.overlayTracks[0], { ...p.overlayTracks[1], id: 't1' }] }), /图层轨道/)
   assert.throws(() => validateProject({ ...p, overlayTracks: [{ ...p.overlayTracks[0], clips: [{ ...text('bad', 3, 2) }] }] }))
   assert.throws(() => validateProject({ ...p, overlayTracks: Array.from({ length: 33 }, (_, i) => ({ id: `x${i}`, name: 'x', visible: true, locked: false, clips: [] })) }), /图层轨道/)
+})
+
+test('layer clips: styled text, shapes, pen paths and images report bounds and animate in and out', async () => {
+  const { drawLayerClip, clipAnimationState } = await import(pathToFileURL(join(dir, 'layers.mjs')).href)
+  const recorder = () => {
+    const calls = []
+    const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 20 }), createLinearGradient: () => ({ addColorStop() {} }) },
+      { get: (target, key) => key in target ? target[key] : (...args) => { calls.push([key, ...args]); return undefined } })
+    return { ctx, calls }
+  }
+  const env = (extra = {}) => ({ width: 1920, height: 1080, zoom: 1, time: 1, display: p => ({ x: p.x * 1920, y: p.y * 1080 }), ...extra })
+  const base = { id: 'c', start: 0, end: 4, x: 0.5, y: 0.5, text: '标题', color: '#ffffff', fontSize: 60, origin: 'manual', enabled: true }
+  // 花字：底板、描边、渐变都画出来，范围比纯文字大一圈
+  const plain = recorder(), styled = recorder()
+  const plainBounds = drawLayerClip(plain.ctx, base, env())
+  const styledBounds = drawLayerClip(styled.ctx, { ...base, style: { background: '#000000', backgroundPadding: 20, strokeColor: '#ff0000', strokeWidth: 4, gradientTo: '#ffcc00' } }, env())
+  assert.ok(styledBounds.width > plainBounds.width && styledBounds.height > plainBounds.height)
+  assert.ok(styled.calls.some(c => c[0] === 'roundRect') && styled.calls.some(c => c[0] === 'strokeText'))
+  assert.ok(!plain.calls.some(c => c[0] === 'strokeText'))
+  // 跟着录屏内容走的形状随镜头放大；固定在画面上的不变
+  const rect = { ...base, kind: 'shape', shape: 'rect', width: 0.2, height: 0.1 }
+  assert.equal(drawLayerClip(recorder().ctx, rect, env({ zoom: 2 }), true).width, 0.2 * 1920 * 2)
+  assert.equal(drawLayerClip(recorder().ctx, { ...rect, space: 'screen' }, env({ zoom: 2 }), true).width, 0.2 * 1920)
+  // 箭头画了线和三角形箭头；聚光灯把整幅画面压暗
+  const arrow = recorder()
+  drawLayerClip(arrow.ctx, { ...rect, shape: 'arrow', width: 0.2, height: -0.1 }, env())
+  assert.ok(arrow.calls.filter(c => c[0] === 'lineTo').length >= 3 && arrow.calls.some(c => c[0] === 'closePath'))
+  const spot = recorder()
+  drawLayerClip(spot.ctx, { ...rect, shape: 'spotlight' }, env())
+  assert.ok(spot.calls.some(c => c[0] === 'rect' && c[3] === 1920 && c[4] === 1080) && spot.calls.some(c => c[0] === 'fill' && c[1] === 'evenodd'))
+  // 钢笔路径：用贝塞尔曲线连起来，闭合时填充
+  const path = { ...base, kind: 'path', nodes: [{ x: -0.1, y: 0 }, { x: 0, y: -0.1, inX: -0.05, inY: -0.1 }, { x: 0.1, y: 0 }], closed: true, fill: '#00ff00', strokeWidth: 6 }
+  const pen = recorder(), penBounds = drawLayerClip(pen.ctx, path, env())
+  assert.equal(pen.calls.filter(c => c[0] === 'bezierCurveTo').length, 3)
+  assert.ok(pen.calls.some(c => c[0] === 'closePath') && pen.calls.some(c => c[0] === 'fill'))
+  approximately(penBounds.width, 0.2 * 1920 + 6)
+  assert.equal(drawLayerClip(recorder().ctx, { ...path, nodes: [{ x: 0, y: 0 }] }, env()), null)
+  // 图片：加载好了就画图，没加载好画一个占位框
+  const image = { ...base, kind: 'image', asset: 'a1', width: 0.3, height: 0.3 }
+  const ready = recorder(), missing = recorder()
+  drawLayerClip(ready.ctx, image, env({ images: new Map([['a1', {}]]) })); drawLayerClip(missing.ctx, image, env())
+  assert.ok(ready.calls.some(c => c[0] === 'drawImage') && missing.calls.some(c => c[0] === 'strokeRect'))
+  // 动画：入场从透明到完全显示，出场反过来；打字机按进度显示
+  const fade = { ...base, animation: { in: 'fade', out: 'fade', duration: 1 } }
+  assert.equal(clipAnimationState(fade, 0).alpha, 0); assert.equal(clipAnimationState(fade, 0.5).alpha, 0.5)
+  assert.equal(clipAnimationState(fade, 2).alpha, 1); assert.equal(clipAnimationState(fade, 3.5).alpha, 0.5)
+  assert.equal(clipAnimationState({ ...base, animation: { in: 'typewriter', duration: 1 } }, 0.5).reveal, 0.5)
+  const typing = recorder()
+  drawLayerClip(typing.ctx, { ...base, text: 'abcdefgh', animation: { in: 'typewriter', duration: 1 } }, env({ time: 0.5 }))
+  assert.deepEqual(typing.calls.find(c => c[0] === 'fillText')[1], 'abcd')
+  // 动画时长不会超过片段的一半
+  assert.equal(clipAnimationState({ ...base, end: 1, animation: { in: 'fade', duration: 5 } }, 0.25).alpha, 0.5)
+  // 这些新字段都能通过工程校验，不合法的被拒绝
+  const p = createProject(media, mouse, [])
+  p.annotations.push({ ...base, style: { font: 'rounded', strokeColor: '#000000', strokeWidth: 6 }, animation: { in: 'pop', out: 'fade', duration: 0.4 } }, { ...rect, id: 'r', fill: '', stroke: '#ff0000' }, { ...path, id: 'p' })
+  assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
+  assert.throws(() => validateProject({ ...p, annotations: [{ ...rect, shape: 'star' }] }), /形状类型/)
+  assert.throws(() => validateProject({ ...p, annotations: [{ ...base, animation: { in: 'spin' } }] }), /图层动画/)
 })

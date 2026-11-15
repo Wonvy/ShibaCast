@@ -1,3 +1,4 @@
+import { drawLayerClip, type LayerEnv } from './layers'
 import { clamp, makeId, normalizeMouseEvents, validateProject, defaultClickEffects, KEY_HINT_SCALE_MAX, KEY_HINT_SCALE_MIN } from './model'
 import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle, KeyHintLayout } from './model'
 export * from './model'
@@ -529,7 +530,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
     }
     ctx.restore()
   }
-  for (const note of frame.annotations) drawAnnotation(ctx, note, display(note), width)
+  const layerEnv: LayerEnv = { width, height, zoom: camera.zoom, time, display, images: layerImages }
+  for (const note of frame.annotations) drawLayerClip(ctx, note, layerEnv)
   const hint = resolveKeyHint(project, frame.keyOwner)
   drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout)
   ctx.restore()
@@ -676,11 +678,8 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
   return rect
 }
 
-function drawAnnotation(ctx: CanvasRenderingContext2D, note: AnnotationClip, at: Point, width: number) {
-  ctx.save(); ctx.font = `600 ${note.fontSize * width / 1920}px "Segoe UI", sans-serif`
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = note.color
-  ctx.shadowColor = '#000000'; ctx.shadowBlur = 5 * width / 1920
-  const lines = note.text.split('\n'), lineHeight = note.fontSize * width / 1920 * 1.3
-  lines.forEach((line, i) => ctx.fillText(line, at.x, at.y + (i - (lines.length - 1) / 2) * lineHeight))
-  ctx.restore()
-}
+/** 已经加载好的图片素材（键是素材 id）。图片要异步加载，画一帧时只能用已经准备好的。 */
+const layerImages = new Map<string, CanvasImageSource>()
+/** 登记一张加载好的图片素材；传 null 表示移除。 */
+export function setLayerImage(id: string, image: CanvasImageSource | null): void { if (image) layerImages.set(id, image); else layerImages.delete(id) }
+export const hasLayerImage = (id: string) => layerImages.has(id)
