@@ -56,6 +56,13 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 
 ### Editing
 
+- **Layer tracks**: add layer tracks to the timeline; upper tracks cover lower ones. Tracks can be renamed, reordered, hidden, locked and deleted. Clips added one after another are placed on free tracks automatically.
+- **Media panel**: Titles, Shapes, Marks and Media on the left of the editor. Click an item to add it to the timeline.
+  - Titles: title bar, step label, subtitle, note, typewriter, plus bold styles such as heavy outline, gradient, neon and sticker.
+  - Shapes and marks: rectangle, ellipse, line, arrow, highlight, spotlight, blur, mosaic and auto-numbered badges.
+  - Media: import images and place them on any layer track.
+- **Edit directly on the picture**: select a layer, then drag to move it, drag a corner to resize, drag the dot to rotate. Above the preview are rectangle, ellipse, arrow, highlight, mosaic and pen tools. The pen adds an anchor per click and a curve when you drag; anchors can be dragged afterwards.
+- **Layer properties**: font, outline, background, gradient and shadow; stroke and fill for shapes; in and out animations (fade, pop, slide, typewriter, draw); and whether a layer follows the recorded content or stays fixed on the final picture.
 - **Trim the start and end**: drag the green handles at either end of the timeline, or press I / O to start or end at the playhead. Only the kept part is exported. Preview can play at 0.5×–2× speed.
 - **Cut sections from the middle**: press X to remove a section starting at the playhead, then drag either end to adjust. Click the × on a section to restore it.
 - **Volume and mute**: set the volume of each audio track (0–200%) or mute it. This applies on export.

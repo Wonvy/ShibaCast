@@ -1207,3 +1207,37 @@ test('media panel presets, transform box, shape tools and the pen create and edi
   expect((await layers()).some(clip => clip.shape === 'rect')).toBe(true)
   expect(errors).toEqual([])
 })
+
+test('layer clips are composited into exported frames and leave later frames untouched', async ({ page }) => {
+  const errors = await launchEditor(page)
+  const panel = page.locator('.media-panel')
+  const exportFrames = async () => {
+    await page.getByRole('button', { name: '导出 MP4', exact: true }).click()
+    await page.getByRole('button', { name: '选择位置并导出', exact: true }).click()
+    await expect(page.getByText(/导出完成：/)).toBeVisible({ timeout: 60000 })
+    const result = await page.evaluate(() => ({ fps: window.__editorMock.exportRequest.fps, hashes: window.__editorMock.frames.map(frame => frame.hash), finished: window.__editorMock.finished }))
+    await page.evaluate(() => { window.__editorMock.frames = [] })
+    return result
+  }
+  // 先导出一遍不带图层的，记下各帧的指纹
+  const plain = await exportFrames()
+  expect(plain.finished).toBe(true)
+  // 加上花字和聚光灯（各持续 3 秒），再导出
+  await page.getByRole('tab', { name: '花字', exact: true }).click()
+  await panel.getByRole('button', { name: '粗描边', exact: true }).click()
+  await page.getByRole('tab', { name: '标注', exact: true }).click()
+  await panel.getByRole('button', { name: '聚光灯', exact: true }).click()
+  const layered = await exportFrames()
+  expect(layered.finished).toBe(true)
+  expect(layered.hashes).toHaveLength(plain.hashes.length)
+  // 有图层的那几秒画面变了；图层结束之后的画面和原来逐帧一样
+  const frame = seconds => Math.round(seconds * layered.fps)
+  expect(layered.hashes[frame(1.5)]).not.toBe(plain.hashes[frame(1.5)])
+  expect(layered.hashes.slice(frame(3.8))).toEqual(plain.hashes.slice(frame(3.8)))
+  // 再加一个马赛克：打码的那几秒画面又变了
+  await panel.getByRole('button', { name: '马赛克', exact: true }).click()
+  const masked = await exportFrames()
+  expect(masked.finished).toBe(true)
+  expect(masked.hashes[frame(2)]).not.toBe(layered.hashes[frame(2)])
+  expect(errors).toEqual([])
+})
