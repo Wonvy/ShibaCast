@@ -10,7 +10,9 @@ async function launchPanel(page, initiallyRecording = false) {
     const callbacks = new Map(), listeners = new Map()
     let nextCallback = 0
     const mock = window.__recordingMock = { recording: initiallyRecording, startCalls: 0, stopCalls: 0,
-      rects: [], statusCalls: 0, failNextStart: false, holdStart: false, releaseStart: null, requests: [] }
+      rects: [], statusCalls: 0, failNextStart: false, holdStart: false, releaseStart: null, requests: [], cameraCalls: [],
+      // 模拟后端发来的事件
+      emit(event, payload) { callbacks.get(listeners.get(event))?.({ event, payload, id: 0 }) } }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' } },
@@ -38,6 +40,8 @@ async function launchPanel(page, initiallyRecording = false) {
         if (['show_region_selector', 'close_region_selector', 'set_region_selector_rect', 'set_recording_ui_state'].includes(command)) return null
         if (command === 'get_video_list') return []
         if (command === 'get_setup_status') return { platform: 'windows', tools: [], permissions: [], audio: { system: true, microphone: true }, ready: true }
+        if (command === 'camera_window_show') { mock.cameraCalls.push({ size: args.size, shape: args.shape }); return null }
+        if (command === 'camera_window_hide') { mock.cameraCalls.push('hide'); return null }
         if (['log_frontend', 'open_folder', 'resolve_output_folder'].includes(command)) return null
         throw new Error(`未处理的测试命令 ${command}`)
       },
@@ -181,4 +185,29 @@ test('selector window is shaped to the border ring and toolbar so a lost transpa
   // 保留的面积只占窗口的一小部分：即使全部发白，也盖不住桌面
   const area = rects.reduce((sum, [, , w, h]) => sum + w * h, 0)
   expect(area).toBeLessThan(viewport.w * viewport.h * scale * scale * 0.25)
+})
+
+test('camera window menu and Ctrl+wheel events change shape and size, and closing turns the camera off', async ({ page }) => {
+  const { errors } = await launchPanel(page)
+  const calls = () => page.evaluate(() => window.__recordingMock.cameraCalls)
+  const emit = (action, value) => page.evaluate(([action, value]) => window.__recordingMock.emit('camera-menu', { action, value }), [action, value])
+  await page.getByRole('radio', { name: '圆形', exact: true }).click()
+  await expect.poll(calls).toContainEqual({ size: 240, shape: 'circle' })
+  // 小窗右键菜单：改成圆角
+  await emit('shape', 'rounded')
+  await expect.poll(calls).toContainEqual({ size: 240, shape: 'rounded' })
+  await expect(page.getByRole('radio', { name: '圆角', exact: true })).toHaveAttribute('aria-checked', 'true')
+  // Ctrl + 滚轮：任意大小，下拉框里显示成自定义大小并记住
+  await emit('size', '272')
+  await expect.poll(calls).toContainEqual({ size: 272, shape: 'rounded' })
+  await expect(page.getByLabel('摄像头画面大小')).toHaveValue('272')
+  expect(await page.evaluate(() => localStorage.getItem('camera_size'))).toBe('272')
+  // 超出范围的大小不接受
+  await emit('size', '5000')
+  await expect(page.getByLabel('摄像头画面大小')).toHaveValue('272')
+  // 菜单里的“关闭摄像头”
+  await emit('close', '')
+  await expect.poll(async () => (await calls()).at(-1)).toBe('hide')
+  await expect(page.getByRole('radio', { name: '关闭', exact: true })).toHaveAttribute('aria-checked', 'true')
+  expect(errors).toEqual([])
 })

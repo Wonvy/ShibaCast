@@ -96,10 +96,10 @@
             >{{ t(choice.label) }}</button>
           </div>
           <select v-model.number="cameraSize" class="custom-select camera-size" :disabled="cameraMode === 'off'" :aria-label="t('rec.cameraSize')">
-            <option :value="160">{{ t('rec.cameraSmall') }}</option><option :value="240">{{ t('rec.cameraMedium') }}</option><option :value="320">{{ t('rec.cameraLarge') }}</option>
+            <option :value="160">{{ t('rec.cameraSmall') }}</option><option :value="240">{{ t('rec.cameraMedium') }}</option><option :value="320">{{ t('rec.cameraLarge') }}</option><option v-if="![160, 240, 320].includes(cameraSize)" :value="cameraSize">{{ t('rec.cameraCustomSize', { size: cameraSize }) }}</option>
           </select>
         </div>
-        <p v-if="cameraMode !== 'off'" class="hint-text camera-hint">{{ t('rec.cameraHint') }}</p>
+        <p v-if="cameraMode !== 'off'" class="hint-text camera-hint">{{ t('rec.cameraHintMenu') }}</p>
       </div>
 
       <div class="action-section">
@@ -341,18 +341,28 @@ const selectedScreenId = ref<number | null>(null)
 const screens = ref<Array<{ id: number; name: string; x: number; y: number; width: number; height: number; is_primary: boolean }>>([])
 const isStarting = ref(false)
 // 摄像头画中画：一个置顶的小窗，显示在屏幕上并被一起录进视频。每次启动默认关闭，形状和大小会记住。
-type CameraMode = 'off' | 'circle' | 'square'
+type CameraMode = 'off' | 'circle' | 'rounded' | 'square'
 const cameraChoices: { value: CameraMode; label: string }[] = [
-  { value: 'off', label: 'rec.cameraOff' }, { value: 'circle', label: 'rec.cameraCircle' }, { value: 'square', label: 'rec.cameraSquare' },
+  { value: 'off', label: 'rec.cameraOff' }, { value: 'circle', label: 'rec.cameraCircle' }, { value: 'rounded', label: 'rec.cameraRounded' }, { value: 'square', label: 'rec.cameraSquare' },
 ]
 const cameraMode = ref<CameraMode>('off')
 const storedCameraSize = Number(localStorage.getItem('camera_size'))
-const cameraSize = ref([160, 240, 320].includes(storedCameraSize) ? storedCameraSize : 240)
+const cameraSize = ref(storedCameraSize >= ipc.CAMERA_MIN_SIZE && storedCameraSize <= ipc.CAMERA_MAX_SIZE ? Math.round(storedCameraSize) : 240)
+// 摄像头小窗上的右键菜单和 Ctrl + 滚轮改了形状 / 大小 / 关闭：这里保存着这些设置，跟着更新
+let unlistenCameraMenu: (() => void) | null = null
+onMounted(async () => {
+  unlistenCameraMenu = await ipc.onCameraMenu(({ action, value }) => {
+    if (action === 'close') cameraMode.value = 'off'
+    else if (action === 'shape' && (value === 'circle' || value === 'rounded' || value === 'square')) cameraMode.value = value
+    else if (action === 'size' && Number(value) >= ipc.CAMERA_MIN_SIZE && Number(value) <= ipc.CAMERA_MAX_SIZE) cameraSize.value = Math.round(Number(value))
+  })
+})
+onUnmounted(() => unlistenCameraMenu?.())
 watch([cameraMode, cameraSize], async ([mode, size]) => {
   localStorage.setItem('camera_size', String(size))
   try {
     if (mode === 'off') await ipc.cameraWindowHide()
-    else await ipc.cameraWindowShow(size, mode === 'circle')
+    else await ipc.cameraWindowShow(size, mode)
   } catch (error) {
     showToast(t('rec.cameraFailed', { error: String(error) }))
     cameraMode.value = 'off'

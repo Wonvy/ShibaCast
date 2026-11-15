@@ -129,6 +129,7 @@ fn main() {
 
             builder.body(buffer).unwrap()
         })
+        .on_menu_event(|app, event| commands::camera::handle_menu_event(app, event.id().as_ref()))
         .setup(|app| {
             // 初始化日志系统（必须在最前面）
             if let Err(e) = core::logging::init_logger(app.handle()) {
@@ -279,6 +280,7 @@ fn main() {
             commands::system::open_releases_page,
             commands::camera::camera_window_show,
             commands::camera::camera_window_hide,
+            commands::camera::camera_window_menu,
             commands::system::set_main_window_visible,
             commands::countdown::countdown_window_show,
             commands::countdown::countdown_window_hide,

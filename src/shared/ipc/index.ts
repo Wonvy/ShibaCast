@@ -177,8 +177,22 @@ export const onRegionSelectionCancelled = (callback: () => void) => {
   })
 }
 
-/** 显示摄像头画中画窗口；size 是边长，circle 为 true 时是圆形。 */
-export const cameraWindowShow = (size: number, circle: boolean): Promise<void> => invoke('camera_window_show', { size, circle })
+/** 显示摄像头画中画窗口；size 是边长，shape 是圆形、圆角或方形。只改大小时窗口就地缩放。 */
+export const cameraWindowShow = (size: number, shape: CameraShape): Promise<void> => invoke('camera_window_show', { size, shape })
+export type CameraShape = 'circle' | 'rounded' | 'square'
+/** 摄像头小窗边长的范围（逻辑像素），与后端一致。 */
+export const CAMERA_MIN_SIZE = 100, CAMERA_MAX_SIZE = 640
+export interface CameraMenuRequest {
+  shape: CameraShape; size: number; mirrored: boolean; deviceId: string
+  devices: Array<{ id: string; label: string }>
+  /** 已经翻译好的菜单文字 */
+  labels: Record<string, string>
+}
+/** 在摄像头小窗上弹出系统右键菜单。 */
+export const cameraWindowMenu = (request: CameraMenuRequest): Promise<void> => invoke('camera_window_menu', { request })
+/** 摄像头小窗的右键菜单或 Ctrl + 滚轮改了设置。action: shape / size / mirror / device / close。 */
+export const onCameraMenu = (callback: (event: { action: string; value: string }) => void) =>
+  listen<{ action: string; value: string }>('camera-menu', event => callback(event.payload))
 /** 在浏览器里打开下载页面。 */
 export const openReleasesPage = (): Promise<void> => invoke('open_releases_page')
 export const cameraWindowHide = (): Promise<void> => invoke('camera_window_hide')
