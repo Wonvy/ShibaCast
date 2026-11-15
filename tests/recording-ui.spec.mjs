@@ -284,3 +284,44 @@ test('the move handle in the middle of the selection is a perfect circle', async
   expect(Math.abs(box.width - box.height)).toBeLessThan(0.5)
   expect(await icon.evaluate(element => getComputedStyle(element).borderTopLeftRadius)).toBe('50%')
 })
+
+test('checking for updates downloads and installs a new version automatically, with a progress bar', async ({ page }, testInfo) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    // 测试页面自己会装一套模拟的后端：在它装上去的时候，把在线更新相关的命令换成这里的
+    const mock = window.__updateMock = { installs: 0, checks: 0, available: true }
+    let internals
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, get: () => internals, set(value) {
+      const original = value.invoke
+      value.invoke = async (command, args) => {
+        if (command === 'update_supported') return true
+        if (command === 'update_check') { mock.checks++; return mock.available ? { version: '9.9.9', currentVersion: '0.3.5', notes: '修复了若干问题', date: '2026-01-01' } : null }
+        // 真实的安装会在完成后重启软件，这里让它一直“下载中”
+        if (command === 'update_install') { mock.installs++; return new Promise(() => {}) }
+        return original(command, args)
+      }
+      internals = value
+    } })
+  })
+  await page.setViewportSize({ width: 620, height: 1100 })
+  await page.goto('/tests/harness/screenshots.html?view=general')
+  // 已经是最新：只提示，不安装
+  await page.evaluate(() => { window.__updateMock.available = false })
+  await page.getByRole('button', { name: '检查更新', exact: true }).click()
+  await expect(page.getByText('已经是最新版本')).toBeVisible()
+  expect(await page.evaluate(() => window.__updateMock.installs)).toBe(0)
+  // 有新版本：点一次“检查更新”就直接开始下载安装，并显示进度条
+  await page.evaluate(() => { window.__updateMock.available = true })
+  await page.getByRole('button', { name: '检查更新', exact: true }).click()
+  await expect(page.getByText('发现新版本 9.9.9')).toBeVisible()
+  await expect(page.getByText('修复了若干问题')).toBeVisible()
+  await expect(page.locator('.update-progress')).toBeVisible()
+  await expect(page.getByText('下载完成后会自动安装并重新启动软件。')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__updateMock.installs)).toBe(1)
+  // 下载过程中不能再点检查
+  await expect(page.getByRole('button', { name: '检查更新', exact: true })).toBeDisabled()
+  await page.locator('.update-box').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('update-progress.png') })
+  expect(errors).toEqual([])
+})

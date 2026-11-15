@@ -50,7 +50,7 @@
       <p class="card-hint">ShibaCast · {{ t('settings.version', { version: appVersion || '…' }) }}</p>
       <template v-if="updateState.supported">
         <div class="row">
-          <button type="button" class="btn" :disabled="updateState.checking || updateState.installing" @click="checkForUpdate()"><RefreshCw :size="15" :class="{ spinning: updateState.checking }" /> {{ updateState.checking ? t('update.checking') : t('update.check') }}</button>
+          <button type="button" class="btn" :disabled="updateState.checking || updateState.installing" @click="checkAndInstall()"><RefreshCw :size="15" :class="{ spinning: updateState.checking }" /> {{ updateState.checking ? t('update.checking') : t('update.check') }}</button>
           <button type="button" class="btn subtle" @click="openReleases"><ExternalLink :size="15" /> {{ t('update.openPage') }}</button>
         </div>
         <p v-if="updateState.upToDate" class="message" role="status">{{ t('update.upToDate') }}</p>
@@ -59,15 +59,16 @@
           <template v-if="updateState.available.notes"><span class="update-notes-title">{{ t('update.notes') }}</span><pre class="update-notes">{{ updateState.available.notes }}</pre></template>
           <template v-if="updateState.installing">
             <progress class="update-progress" :value="updateState.total ? updateState.downloaded / updateState.total : undefined" max="1" :aria-label="updatePercent"></progress>
-            <span>{{ t('update.installing', { percent: updatePercent }) }}</span>
+            <span>{{ updateState.downloaded ? t('update.installing', { percent: updatePercent }) : t('update.preparing') }}</span>
             <span class="update-note">{{ t('update.installingHint') }}</span>
           </template>
           <template v-else>
-            <div class="row"><button type="button" class="btn primary" @click="installUpdate()"><Download :size="15" /> {{ t('update.install') }}</button></div>
+            <div class="row"><button type="button" class="btn primary" @click="installUpdate()"><Download :size="15" /> {{ updateState.error ? t('update.retry') : t('update.install') }}</button></div>
             <span v-if="isMac" class="update-note">{{ t('update.macNote') }}</span>
           </template>
         </div>
         <p v-if="updateState.error" class="message error" role="alert">{{ updateState.error }}</p>
+        <p v-if="!updateState.available && !updateState.upToDate && !updateState.error" class="card-hint update-hint">{{ t('update.checkHint') }}</p>
         <label class="update-auto"><input type="checkbox" v-model="autoCheck"> {{ t('update.auto') }}</label>
       </template>
       <template v-else>
@@ -90,7 +91,7 @@ import { t, locale, languages, setLocale, exportLanguageXml, importLanguageXml, 
 import { themeMode, setThemeMode, type ThemeMode } from '@/shared/theme'
 import * as ipc from '@/shared/ipc'
 import { collectFrontendInfo } from '@/shared/diagnostics'
-import { AUTO_CHECK_KEY, autoCheckEnabled, checkForUpdate, initUpdater, installUpdate, updateState } from '@/shared/updater'
+import { AUTO_CHECK_KEY, autoCheckEnabled, checkAndInstall, initUpdater, installUpdate, updateState } from '@/shared/updater'
 import { isMac } from '@/shared/platform'
 
 // 关于：当前版本，以及打开下载页面查看新版本
@@ -192,7 +193,8 @@ function removeCurrent() {
 .update-notes-title { color: var(--text-secondary); font-size: 0.78rem; }
 .update-notes { margin: 0; max-height: 9rem; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.78rem; line-height: 1.6; color: var(--text-secondary); }
 .update-note { color: var(--text-secondary); font-size: 0.78rem; line-height: 1.6; }
-.update-progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.update-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.update-hint { margin: 0.75rem 0 0; }
 .update-auto { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.875rem; font-size: 0.8125rem; color: var(--text-secondary); cursor: pointer; }
 .segmented { display: flex; gap: 0.25rem; padding: 0.25rem; max-width: 420px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .segment { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.5rem 0.25rem; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }

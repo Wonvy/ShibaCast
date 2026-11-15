@@ -28,6 +28,10 @@ image = "0.24"
 base64 = "0.21"
 percent-encoding = "2.3.2"
 tauri-plugin-updater = "~2.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+sha2 = "0.10"
+semver = "1"
+futures-util = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -64,6 +64,12 @@ export async function autoCheckForUpdate(): Promise<UpdateInfo | null> {
   return found
 }
 
+/** 用户点了“检查更新”：查到新版本就直接开始下载安装，不用再点一次。 */
+export async function checkAndInstall(): Promise<void> {
+  const found = await checkForUpdate()
+  if (found) await installUpdate()
+}
+
 /** 下载并安装新版本；成功后软件会自己重新启动，这个函数不会返回。 */
 export async function installUpdate(): Promise<void> {
   if (updateState.installing) return

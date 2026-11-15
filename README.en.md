@@ -172,14 +172,19 @@ The repository includes a GitHub Actions workflow (`.github/workflows/build.yml`
 
 ### Online updates
 
-The app can check for updates, download and install them from Settings > General > About. This has to be set up first; until then the app only offers "Open the download page". To enable it:
+Click "Check for updates" in Settings > General > About: when a new version is found it is downloaded (with a progress bar), installed, and the app restarts. The app also checks when it starts and shows a notice in the status bar.
+
+**Requirement: the releases page must be publicly reachable.** The app reads version information and downloads installers from the GitHub releases page, which a private repository does not serve.
+
+The default method needs no extra setup: the app downloads the installer for this system, checks its size and the SHA-256 fingerprint published on the releases page, then runs the installer (Windows) or replaces the application (macOS).
+
+For a stronger guarantee (a tampered releases page still cannot install a fake update), enable signed update packages:
 
 1. Generate an update signing key (you will be asked to set a password): `npm run tauri signer generate -- -w ~/.tauri/shibacast.key`
 2. Put the public key (the contents of `~/.tauri/shibacast.key.pub`) into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
-3. In the GitHub repository, under Settings > Secrets and variables > Actions, add two secrets: `TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/shibacast.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password from step 1).
-4. The releases page must be publicly reachable: the app reads update information from `https://github.com/<repo>/releases/latest/download/latest.json`, which a private repository does not serve.
+3. In the GitHub repository, under Settings > Secrets and variables > Actions, add two secrets: `TAURI_SIGNING_PRIVATE_KEY` (the contents of the private key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password from step 1).
 
-After that, every tag push also produces signed update packages and `latest.json`. Keep the private key safe: if it is lost, installed copies can no longer update to new versions online.
+After that, every tag push also produces signed update packages and `latest.json`, and the app switches to signature-verified updates. Keep the private key safe: if it is lost, installed copies can no longer update online.
 
 ## Tech stack
 

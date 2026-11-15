@@ -786,4 +786,7 @@ export default {
   "update.macNote": "更新后需要在系统设置里重新允许“屏幕录制”和“输入监控”。",
   "update.statusAvailable": "发现新版本 {version}，可以在线更新",
   "update.statusAction": "查看更新",
+  "update.retry": "重试",
+  "update.preparing": "正在准备下载…",
+  "update.checkHint": "发现新版本后会自动下载并安装，完成后软件会重新启动。",
 } as Record<string, string>

@@ -786,4 +786,7 @@ export default {
   "update.macNote": "After updating you need to allow Screen Recording and Input Monitoring again in System Settings.",
   "update.statusAvailable": "Version {version} is available",
   "update.statusAction": "View update",
+  "update.retry": "Try again",
+  "update.preparing": "Preparing the download…",
+  "update.checkHint": "When a new version is found it is downloaded and installed automatically, and the app restarts.",
 } as Record<string, string>

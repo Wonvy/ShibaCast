@@ -170,14 +170,19 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ### 在线更新
 
-软件可以在“设置 > 通用 > 关于”里检查更新、下载并自动安装。它需要先配置好，没有配置时界面只提供“打开下载页面”。启用步骤：
+在“设置 > 通用 > 关于”里点“检查更新”：发现新版本后会自动下载（带进度条）、安装并重新启动。软件启动时也会自动检查，有新版本时在底部状态栏提示。
+
+**前提：发布页必须能被公开访问。** 软件是从 GitHub 的发布页读取版本信息和下载安装包的，私有仓库读不到。
+
+默认方式不需要额外配置：软件下载这个系统的安装包，核对文件大小和发布页给出的 SHA-256 指纹，然后运行安装程序（Windows）或替换应用程序（macOS）。
+
+如果想要更强的保证（即使发布页被人篡改也装不上假的更新），可以启用带签名的更新包：
 
 1. 生成更新签名密钥（会让你设一个密码）：`npm run tauri signer generate -- -w ~/.tauri/shibacast.key`
 2. 把生成的公钥（`~/.tauri/shibacast.key.pub` 的内容）填到 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。
-3. 在 GitHub 仓库的 Settings > Secrets and variables > Actions 里添加两个 Secret：`TAURI_SIGNING_PRIVATE_KEY`（私钥文件 `~/.tauri/shibacast.key` 的内容）和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（第 1 步设的密码）。
-4. 发布页必须能被公开访问：软件是从 `https://github.com/<仓库>/releases/latest/download/latest.json` 读取更新信息的，私有仓库读不到。
+3. 在 GitHub 仓库的 Settings > Secrets and variables > Actions 里添加两个 Secret：`TAURI_SIGNING_PRIVATE_KEY`（私钥文件的内容）和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（第 1 步设的密码）。
 
-之后每次推送标签，构建流程会同时生成带签名的更新包和 `latest.json`。私钥要妥善保管：丢了之后，已安装的旧版本就无法再在线更新到新版本。
+之后每次推送标签，构建流程会同时生成带签名的更新包和 `latest.json`，软件改用验签的方式更新。私钥要妥善保管：丢了之后，已安装的旧版本就无法再在线更新。
 
 ## 技术栈
 
