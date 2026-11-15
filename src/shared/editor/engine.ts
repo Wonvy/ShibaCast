@@ -1,5 +1,5 @@
-import { clamp, makeId, normalizeMouseEvents, validateProject, defaultClickEffects } from './model'
-import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle } from './model'
+import { clamp, makeId, normalizeMouseEvents, validateProject, defaultClickEffects, KEY_HINT_SCALE_MAX, KEY_HINT_SCALE_MIN } from './model'
+import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle, KeyHintLayout } from './model'
 export * from './model'
 const pointerImages = new Map<string, HTMLImageElement>()
 export async function prepareCursorImages(project: EditorProject): Promise<void> {
@@ -449,9 +449,11 @@ export function sampleFrame(project: EditorProject, time: number): FrameState {
   const recorded = recordedCursor(project, t)
   const pressed = new Set<string>()
   let lastDown = -Infinity
+  // 当前提示属于哪一次按键：最近一次“新按下”的键（按住不放产生的重复按下不算）
+  let keyOwner: string | undefined
   for (const e of project.originalKeys) {
     if (e.time > t) break
-    if (e.isDown) { pressed.add(e.key); lastDown = e.time } else {
+    if (e.isDown) { if (!pressed.has(e.key)) keyOwner = e.id; pressed.add(e.key); lastDown = e.time } else {
       pressed.delete(e.key)
       // Older hooks could label a keydown as a chord and its release as the physical key.
       for (const key of pressed) if (key.endsWith(`+${e.key}`)) pressed.delete(key)
@@ -463,7 +465,7 @@ export function sampleFrame(project: EditorProject, time: number): FrameState {
     cursor: { x: clamp(pointer.x), y: clamp(pointer.y), visible: project.cursor.visible && (project.cursor.shape !== 'system' || recorded.image?.visible !== false), state: recorded.state, image: recorded.image },
     camera: project.trackVisibility?.cameras === false ? fullCamera : cameraPosition(project.cameras, t, project.source.duration),
     clicks: project.trackVisibility?.clicks === false ? [] : project.clicks.filter(c => c.enabled && c.time <= t && t - c.time <= (project.cursor.clickEffects ?? defaultClickEffects())[c.button === 'right' ? 'right' : 'left'].duration),
-    keys: project.cursor.keyHints ? keys : [], annotations: project.trackVisibility?.annotations === false ? [] : project.annotations.filter(a => a.enabled && a.start <= t && t < a.end),
+    keys: project.cursor.keyHints ? keys : [], keyOwner: keys.length ? keyOwner : undefined, annotations: project.trackVisibility?.annotations === false ? [] : project.annotations.filter(a => a.enabled && a.start <= t && t < a.end),
   }
 }
 
@@ -516,20 +518,81 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
     ctx.restore()
   }
   for (const note of frame.annotations) drawAnnotation(ctx, note, display(note), width)
-  drawShortcutHint(ctx, frame.keys, project.cursor.keyHintStyle ?? 'dark', width, height)
+  const hint = resolveKeyHint(project, frame.keyOwner)
+  drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout)
   ctx.restore()
 }
 
-/** Used by video preview, exported frames, and the style picker samples. */
-export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], style: ShortcutStyle, width: number, height: number): void {
+/** 某一次按键的快捷键提示实际用什么样式、放在哪里：它自己的单独设置优先，其余沿用全局设置。 */
+export function resolveKeyHint(project: EditorProject, keyOwner?: string): { style: ShortcutStyle; layout?: KeyHintLayout } {
+  const override = keyOwner ? project.keyHintOverrides?.[keyOwner] : undefined, base = project.cursor.keyHintLayout
+  const style = override?.style ?? project.cursor.keyHintStyle ?? 'dark'
+  if (!base && override?.x === undefined && override?.y === undefined && override?.scale === undefined) return { style }
+  const fallback = base ?? DEFAULT_KEY_HINT_LAYOUT
+  return { style, layout: { x: override?.x ?? fallback.x, y: override?.y ?? fallback.y, scale: override?.scale ?? fallback.scale } }
+}
+/** 默认位置：底部居中，离底边 24/1080。 */
+export const DEFAULT_KEY_HINT_LAYOUT: KeyHintLayout = { x: 0.5, y: 1 - 24 / 1080, scale: 1 }
+
+/** 各种快捷键提示样式的画法。caps 为 true 时每个键单独画一个键帽，否则整行画成一个胶囊。 */
+interface HintLook {
+  caps: boolean
+  /** 底色；函数形式用来画渐变。null 表示不画底。 */
+  fill: string | null | ((ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => CanvasGradient)
+  stroke?: string; strokeWidth?: number; text: string
+  /** 圆角：'pill' 为半圆两端，数字是相对 1920 宽画面的像素。 */
+  radius: 'pill' | number
+  /** 外发光 / 投影的颜色和大小 */
+  glow?: string; glowBlur?: number; glowOffsetY?: number
+  /** 键帽下方的“厚度”颜色，画出立体感 */
+  depth?: string
+  /** 文字自己的投影（没有底色时保证看得清） */
+  textShadow?: boolean
+  /** 键帽之间加号的颜色 */
+  plus?: string
+}
+const gradient = (stops: string[], vertical = false) => (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
+  const fill = vertical ? ctx.createLinearGradient(0, y, 0, y + h) : ctx.createLinearGradient(x, 0, x + w, 0)
+  stops.forEach((color, index) => fill.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color))
+  return fill
+}
+const HINT_LOOKS: Record<ShortcutStyle, HintLook> = {
+  dark: { caps: false, fill: '#111827e8', text: '#ffffff', radius: 'pill' },
+  minimal: { caps: false, fill: null, text: '#ffffff', radius: 'pill', textShadow: true },
+  'keycaps-dark': { caps: true, fill: '#252b35', stroke: '#626e80', text: '#f5f7fb', radius: 5 },
+  'keycaps-light': { caps: true, fill: '#f4f6f9', stroke: '#b8c2cf', text: '#202936', radius: 5 },
+  // 半透明玻璃：浅色描边，底下的画面隐约可见
+  glass: { caps: false, fill: gradient(['#ffffff38', '#ffffff1c'], true), stroke: '#ffffff8c', strokeWidth: 1.5, text: '#ffffff', radius: 14, glow: '#00000066', glowBlur: 18, glowOffsetY: 4, textShadow: true },
+  // 紫到蓝的渐变胶囊
+  gradient: { caps: false, fill: gradient(['#7c5cff', '#3aa0ff']), text: '#ffffff', radius: 'pill', glow: '#3a5bff73', glowBlur: 22, glowOffsetY: 6 },
+  // 深色底配青色发光描边
+  neon: { caps: false, fill: '#0b0f1ae0', stroke: '#35f0d0', strokeWidth: 2, text: '#d8fff7', radius: 12, glow: '#35f0d0b3', glowBlur: 18 },
+  // 立体键帽：下方有一层更深的“厚度”
+  'keycaps-3d': { caps: true, fill: gradient(['#ffffff', '#e4e8ee'], true), stroke: '#c3cad4', text: '#1f2733', radius: 8, depth: '#9aa4b2', glow: '#00000059', glowBlur: 10, glowOffsetY: 3 },
+  // 品牌橙色键帽
+  'keycaps-accent': { caps: true, fill: gradient(['#ffb65c', '#f29a38'], true), text: '#2a1a05', radius: 8, depth: '#b86a14', glow: '#00000059', glowBlur: 10, glowOffsetY: 3 },
+  // 白色描边的半透明键帽
+  outline: { caps: true, fill: '#00000059', stroke: '#ffffff', strokeWidth: 2, text: '#ffffff', radius: 8, textShadow: true },
+}
+
+/**
+ * Used by video preview, exported frames, and the style picker samples.
+ * `layout` 省略时放在默认位置（底部居中）。返回提示占的矩形（画布像素），没有按键时返回 null；
+ * `measureOnly` 为 true 时只计算位置不画。
+ */
+export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], style: ShortcutStyle, width: number, height: number,
+  layout?: KeyHintLayout, measureOnly = false): { x: number; y: number; width: number; height: number } | null {
   const tokens = [...new Set(keys.flatMap(key => formatShortcut(key).split(' + ')).filter(Boolean))]
-  if (!tokens.length) return
+  if (!tokens.length) return null
+  const look = HINT_LOOKS[style] ?? HINT_LOOKS.dark, caps = look.caps
   ctx.save()
-  const scale = width / 1920, font = Math.max(12, 24 * scale), padding = Math.max(8, 18 * scale)
-  const boxH = Math.max(28, 48 * scale), gap = Math.max(4, 8 * scale), margin = Math.max(8, 24 * scale)
-  const available = Math.max(20, width - margin * 2), caps = style === 'keycaps-dark' || style === 'keycaps-light'
+  const unit = width / 1920, scale = unit * clamp(layout?.scale ?? 1, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX)
+  const font = Math.max(12, 24 * scale), padding = Math.max(8, 18 * scale)
+  const boxH = Math.max(28, 48 * scale), gap = Math.max(4, 8 * scale), margin = Math.max(8, 24 * unit)
+  const depth = look.depth ? Math.max(2, 5 * scale) : 0
+  const available = Math.max(20, width - margin * 2)
   ctx.font = `600 ${font}px "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  const capWidth = (text: string) => Math.min(available, ctx.measureText(text).width + padding * 2)
+  const capWidth = (text: string) => Math.min(available, Math.max(boxH, ctx.measureText(text).width + padding * 2))
   const plusWidth = ctx.measureText('+').width + gap * 2
   const rowWidth = (row: string[]) => caps ? row.reduce((sum, token) => sum + capWidth(token), 0) + Math.max(0, row.length - 1) * plusWidth
     : Math.min(available, ctx.measureText(row.join(' + ')).width + padding * 2)
@@ -540,34 +603,52 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
       : ctx.measureText(candidate.join(' + ')).width + padding * 2
     if (row.length && natural > available) rows.push([token]); else row.push(token)
   }
-  const top = Math.max(0, height - margin - rows.length * boxH - (rows.length - 1) * gap)
-  const roundedBox = (x: number, y: number, w: number, radius: number, fill: string, stroke?: string) => {
-    ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius); ctx.fillStyle = fill; ctx.fill()
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1, scale); ctx.stroke() }
+  const blockW = Math.max(...rows.map(rowWidth)), blockH = rows.length * boxH + (rows.length - 1) * gap + depth
+  // 位置：默认底部居中；自定义位置时保证整块留在画面里
+  const edge = Math.max(2, 4 * unit)
+  const centerX = layout ? clamp(layout.x * width, Math.min(width / 2, blockW / 2 + edge), Math.max(width / 2, width - blockW / 2 - edge)) : width / 2
+  const top = layout ? clamp(layout.y * height - blockH, Math.min(edge, Math.max(0, height - blockH)), Math.max(0, height - blockH - edge))
+    : Math.max(0, height - margin - blockH)
+  const rect = { x: centerX - blockW / 2, y: top, width: blockW, height: blockH }
+  if (measureOnly) { ctx.restore(); return rect }
+  const radius = (h: number) => look.radius === 'pill' ? h / 2 : Math.min(h / 2, Math.max(3, look.radius * scale))
+  const box = (x: number, y: number, w: number) => {
+    if (look.depth) { ctx.beginPath(); ctx.roundRect(x, y + depth, w, boxH, radius(boxH)); ctx.fillStyle = look.depth; ctx.fill() }
+    if (look.fill === null) return
+    // 路径不属于 save / restore 保存的状态：填充（带投影）和描边共用同一条路径
+    ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius(boxH))
+    ctx.fillStyle = typeof look.fill === 'function' ? look.fill(ctx, x, y, w, boxH) : look.fill
+    if (look.glow) {
+      ctx.save(); ctx.shadowColor = look.glow; ctx.shadowBlur = (look.glowBlur ?? 12) * scale; ctx.shadowOffsetY = (look.glowOffsetY ?? 0) * scale
+      ctx.fill(); ctx.restore()
+    } else ctx.fill()
+    if (look.stroke) { ctx.strokeStyle = look.stroke; ctx.lineWidth = Math.max(1, (look.strokeWidth ?? 1) * scale); ctx.stroke() }
+  }
+  const label = (text: string, x: number, y: number, maxWidth: number) => {
+    ctx.save(); ctx.fillStyle = look.text
+    if (look.textShadow) { ctx.shadowColor = '#000000'; ctx.shadowBlur = Math.max(3, 5 * scale); ctx.shadowOffsetY = Math.max(1, scale) }
+    ctx.fillText(text, x, y, Math.max(1, maxWidth)); ctx.restore()
   }
   rows.forEach((row, line) => {
     const y = top + line * (boxH + gap), total = rowWidth(row)
     if (!caps) {
-      if (style === 'dark') roundedBox((width - total) / 2, y, total, boxH / 2, '#111827e8')
-      ctx.fillStyle = '#ffffff'
-      if (style === 'minimal') { ctx.shadowColor = '#000000'; ctx.shadowBlur = Math.max(3, 5 * scale); ctx.shadowOffsetY = Math.max(1, scale) }
-      ctx.fillText(row.join(' + '), width / 2, y + boxH / 2, Math.max(1, available - padding * 2))
+      box(centerX - total / 2, y, total)
+      label(row.join(' + '), centerX, y + boxH / 2, available - padding * 2)
     } else {
-      const light = style === 'keycaps-light'
-      let x = (width - total) / 2
+      let x = centerX - total / 2
       row.forEach((token, index) => {
         if (index) {
-          ctx.save(); ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#000000bb'; ctx.shadowBlur = Math.max(2, 3 * scale)
+          ctx.save(); ctx.fillStyle = look.plus ?? '#ffffff'; ctx.shadowColor = '#000000bb'; ctx.shadowBlur = Math.max(2, 3 * scale)
           ctx.fillText('+', x + plusWidth / 2, y + boxH / 2); ctx.restore(); x += plusWidth
         }
         const w = capWidth(token)
-        roundedBox(x, y, w, Math.max(3, 5 * scale), light ? '#f4f6f9' : '#252b35', light ? '#b8c2cf' : '#626e80')
-        ctx.fillStyle = light ? '#202936' : '#f5f7fb'
-        ctx.fillText(token, x + w / 2, y + boxH / 2, Math.max(1, w - padding * 2)); x += w
+        box(x, y, w)
+        label(token, x + w / 2, y + boxH / 2, w - padding * 2); x += w
       })
     }
   })
   ctx.restore()
+  return rect
 }
 
 function drawAnnotation(ctx: CanvasRenderingContext2D, note: AnnotationClip, at: Point, width: number) {

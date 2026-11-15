@@ -1,6 +1,12 @@
 export type Easing = 'linear' | 'easeInOut' | 'easeOut' | 'spring'
 export type Origin = 'auto' | 'manual'
-export type ShortcutStyle = 'dark' | 'keycaps-dark' | 'keycaps-light' | 'minimal'
+export type ShortcutStyle = 'dark' | 'keycaps-dark' | 'keycaps-light' | 'minimal' | 'glass' | 'gradient' | 'neon' | 'keycaps-3d' | 'keycaps-accent' | 'outline'
+export const SHORTCUT_STYLES: ShortcutStyle[] = ['dark', 'keycaps-dark', 'keycaps-light', 'minimal', 'glass', 'gradient', 'neon', 'keycaps-3d', 'keycaps-accent', 'outline']
+/** 快捷键提示在画面里的位置和大小：x 是水平中心、y 是底边（都是 0–1 的比例），scale 是相对默认大小的倍数。 */
+export interface KeyHintLayout { x: number; y: number; scale: number }
+export const KEY_HINT_SCALE_MIN = 0.4, KEY_HINT_SCALE_MAX = 3
+/** 单个快捷键的单独设置；没有填的项沿用全局设置。 */
+export interface KeyHintOverride { x?: number; y?: number; scale?: number; style?: ShortcutStyle }
 export interface Point { x: number; y: number }
 export interface MediaSource {
   path: string; width: number; height: number; duration: number; fps: number; cursorBaked: boolean
@@ -52,9 +58,13 @@ export interface EditorProject {
     shadow: boolean; ripple: boolean; keyHints: boolean
     clickEffects?: Record<'left' | 'right', ClickEffect>
     keyHintStyle?: ShortcutStyle
+    /** 快捷键提示的位置和大小；没有时用默认位置（底部居中）。 */
+    keyHintLayout?: KeyHintLayout
   }
   clicks: ClickClip[]; motions: MotionClip[]; cameras: CameraClip[]; annotations: AnnotationClip[]
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
+  /** 个别快捷键的单独位置、大小和样式（键是这次按键的按下事件 id）。 */
+  keyHintOverrides?: Record<string, KeyHintOverride>
   /** 裁剪开头和结尾：只保留源视频里 [start, end] 这一段（秒）。没有这个字段表示保留整段。 */
   trim?: { start: number; end: number }
   /** 从中间剪掉的片段（源视频时间，秒）。时间轴仍按源视频的时间排布，被剪掉的部分在预览和导出时跳过。 */
@@ -66,6 +76,8 @@ export interface EditorProject {
 export interface FrameState {
   cursor: Point & { visible: boolean; state?: string; image?: CursorSnapshot }; camera: Point & { zoom: number }
   clicks: ClickClip[]; keys: string[]; annotations: AnnotationClip[]
+  /** 当前显示的快捷键提示属于哪一次按键（按下事件的 id），用来查它的单独设置。 */
+  keyOwner?: string
 }
 
 export const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n))
@@ -125,6 +137,7 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 // 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
 const VALIDATION_LABELS_EN: Record<string, string> = {
   '裁剪范围': 'trim range',
+  '快捷键位置': 'shortcut hint position',
   '剪掉的片段': 'removed section',
   '音量设置': 'volume setting',
   '颜色': 'color',
@@ -276,7 +289,22 @@ export function validateProject(value: unknown): EditorProject {
   finite(p.cursor.size, 4, 256, '鼠标大小'); color(p.cursor.color)
   oneOf(p.cursor.shape, ['system', 'arrow', 'circle', 'crosshair'], '鼠标外观')
   for (const key of ['visible', 'shadow', 'ripple', 'keyHints'] as const) boolean(p.cursor[key], key)
-  if (p.cursor.keyHintStyle !== undefined) oneOf(p.cursor.keyHintStyle, ['dark', 'keycaps-dark', 'keycaps-light', 'minimal'], '快捷键风格')
+  if (p.cursor.keyHintStyle !== undefined) oneOf(p.cursor.keyHintStyle, SHORTCUT_STYLES, '快捷键风格')
+  if (p.cursor.keyHintLayout !== undefined) {
+    if (!p.cursor.keyHintLayout) fail('快捷键位置')
+    finite(p.cursor.keyHintLayout.x, 0, 1, '快捷键位置'); finite(p.cursor.keyHintLayout.y, 0, 1, '快捷键位置')
+    finite(p.cursor.keyHintLayout.scale, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, '快捷键位置')
+  }
+  if (p.keyHintOverrides !== undefined) {
+    if (!p.keyHintOverrides || typeof p.keyHintOverrides !== 'object' || Array.isArray(p.keyHintOverrides) || Object.keys(p.keyHintOverrides).length > 100000) fail('快捷键位置')
+    for (const override of Object.values(p.keyHintOverrides)) {
+      if (!override) fail('快捷键位置')
+      if (override.x !== undefined) finite(override.x, 0, 1, '快捷键位置')
+      if (override.y !== undefined) finite(override.y, 0, 1, '快捷键位置')
+      if (override.scale !== undefined) finite(override.scale, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, '快捷键位置')
+      if (override.style !== undefined) oneOf(override.style, SHORTCUT_STYLES, '快捷键风格')
+    }
+  }
   if (p.cursor.clickEffects) for (const side of ['left', 'right'] as const) {
     const e = p.cursor.clickEffects[side]; if (!e) fail('点击效果')
     boolean(e.enabled, '点击效果开关'); color(e.color); oneOf(e.style, ['ring', 'filled', 'pulse'], '点击效果样式')

@@ -33,6 +33,7 @@
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
               <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" />
               <div v-if="selectionBox" class="selection-box" :style="selectionBox" />
+              <div v-if="keyHintEditing && keyHintBox" class="key-hint-box" :style="keyHintBox" role="button" tabindex="0" :aria-label="t('editor.keyHintBox')" :title="t('editor.keyHintBox')" @pointerdown.stop.prevent="dragKeyHint" @wheel.prevent="wheelKeyHint" @keydown="nudgeKeyHint"><i class="key-hint-handle" role="button" :aria-label="t('editor.keyHintResize')" :title="t('editor.keyHintResize')" @pointerdown.stop.prevent="scaleKeyHint" /></div>
               <div v-if="cameraEditing && cropBoxStyle" class="camera-crop-overlay">
                 <div class="camera-crop-region" :style="cropBoxStyle" role="button" tabindex="0" :aria-label="t('editor.moveTheCropFrame')" :title="t('editor.dragToMoveTheFrame')" @wheel="clipWheel($event, 'cameras', cameraEditing.id)" @pointerdown.stop.prevent="cropDown($event, 'move')" @keydown="cropKey($event, 'move')">
                   <button v-for="corner in cropCorners" :key="corner.handle" class="crop-handle" :class="corner.handle" :aria-label="t('editor.resizeCropCorner', { corner: corner.label })" :title="t('editor.dragCropCorner', { corner: corner.label })" @pointerdown.stop.prevent="cropDown($event, corner.handle)" @keydown="cropKey($event, corner.handle)" />
@@ -113,11 +114,15 @@
             
             <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
             <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
-              <button v-for="style in shortcutStyles" :key="style.value" class="shortcut-style-card" :class="{ active: (project.cursor.keyHintStyle || 'dark') === style.value }" :aria-label="style.label" :aria-pressed="(project.cursor.keyHintStyle || 'dark') === style.value" @click="chooseShortcutStyle(style.value)">
+              <button v-for="style in shortcutStyles" :key="style.value" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)">
                 <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
-                <span>{{ style.label }}<Check v-if="(project.cursor.keyHintStyle || 'dark') === style.value" :size="13" /></span>
+                <span>{{ style.label }}<Check v-if="activeKeyStyle === style.value" :size="13" /></span>
               </button>
             </div>
+            <p class="key-hint-target" role="status">{{ selectedKeyIds.length ? t('editor.keyHintTargetSelected', { count: selectedKeyIds.length }) : t('editor.keyHintTargetAll') }}</p>
+            <ParameterBar :label="t('editor.keyHintSize')" :range-label="t('editor.keyHintSizeLabel')" unit="%" v-model="keyHintScalePercent" :min="KEY_HINT_SCALE_MIN * 100" :max="KEY_HINT_SCALE_MAX * 100" step="5" @focus="remember" />
+            <button class="key-hint-reset" :disabled="exporting" @click="resetKeyHint">{{ t('editor.keyHintReset') }}</button>
+            <p class="draft-note">{{ t('editor.keyHintHelp') }}</p>
           </div>
         </aside>
       </div>
@@ -147,7 +152,7 @@
         <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" :title="t('editor.dragOnEmptySpaceTo')" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel"><div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
 
           <div v-for="row in rows" :key="row.kind" :data-track="row.kind" class="track" :class="[row.kind, { 'track-disabled': !trackEnabled(row.kind) }]" :style="{ height: `${trackHeight(row.kind)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="t('editor.toggleTrackEffect', { action: trackEnabled(row.kind) ? t('editor.hide') : t('editor.show'), name: row.name })" :title="`${row.name} · ${trackEnabled(row.kind) ? t('editor.onClickToTurnOff') : t('editor.offClickToTurnOn')}`" :aria-pressed="trackEnabled(row.kind)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleTrack(row.kind)"><component :is="trackIcons[row.kind]" :size="14" /><span>{{ row.name }}</span></button><div class="track-content">
-            <button v-for="item in row.items" :key="item.id" class="timeline-clip" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
+            <button v-for="item in row.items" :key="item.id" class="timeline-clip" @contextmenu.prevent.stop="openKeyMenu($event, row.kind, item.id)" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
               <i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle left" @pointerdown.stop="clipDown($event, row.kind, item.id, 'start')" /><span><MoveRight v-if="row.kind === 'motions'" :size="14" /><template v-else>{{ item.label }}</template></span><i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle right" @pointerdown.stop="clipDown($event, row.kind, item.id, 'end')" />
             </button><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" :title="t('editor.dragResizeTrack', { name: row.name })" @pointerdown.stop="resizeTrack($event, row.kind)" @dblclick="resetTrackHeight(row.kind)" @keydown.up.prevent="setTrackHeight(row.kind, trackHeight(row.kind) - 4)" @keydown.down.prevent="setTrackHeight(row.kind, trackHeight(row.kind) + 4)" /></div>
           <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': '#67bba6' }" :aria-label="t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })" :title="`${t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })} · ${t('editor.audioPreviewNote')}`" :aria-pressed="!audioSetting(audio.index).muted" :disabled="exporting" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="setAudio(audio.index, { muted: !audioSetting(audio.index).muted })"><VolumeX v-if="audioSetting(audio.index).muted" :size="14" /><AudioLines v-else :size="14" /><span>{{ audio.label }}</span></button><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :class="{ muted: audioSetting(audio.index).muted }" :title="t('editor.audioTrackTip', { label: audio.label, duration: clock(duration), index: audio.index + 1 })"><AudioLines :size="13" /><span>{{ audio.label }}</span><label class="audio-volume" :title="t('editor.audioPreviewNote')" @pointerdown.stop><input type="range" v-range-style min="0" max="200" step="5" :aria-label="t('editor.audioVolume', { label: audio.label })" :value="Math.round(audioSetting(audio.index).volume * 100)" :disabled="exporting || audioSetting(audio.index).muted" @pointerdown="remember" @input="setAudio(audio.index, { volume: Number(($event.target as HTMLInputElement).value) / 100 }, false)"><output>{{ Math.round(audioSetting(audio.index).volume * 100) }}%</output></label></div><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: audio.label })" aria-orientation="horizontal" :title="t('editor.dragToResizeTheAudio')" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
@@ -170,6 +175,11 @@
       <button class="status-shortcuts" :title="t('editor.shortcutList')" :aria-label="t('editor.shortcutList')" aria-haspopup="dialog" @click="shortcutHelp = true"><Keyboard :size="13" />{{ t('editor.shortcuts') }}</button>
     </footer>
     <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" :aria-label="t('editor.screenTrackPreview')" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">{{ t('editor.loadingFrame') }}</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
+    <Teleport to="body"><div v-if="keyMenu" class="editor-context-backdrop" @pointerdown="keyMenu = null" @contextmenu.prevent="keyMenu = null"><div class="editor-context-menu" role="menu" :aria-label="t('editor.keyMenu')" :style="{ left: `${keyMenu.x}px`, top: `${keyMenu.y}px` }" @pointerdown.stop>
+      <button role="menuitem" :disabled="selectedKeyIds.length < 2" @click="syncKeyHint('selected')">{{ t('editor.keyMenuSyncSelected', { count: selectedKeyIds.length }) }}</button>
+      <button role="menuitem" @click="syncKeyHint('all')">{{ t('editor.keyMenuSyncAll') }}</button>
+      <button role="menuitem" @click="syncKeyHint('reset')">{{ t('editor.keyMenuReset') }}</button>
+    </div></div></Teleport>
     <div v-if="shortcutHelp" class="editor-modal-backdrop" @click.self="shortcutHelp = false" @keydown.esc.stop="shortcutHelp = false"><div class="editor-modal shortcut-help" role="dialog" aria-modal="true" :aria-label="t('editor.shortcutList')">
       <h2>{{ t('editor.shortcutList') }}</h2>
       <dl><div v-for="row in shortcutRows" :key="row.label"><dt>{{ row.label }}</dt><dd><kbd v-for="key in row.keys" :key="key">{{ key }}</kbd></dd></div></dl>
@@ -194,8 +204,8 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
 import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
-import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
-import { clamp, makeId, validateProject, keptSegments, segmentsDuration, audioVolumes, setValidationLanguage, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
+import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle } from '@/shared/editor/engine'
+import { clamp, makeId, validateProject, keptSegments, segmentsDuration, audioVolumes, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
@@ -248,19 +258,140 @@ let timelineObserver: ResizeObserver | undefined
 const shortcutStyles: { value: ShortcutStyle; label: string }[] = [
   { value: 'dark', label: t('editor.darkPill') }, { value: 'keycaps-dark', label: t('editor.darkKeycaps') },
   { value: 'keycaps-light', label: t('editor.lightKeycaps') }, { value: 'minimal', label: t('editor.minimalText') },
+  { value: 'glass', label: t('editor.styleGlass') }, { value: 'gradient', label: t('editor.styleGradient') },
+  { value: 'neon', label: t('editor.styleNeon') }, { value: 'keycaps-3d', label: t('editor.styleKeycaps3d') },
+  { value: 'keycaps-accent', label: t('editor.styleKeycapsAccent') }, { value: 'outline', label: t('editor.styleOutline') },
 ]
 function chooseShortcutStyle(style: ShortcutStyle) {
-  if (!project.value || exporting.value || project.value.cursor.keyHintStyle === style) return
-  remember(); project.value.cursor.keyHintStyle = style; paint()
+  const p = project.value
+  if (!p || exporting.value || activeKeyStyle.value === style) return
+  remember()
+  // 选中了快捷键时只改选中的，否则改全部
+  if (selectedKeyIds.value.length) { const overrides = (p.keyHintOverrides ||= {}); for (const id of selectedKeyIds.value) overrides[id] = { ...overrides[id], style } }
+  else p.cursor.keyHintStyle = style
+  paint()
+}
+// ---------- 快捷键提示的位置和大小 ----------
+// 没有选中快捷键时调整的是全局设置；在时间轴上选中了某几个快捷键时，只调整它们自己的单独设置。
+const selectedKeyIds = computed(() => selectedItems.value.filter(item => item.kind === 'keys').map(item => item.id))
+/** 当前画面上显示的提示属于哪一次按键；没有按键时是选中的第一个快捷键。 */
+const shownKeyOwner = ref<string | undefined>()
+const keyHintOwner = computed(() => selectedKeyIds.value[0] ?? shownKeyOwner.value)
+const activeKeyStyle = computed(() => project.value ? resolveKeyHint(project.value, selectedKeyIds.value[0]).style : 'dark')
+const keyHintEditing = computed(() => !!project.value?.cursor.keyHints && tool.value === 'select' && !cropEditing.value && !exporting.value
+  && (inspector.value === 'keys' || selectedKeyIds.value.length > 0))
+/** 提示在预览画面里的位置（百分比），用来摆放可拖动的框。 */
+const keyHintBox = ref<{ left: string; top: string; width: string; height: string } | null>(null)
+function currentKeyHintLayout(): KeyHintLayout {
+  return project.value ? resolveKeyHint(project.value, keyHintOwner.value).layout ?? DEFAULT_KEY_HINT_LAYOUT : DEFAULT_KEY_HINT_LAYOUT
+}
+function applyKeyHint(patch: Partial<KeyHintLayout>) {
+  const p = project.value
+  if (!p) return
+  const next = { ...currentKeyHintLayout(), ...patch }
+  next.x = clamp(next.x); next.y = clamp(next.y); next.scale = clamp(next.scale, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX)
+  if (selectedKeyIds.value.length) { const overrides = (p.keyHintOverrides ||= {}); for (const id of selectedKeyIds.value) overrides[id] = { ...overrides[id], ...next } }
+  else p.cursor.keyHintLayout = next
+  paint()
+}
+function resetKeyHint() {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  if (selectedKeyIds.value.length) {
+    for (const id of selectedKeyIds.value) delete p.keyHintOverrides?.[id]
+    if (p.keyHintOverrides && !Object.keys(p.keyHintOverrides).length) delete p.keyHintOverrides
+  } else delete p.cursor.keyHintLayout
+  paint()
+}
+const keyHintScalePercent = computed({
+  get: () => { void project.value?.cursor.keyHintLayout; void project.value?.keyHintOverrides; return Math.round(currentKeyHintLayout().scale * 100) },
+  set: value => applyKeyHint({ scale: value / 100 }),
+})
+/** 在画完一帧之后调用：算出提示框的位置；当前没有按键时画一个半透明的示例，方便摆位置。 */
+function updateKeyHintBox(ctx: CanvasRenderingContext2D, p: EditorProject, width: number, height: number) {
+  if (!keyHintEditing.value) { keyHintBox.value = null; return }
+  const frame = sampleFrame(p, presentedTime.value)
+  shownKeyOwner.value = frame.keyOwner
+  const owner = frame.keys.length ? frame.keyOwner : keyHintOwner.value, hint = resolveKeyHint(p, owner)
+  let rect
+  if (frame.keys.length) rect = drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout, true)
+  else { ctx.save(); ctx.globalAlpha = .55; rect = drawShortcutHint(ctx, ['Ctrl+C'], hint.style, width, height, hint.layout); ctx.restore() }
+  keyHintBox.value = rect ? { left: `${rect.x / width * 100}%`, top: `${rect.y / height * 100}%`, width: `${rect.width / width * 100}%`, height: `${rect.height / height * 100}%` } : null
+}
+// 在挂载后才开始监听：这里引用的一些状态声明在后面
+onMounted(() => { watch(keyHintEditing, () => nextTick(paint)) })
+function dragKeyHint(e: PointerEvent) {
+  const frame = canvas.value?.getBoundingClientRect()
+  if (!frame || exporting.value) return
+  video.value?.pause(); remember()
+  const start = currentKeyHintLayout()
+  startPointerOperation(event => {
+    let x = start.x + (event.clientX - e.clientX) / frame.width
+    // 靠近水平居中时对齐到正中
+    if (!event.altKey && Math.abs(x - 0.5) < 0.012) x = 0.5
+    applyKeyHint({ x, y: start.y + (event.clientY - e.clientY) / frame.height })
+  })
+}
+function scaleKeyHint(e: PointerEvent) {
+  const box = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect()
+  if (!box || exporting.value) return
+  video.value?.pause(); remember()
+  // 以提示的底边中点为基准缩放（位置记录的就是这个点）
+  const anchor = { x: box.left + box.width / 2, y: box.bottom }, start = currentKeyHintLayout().scale
+  const reach = Math.max(8, Math.hypot(e.clientX - anchor.x, e.clientY - anchor.y))
+  startPointerOperation(event => applyKeyHint({ scale: start * Math.hypot(event.clientX - anchor.x, event.clientY - anchor.y) / reach }))
+}
+let lastKeyHintWheel = 0
+function wheelKeyHint(e: WheelEvent) {
+  if (exporting.value) return
+  // 连续滚动只记一步撤销
+  if (performance.now() - lastKeyHintWheel > 600) remember()
+  lastKeyHintWheel = performance.now()
+  applyKeyHint({ scale: currentKeyHintLayout().scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06) })
+}
+function nudgeKeyHint(e: KeyboardEvent) {
+  const step = e.shiftKey ? 0.05 : 0.01
+  const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  if (!move || exporting.value) return
+  e.preventDefault(); e.stopPropagation(); remember()
+  const layout = currentKeyHintLayout()
+  applyKeyHint({ x: layout.x + move[0], y: layout.y + move[1] })
+}
+// 时间轴上快捷键的右键菜单：把这一个的位置、大小和样式同步给其它快捷键
+const keyMenu = ref<{ x: number; y: number; id: string } | null>(null)
+function openKeyMenu(e: MouseEvent, kind: TrackKind, id: string) {
+  if (kind !== 'keys' || exporting.value) return
+  // 右键点的不在已选范围内时，先改成只选它
+  if (!isSelected(kind, id)) selectItem(kind, id)
+  keyMenu.value = { x: Math.min(e.clientX, window.innerWidth - 300), y: Math.min(e.clientY, window.innerHeight - 130), id }
+}
+function syncKeyHint(scope: 'selected' | 'all' | 'reset') {
+  const p = project.value, menu = keyMenu.value
+  keyMenu.value = null
+  if (!p || !menu || exporting.value) return
+  remember()
+  const source = resolveKeyHint(p, menu.id), layout = source.layout ?? DEFAULT_KEY_HINT_LAYOUT
+  if (scope === 'all') {
+    // 全部同步：直接变成全局设置，个别设置不再需要
+    p.cursor.keyHintLayout = { ...layout }; p.cursor.keyHintStyle = source.style; delete p.keyHintOverrides
+  } else if (scope === 'selected') {
+    const overrides = (p.keyHintOverrides ||= {})
+    for (const id of selectedKeyIds.value) overrides[id] = { ...layout, style: source.style }
+  } else {
+    for (const id of new Set([menu.id, ...selectedKeyIds.value])) delete p.keyHintOverrides?.[id]
+    if (p.keyHintOverrides && !Object.keys(p.keyHintOverrides).length) delete p.keyHintOverrides
+  }
+  paint()
 }
 function drawStyleSample(element: unknown, style: ShortcutStyle) {
   if (!(element instanceof HTMLCanvasElement)) return
   nextTick(() => {
     if (!element.isConnected) return
-    const width = Math.max(80, element.clientWidth), height = 88, dpr = window.devicePixelRatio || 1
+    const width = Math.max(80, element.clientWidth), height = 64, dpr = window.devicePixelRatio || 1
     element.width = Math.round(width * dpr); element.height = Math.round(height * dpr)
     const ctx = element.getContext('2d')
-    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); ctx.scale(1.6, 1.6); drawShortcutHint(ctx, ['Ctrl+C'], style, width / 1.6, height / 1.6) }
+    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); drawShortcutHint(ctx, ['Ctrl+C'], style, width, height, { x: 0.5, y: 0.74, scale: 1 }) }
   })
 }
 const clickEffectSides = [{ value: 'left' as const, label: t('editor.leftButton') }, { value: 'right' as const, label: t('editor.rightButton') }]
@@ -782,7 +913,7 @@ function paint() {
   const width = Math.round(p.source.width * scale), height = Math.round(p.source.height * scale)
   if (el.width !== width || el.height !== height) { el.width = width; el.height = height }
   const ctx = el.getContext('2d')
-  if (ctx) renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, presentedTime.value)
+  if (ctx) { renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, presentedTime.value); updateKeyHintBox(ctx, p, width, height) }
   const overview = overviewCanvas.value, camera = cameraEditing.value ? { x: cameraCropRect(cameraEditing.value).x + .5 / cameraEditing.value.zoom, y: cameraCropRect(cameraEditing.value).y + .5 / cameraEditing.value.zoom, zoom: cameraEditing.value.zoom } : sampleFrame(p, presentedTime.value).camera
   overviewZoom.value = camera.zoom
   if (overview && showOverview.value) {
@@ -1158,6 +1289,7 @@ async function runExport() {
 }
 function abortExport() { exportController?.abort() }
 function onKeydown(e: KeyboardEvent) {
+  if (keyMenu.value) { if (e.key === 'Escape') { e.preventDefault(); keyMenu.value = null } return }
   // 快捷键列表打开时，只响应 Esc 关闭
   if (shortcutHelp.value) { if (e.key === 'Escape') { e.preventDefault(); shortcutHelp.value = false } return }
   if ((e.target as HTMLElement).closest('input,textarea,select') || exporting.value || !project.value) return
@@ -1350,6 +1482,16 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .shortcut-help dd { margin: 0; display: flex; gap: 6px; flex-shrink: 0; }
 .shortcut-help .modal-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
 .shortcut-help kbd { padding: 2px 7px; border: 1px solid #4a4950; border-radius: 4px; background: #2b2a30; color: #e6e6ea; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.key-hint-box { position: absolute; box-sizing: border-box; border: 1px dashed #7ee0ff; background: #7ee0ff14; cursor: move; touch-action: none; z-index: 3; }
+.key-hint-box:focus-visible { outline: 2px solid #d3e7ff; outline-offset: 2px; }
+.key-hint-handle { position: absolute; right: -6px; bottom: -6px; width: 11px; height: 11px; box-sizing: border-box; border: 1px solid #172233; background: #7ee0ff; cursor: nwse-resize; }
+.key-hint-target { margin: 12px 0 6px; color: #9fd8ee; font-size: 12px; }
+.recording-editor .key-hint-reset { width: 100%; margin-top: 8px; min-height: 30px; font-size: 12px; }
+.editor-context-backdrop { position: fixed; inset: 0; z-index: 10000; }
+.editor-context-menu { position: fixed; min-width: 220px; max-width: 300px; padding: 4px; display: flex; flex-direction: column; border: 1px solid #45444b; border-radius: 6px; background: #26252b; box-shadow: 0 10px 30px #0009; }
+.editor-context-menu button { padding: 7px 10px; border: 0; border-radius: 4px; background: transparent; color: #e4e4e8; font-size: 12px; text-align: left; line-height: 1.4; cursor: pointer; }
+.editor-context-menu button:hover:not(:disabled), .editor-context-menu button:focus-visible { background: #3a3941; }
+.editor-context-menu button:disabled { color: #77767d; cursor: default; }
 .transport-trim { margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: rgba(111, 208, 140, .16); color: #8fdca6; font-size: 12px; }
 .recording-editor .preview-speed select { width: 62px; }
 .snap-guide { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1px dashed #7ee0ff; pointer-events: none; z-index: 6; }
@@ -1599,11 +1741,11 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 
 .inspector-tabs button{min-width:0}
 @container(max-width:330px){.inspector-tabs button{flex-direction:row;gap:0}.inspector-tabs button>span{display:none}}
-.shortcut-style-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:0}
+.shortcut-style-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:0}
 .recording-editor .shortcut-style-card{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:6px;min-width:0;border:0;background:#29282d;color:#b4b4b4;border-radius:3px}
 .recording-editor .shortcut-style-card.active{background:#2d3b4b;color:#c8e1ff;border:0}
 .recording-editor .shortcut-style-card:hover{background:#353a42}
-.shortcut-style-card canvas{display:block;width:100%;height:88px;object-fit:contain;pointer-events:none}
+.shortcut-style-card canvas{display:block;width:100%;height:64px;object-fit:contain;pointer-events:none}
 .recording-editor .shortcut-style-card>span{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px;font-size:12px;padding:4px 8px;white-space:normal;line-height:18px;color:inherit}
 @container(max-width:250px){.shortcut-style-grid{grid-template-columns:1fr}}
 

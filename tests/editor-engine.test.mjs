@@ -13,7 +13,7 @@ for (const name of ['model', 'engine']) {
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
   await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'"))
 }
-const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint } = await import(pathToFileURL(join(dir, 'engine.mjs')))
 const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
@@ -613,4 +613,47 @@ test('shortcut labels follow the platform the recording was made on', async () =
     assert.equal(formatShortcut('ControlLeft+A'), 'Ctrl + A')
   } finally { setShortcutPlatform(null) }
   assert.equal(formatShortcut('MetaLeft+C'), 'Win + C')
+})
+
+test('shortcut hints can be moved and scaled globally, and single key presses can override position, size and style', () => {
+  const p = createProject(media, [], [
+    { key: 'Ctrl+C', is_down: true, timestamp_ms: 1000 }, { key: 'Ctrl+C', is_down: false, timestamp_ms: 1800 },
+    { key: 'Ctrl+V', is_down: true, timestamp_ms: 4000 }, { key: 'Ctrl+V', is_down: false, timestamp_ms: 4500 },
+  ])
+  const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }) }, { get(object, key) { return key in object ? object[key] : () => {} } })
+  // 默认位置：底部居中；没有按键时不占位置
+  const normal = drawShortcutHint(ctx, ['Ctrl+C'], 'dark', 1920, 1080, undefined, true)
+  assert.equal(drawShortcutHint(ctx, [], 'dark', 1920, 1080, undefined, true), null)
+  approximately(normal.x + normal.width / 2, 960); approximately(normal.y + normal.height, 1080 - 24)
+  // 自定义位置：x 是水平中心，y 是底边；放大后尺寸成比例变大
+  const moved = drawShortcutHint(ctx, ['Ctrl+C'], 'dark', 1920, 1080, { x: 0.25, y: 0.5, scale: 2 }, true)
+  approximately(moved.x + moved.width / 2, 480); approximately(moved.y + moved.height, 540)
+  approximately(moved.height, normal.height * 2)
+  // 拖到画面外时整块留在画面里
+  const corner = drawShortcutHint(ctx, ['Ctrl+C'], 'dark', 1920, 1080, { x: 0, y: 0, scale: 1 }, true)
+  assert.ok(corner.x >= 0 && corner.y >= 0)
+  // 每次按键认得出自己：1.2 秒是第一次，4.2 秒是第二次
+  const first = sampleFrame(p, 1.2).keyOwner, second = sampleFrame(p, 4.2).keyOwner
+  assert.ok(first && second && first !== second)
+  assert.equal(sampleFrame(p, 3).keyOwner, undefined)
+  // 全局设置对所有按键生效；单个按键的设置只影响它自己，没填的项沿用全局
+  assert.deepEqual(resolveKeyHint(p, first), { style: 'dark' })
+  p.cursor.keyHintLayout = { x: 0.5, y: 0.9, scale: 1.5 }
+  p.keyHintOverrides = { [second]: { x: 0.2, style: 'neon' } }
+  assert.deepEqual(resolveKeyHint(p, first), { style: 'dark', layout: { x: 0.5, y: 0.9, scale: 1.5 } })
+  assert.deepEqual(resolveKeyHint(p, second), { style: 'neon', layout: { x: 0.2, y: 0.9, scale: 1.5 } })
+  assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
+  assert.throws(() => validateProject({ ...p, keyHintOverrides: { [second]: { scale: 99 } } }), /快捷键位置/)
+  // 新样式都能画出来，并且各不相同
+  const looks = ['glass', 'gradient', 'neon', 'keycaps-3d', 'keycaps-accent', 'outline'].map(style => {
+    const calls = []
+    const recorder = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }), createLinearGradient: () => ({ addColorStop() {} }) }, { get(object, key) {
+      if (key in object) return object[key]
+      return (...args) => calls.push([key, object.fillStyle, object.strokeStyle, object.shadowColor].join('|'))
+    } })
+    assert.ok(drawShortcutHint(recorder, ['Ctrl+C'], style, 1920, 1080))
+    assert.doesNotThrow(() => validateProject({ ...p, cursor: { ...p.cursor, keyHintStyle: style } }))
+    return calls.join(';')
+  })
+  assert.equal(new Set(looks).size, looks.length)
 })
