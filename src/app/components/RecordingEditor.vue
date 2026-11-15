@@ -1740,6 +1740,8 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 
 /* ---------- 界面打磨：与主窗口统一的圆角，窄面板下保留标签文字，快捷键标签不再被截断 ---------- */
 .recording-editor button, .recording-editor select, .recording-editor input:not([type=range]):not([type=checkbox]):not([type=color]) { border-radius: 6px; }
+/* 属性面板的选项卡、取景框和它的把手、“完成”按钮、框选矩形都是直角（上面的通用圆角规则不适用于它们） */
+.recording-editor .inspector-tabs > button, .recording-editor .camera-crop-region, .recording-editor .camera-crop-region > output, .recording-editor .camera-crop-region .crop-handle, .recording-editor .crop-done, .recording-editor .selection-box { border-radius: 0; }
 .recording-editor .primary { border-radius: 8px; }
 .navigation-panel, .preview-panel, .inspector, .timeline, .editor-modal > div, .empty-editor { border-radius: 10px; }
 /* 属性面板较窄时，图标下面仍然显示名称（之前只剩图标，看不出每个标签是什么） */

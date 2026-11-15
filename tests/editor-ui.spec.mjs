@@ -957,3 +957,22 @@ test('cut a middle section, adjust audio volume and mute, and open the shortcut 
   await expect(dialog).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('inspector tabs and the framing box have square corners, and the browser context menu is suppressed', async ({ page }) => {
+  const errors = await launchEditor(page)
+  const radius = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).borderTopLeftRadius)
+  expect(await radius('.inspector-tabs > button.active')).toBe('0px')
+  expect(await radius('.inspector-tabs > button:not(.active)')).toBe('0px')
+  // 右键：页面上任何位置都不弹网页自带的菜单；文字输入框保留系统菜单，方便复制粘贴
+  const prevented = selector => page.locator(selector).first().evaluate(element => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    element.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(await prevented('.preview-stage')).toBe(true)
+  expect(await prevented('.timeline')).toBe(true)
+  expect(await prevented('.editor-header')).toBe(true)
+  await page.evaluate(() => { const input = document.createElement('input'); input.type = 'text'; input.id = 'context-probe'; document.body.append(input) })
+  expect(await prevented('#context-probe')).toBe(false)
+  expect(errors).toEqual([])
+})

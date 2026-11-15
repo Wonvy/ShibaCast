@@ -23,6 +23,20 @@ export function installErrorLogging(): void {
     logToFile('error', `未处理的 Promise 错误: ${describe(event.reason)}`)
   })
   logToFile('info', `窗口已加载: ${location.pathname} · ${environmentSummary()}`)
+  disableBrowserContextMenu()
+}
+
+/**
+ * 不显示网页内核自带的右键菜单（返回、刷新、另存为、打印……）：这些对桌面软件没有意义，点“刷新”还会丢掉界面状态。
+ * 各窗口自己的右键菜单不受影响；可以输入文字的地方保留系统菜单，方便复制和粘贴。
+ */
+export function disableBrowserContextMenu(): void {
+  window.addEventListener('contextmenu', event => {
+    const target = event.target as HTMLElement | null
+    const editable = target?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]') as HTMLInputElement | null
+    const textField = !!editable && (editable.tagName !== 'INPUT' || ['text', 'search', 'url', 'email', 'password', 'number', 'tel', ''].includes(editable.type || ''))
+    if (!textField) event.preventDefault()
+  })
 }
 
 /** 当前窗口的显示环境，一行文字。 */
