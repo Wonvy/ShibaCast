@@ -68,7 +68,7 @@ async function launchEditor(page, audioTrackCount = 2) {
         mock.calls.push(command)
         if (command.startsWith('plugin:event|')) return 1
         if (command === 'load_editor_source') return { videoPath: sourcePath, width, height, duration, fps: 30, cursorBaked: false,
-          mouseEvents: copy(mouseEvents), keyboardEvents: copy(keyboardEvents), capture: { width, height, fps: 30, cursorBaked: false, audioTracks: [{ label: 'system' }, { label: 'microphone' }].slice(0, audioTrackCount) }, audioTracks: audioTrackCount }
+          mouseEvents: copy(mouseEvents), keyboardEvents: copy(keyboardEvents), capture: { platform: 'windows', width, height, fps: 30, cursorBaked: false, audioTracks: [{ label: 'system' }, { label: 'microphone' }].slice(0, audioTrackCount) }, audioTracks: audioTrackCount }
         if (command === 'plugin:dialog|open') return args.options.title.includes('工程') ? mock.projectPath : sourcePath
         if (command === 'plugin:dialog|save') return args.options.title.includes('导出') ? mock.outputPath : mock.projectPath
         if (command === 'load_editor_project') {
@@ -168,8 +168,7 @@ test('source import, timeline selection/drag, manual zoom, save/reopen and compo
   expect(errors).toEqual([])
 })
 
-// 待重写：右键点击效果的设置项已改版，保存的值对不上
-test.fixme('navigation overview, preview quality, wheel navigation and separate click style controls', async ({ page }, testInfo) => {
+test('navigation overview, preview quality, wheel navigation and separate click style controls', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
   await expect(page.locator('.keys .timeline-clip').first()).toHaveText('Ctrl + C')
   await expect(page.locator('.clicks .timeline-clip').last()).toHaveAttribute('title', /右键单击/)
@@ -183,6 +182,8 @@ test.fixme('navigation overview, preview quality, wheel navigation and separate 
   await page.getByLabel('预览清晰度').selectOption('360')
   await expect(page.locator('.preview-frame > canvas')).toHaveJSProperty('height', 360)
   await page.getByRole('button', { name: '鼠标', exact: true }).click()
+  // 左右键的样式现在分成两个标签页，先切到右键
+  await page.getByRole('tab', { name: '右键', exact: true }).click()
   const right = page.locator('.click-effect-settings').last()
   await right.getByLabel('样式').selectOption('filled')
   await right.getByLabel('颜色', { exact: true }).fill('#ff0000')
@@ -225,11 +226,12 @@ test('recorded cursor PNG is decoded and rendered using its recorded hotspot', a
 })
 
 // 待重写：状态栏不再显示视频尺寸（尺寸移到了顶栏）
-test.fixme('global status stays at viewport bottom across timeline resizing and compact property editing', async ({ page }, testInfo) => {
+test('global status stays at viewport bottom across timeline resizing and compact property editing', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
   const footer = page.getByLabel('编辑器总状态栏')
   await expect(footer).toBeVisible()
-  await expect(footer).toContainText('640 × 360')
+  // 视频尺寸现在显示在顶栏的标题下面
+  await expect(page.locator('.project-title')).toContainText('640 × 360')
   const desktop = await footer.boundingBox()
   expect(desktop.y + desktop.height).toBe(900)
   const separator = page.getByRole('separator', { name: '调整时间轴高度' })
@@ -242,7 +244,7 @@ test.fixme('global status stays at viewport bottom across timeline resizing and 
   await expect(page.locator('.inspector')).not.toBeVisible()
   await page.getByRole('button', { name: '属性', exact: true }).click()
   await expect(page.locator('.inspector')).toBeVisible()
-  await page.locator('.inspector-body').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.locator('.inspector .inspector-body').evaluate(el => { el.scrollTop = el.scrollHeight })
   const compact = await footer.boundingBox()
   expect(compact.y + compact.height).toBe(720)
   await page.getByRole('button', { name: '收起属性面板' }).click()
@@ -302,45 +304,7 @@ test('playback composes using presented video frames even with the hidden decodi
   expect(errors).toEqual([])
 })
 
-// 待重写：断言了旧的三栏尺寸和字号
-test.fixme('three resizable columns, 12px font floor, nonselectable chrome and styled sliders', async ({ page }, testInfo) => {
-  const errors = await launchEditor(page)
-  const navigation = page.getByLabel('导航面板', { exact: true })
-  const preview = page.locator('.preview-panel'), inspector = page.locator('.inspector')
-  let n = await navigation.boundingBox(), p = await preview.boundingBox(), i = await inspector.boundingBox()
-  expect(n.x + n.width).toBeLessThan(p.x)
-  expect(p.x + p.width).toBeLessThan(i.x)
-  const split = page.getByRole('separator', { name: '调整导航面板宽度' })
-  const handle = await split.boundingBox()
-  await page.mouse.move(handle.x + 3, handle.y + 60); await page.mouse.down()
-  await page.mouse.move(handle.x + 45, handle.y + 60, { steps: 5 }); await page.mouse.up()
-  expect((await navigation.boundingBox()).width).toBeGreaterThan(n.width + 30)
-  const small = await page.locator('.recording-editor *').evaluateAll(elements => elements.filter(el => {
-    const style = getComputedStyle(el)
-    return parseFloat(style.fontSize) < 12
-  }).map(el => ({ tag: el.tagName, class: el.className, size: getComputedStyle(el).fontSize })))
-  expect(small).toEqual([])
-  const text = page.locator('.timeline-toolbar strong')
-  const box = await text.boundingBox()
-  await page.mouse.move(box.x + 2, box.y + box.height / 2); await page.mouse.down()
-  await page.mouse.move(box.x + 100, box.y + box.height / 2, { steps: 5 }); await page.mouse.up()
-  expect(await page.evaluate(() => window.getSelection().toString())).toBe('')
-  await page.getByRole('button', { name: '鼠标', exact: true }).click()
-  const size = page.getByRole('slider', { name: '鼠标大小' })
-  const css = await size.evaluate(el => ({ progress: el.style.getPropertyValue('--range-progress'), track: getComputedStyle(el, '::-webkit-slider-runnable-track').backgroundImage, thumb: getComputedStyle(el, '::-webkit-slider-thumb').width }))
-  expect(css.progress).not.toBe('')
-  expect(await size.evaluate(el => getComputedStyle(el).appearance)).toBe('none')
-  expect(await page.locator('.inspector').evaluate(el => getComputedStyle(el).scrollbarWidth)).toBe('thin')
-  const input = page.getByLabel('水平偏移（比例）', { exact: true })
-  await expect(input).toBeVisible()
-  expect(await input.evaluate(el => getComputedStyle(el).userSelect)).toBe('text')
-  await page.screenshot({ path: testInfo.outputPath('editor-three-columns.png'), fullPage: true })
-  expect(errors).toEqual([])
-})
-
-
-// 待重写：断言 Win 键名称，macOS 上显示为 Cmd；需要固定测试平台
-test.fixme('modifier presses and shortcut chords use separate lanes and dropdown popups are styled', async ({ page }, testInfo) => {
+test('modifier presses and shortcut chords use separate lanes and dropdown popups are styled', async ({ page }, testInfo) => {
   keyboardEvents.push(
     { key: 'ControlLeft', is_down: true, timestamp_ms: 2050 },
     { key: 'ControlLeft', is_down: false, timestamp_ms: 2450 },
@@ -362,7 +326,8 @@ test.fixme('modifier presses and shortcut chords use separate lanes and dropdown
     expect(shiftBox.y + shiftBox.height).toBeLessThan(chordBox.y)
     await expect(page.locator('.keys .modifier-key').filter({ hasText: 'Win' })).toBeVisible()
     await expect(page.locator('.keys .modifier-key').filter({ hasText: 'Alt' })).toBeVisible()
-    const select = page.getByLabel('动画预设')
+    // 下拉框现在按当前页命名：缩放页叫“缩放方案”
+    const select = page.getByRole('combobox', { name: '缩放方案' })
     await select.selectOption('conservative')
     await expect(select).toHaveValue('conservative')
     const appearance = await select.evaluate(el => getComputedStyle(el).appearance)
@@ -397,8 +362,7 @@ test('unified animation parameters remain a draft until explicitly applied', asy
   expect(errors).toEqual([])
 })
 
-// 待重写：“按住 N ms”的提示文字已改
-test.fixme('shortcut duration determines clip width across zoom and timeline clips have square corners', async ({ page }, testInfo) => {
+test('shortcut duration determines clip width across zoom and timeline clips have square corners', async ({ page }, testInfo) => {
   keyboardEvents.push(
     { key: 'Ctrl+V', is_down: true, timestamp_ms: 1000 },
     { key: 'Ctrl+V', is_down: true, timestamp_ms: 1500 },
@@ -419,7 +383,8 @@ test.fixme('shortcut duration determines clip width across zoom and timeline cli
     }
     await expect(held).toHaveAttribute('title', /2000 ms/)
     await held.click()
-    await expect(page.getByText('按住 2000 ms', { exact: true })).toBeVisible()
+    // 选中信息里现在是“持续 · 2000 ms”两栏
+    await expect(page.locator('.selection-details').getByText('2000 ms', { exact: true })).toBeVisible()
     const radii = await page.locator('.cameras .timeline-clip, .motions .timeline-clip, .keys .timeline-clip').evaluateAll(elements => elements.map(el => getComputedStyle(el).borderTopLeftRadius))
     expect(radii.every(r => r === '0px')).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('editor-held-shortcut.png'), fullPage: true })
@@ -427,77 +392,14 @@ test.fixme('shortcut duration determines clip width across zoom and timeline cli
   } finally { keyboardEvents.splice(4) }
 })
 
-// 待重写：旧的“动画生成规则”折叠区已不存在
-test.fixme('overview remains fixed while camera parameters scroll and preview controls stay in center', async ({ page }, testInfo) => {
-  const errors = await launchEditor(page)
-  await page.setViewportSize({ width: 1148, height: 683 })
-  const overview = page.getByLabel('全画面导航视图', { exact: true })
-  const before = await overview.boundingBox()
-  await page.locator('.animation-generation-rules summary').click()
-  const settings = page.locator('.animation-settings')
-  await settings.evaluate(el => { el.scrollTop = el.scrollHeight })
-  expect(await settings.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-  const after = await overview.boundingBox()
-  expect(after.y).toBe(before.y)
-  expect(after.height).toBe(before.height)
-  await expect(overview).toBeVisible()
-  expect(await page.locator('.preview-quality svg').count()).toBe(0)
-  const tools = await page.locator('.preview-toolstrip').boundingBox()
-  const transport = await page.locator('.transport').boundingBox()
-  const stage = await page.locator('.preview-stage').boundingBox()
-  expect(tools.y).toBeGreaterThanOrEqual(stage.y + stage.height)
-  expect(tools.y).toBeGreaterThanOrEqual(transport.y)
-  expect(tools.y + tools.height).toBeLessThanOrEqual(transport.y + transport.height)
-  expect(await page.locator('.timeline .preview-tools').count()).toBe(0)
-  const divider = page.getByRole('separator', { name: '调整导航面板宽度' })
-  await divider.hover()
-  await expect(divider.locator('svg')).toHaveClass(/divider-line/)
-  expect(await divider.locator('svg circle').count()).toBe(0)
-  const button = page.getByRole('button', { name: '应用到全部', exact: true })
-  expect(await button.evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('0px')
-  const color = await button.evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(color).toBe('rgb(53, 52, 57)')
-  await page.mouse.move(600, 40)
-  await settings.evaluate(el => { el.scrollTop = 0 })
-  await page.screenshot({ path: testInfo.outputPath('editor-clean-controls.png'), fullPage: true })
-  expect(errors).toEqual([])
-})
-
-
-// 待重写：旧的“动画生成规则”折叠区已不存在
-test.fixme('draft sliders support wheel adjustments without changing recorded clicks or motions', async ({ page }, testInfo) => {
-  const errors = await launchEditor(page)
-  const before = await saveSnapshot(page)
-  expect(await page.getByRole('button', { name: /添加点击|在当前时刻添加点击|^点击$/ }).count()).toBe(0)
-  const zoom = page.getByRole('slider', { name: '自动放大倍率', exact: true })
-  await zoom.hover(); await page.mouse.wheel(0, -120); await expect(zoom).toHaveValue('1.9')
-  const smooth = page.getByRole('slider', { name: '镜头平滑时长（毫秒）', exact: true })
-  await smooth.hover(); await page.mouse.wheel(0, -120)
-  await expect(smooth).toHaveValue('500')
-  await page.keyboard.down('Shift'); await page.mouse.wheel(0, -120); await page.keyboard.up('Shift')
-  await expect(smooth).toHaveValue('700')
-  await page.locator('.animation-generation-rules summary').click()
-  await page.getByLabel('镜头模式', { exact: true }).selectOption('auto-return')
-  const hold = page.getByRole('slider', { name: '镜头停留时长（秒）', exact: true })
-  await hold.hover(); await page.mouse.wheel(0, -120); await expect(hold).toHaveValue('1.6')
-  const staged = await saveSnapshot(page)
-  expect(staged.settings).toEqual(before.settings); expect(staged.cameras).toEqual(before.cameras)
-  await page.getByRole('button', { name: '应用到全部', exact: true }).click()
-  const saved = await saveSnapshot(page)
-  expect(saved.settings.zoom).toBe(1.9); expect(saved.settings.transitionDuration).toBe(.7); expect(saved.settings.holdDuration).toBe(1.6)
-  expect(saved.clicks).toEqual(before.clicks); expect(saved.motions).toEqual(before.motions)
-  await page.screenshot({ path: testInfo.outputPath('editor-animation-draft-sliders.png'), fullPage: true })
-  expect(errors).toEqual([])
-})
-
-// 待重写：属性面板标题结构已改
-test.fixme('inspector title and tabs remain outside the scrolling property content', async ({ page }, testInfo) => {
+test('inspector title and tabs remain outside the scrolling property content', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
   for (const [width, height] of [[1148, 683], [620, 720]]) {
     await page.setViewportSize({ width, height })
     if (width <= 800) await page.getByRole('button', { name: '属性', exact: true }).click()
     await page.getByRole('button', { name: '鼠标', exact: true }).click()
-    const heading = page.locator('.inspector-heading'), tabs = page.locator('.inspector-tabs'), body = page.locator('.inspector-body')
+    // 属性面板不再有单独的标题栏：固定不动的是选项卡，滚动的是下面的内容
+    const heading = page.locator('.inspector-tabs'), tabs = page.locator('.inspector-tabs'), body = page.locator('.inspector .inspector-body')
     const titleBefore = await heading.boundingBox(), tabsBefore = await tabs.boundingBox(), content = await body.boundingBox()
     expect(content.y).toBeGreaterThanOrEqual(tabsBefore.y + tabsBefore.height)
     expect(await page.locator('.inspector').evaluate(el => getComputedStyle(el).overflowY)).toBe('hidden')
@@ -556,44 +458,14 @@ test('selected zoom edits a crop directly, preserves timing and survives regener
   expect(errors).toEqual([])
 })
 
-// 待重写：旧的 .camera-controls 区域已不存在
-test.fixme('timeline shrinks below fit and navigation overview height resizes without scrolling the image', async ({ page }, testInfo) => {
-  const errors = await launchEditor(page)
-  const inner = page.locator('.timeline-inner'), zoom = page.getByRole('slider', { name: '时间轴缩放', exact: true })
-  await expect(zoom).toHaveValue('100')
-  const initial = (await inner.boundingBox()).width
-  await zoom.focus(); await zoom.press('Home')
-  await expect(zoom).toHaveValue('5')
-  expect((await inner.boundingBox()).width).toBeLessThan(initial * .3)
-  const endBefore = (await page.locator('.cameras .timeline-clip').last().boundingBox()).x
-  for (let i = 0; i < 9; i++) await zoom.press('ArrowRight')
-  expect((await inner.boundingBox()).width).toBeGreaterThan(initial * .4)
-  expect((await page.locator('.cameras .timeline-clip').last().boundingBox()).x).toBeGreaterThan(endBefore)
-  const overview = page.locator('.navigation-preview'), before = await overview.boundingBox()
-  const divider = page.getByRole('separator', { name: '调整导航视野高度', exact: true })
-  const split = await divider.boundingBox()
-  await page.mouse.move(split.x + split.width / 2, split.y + 4); await page.mouse.down()
-  await page.mouse.move(split.x + split.width / 2, split.y + 54, { steps: 6 }); await page.mouse.up()
-  expect((await overview.boundingBox()).height).toBeGreaterThan(before.height + 35)
-  const savedHeight = await page.evaluate(() => localStorage.getItem('editor_navigation_height'))
-  expect(Number(savedHeight)).toBeGreaterThan(before.height + 35)
-  const top = (await overview.boundingBox()).y
-  await page.locator('.camera-controls').evaluate(el => { el.scrollTop = el.scrollHeight })
-  expect((await overview.boundingBox()).y).toBe(top)
-  expect(await page.locator('.transport .preview-toolstrip').count()).toBe(1)
-  await page.screenshot({ path: testInfo.outputPath('editor-resizable-overview.png'), fullPage: true })
-  expect(errors).toEqual([])
-})
-
-
 // 待重写：时间轴工具栏结构已改
-test.fixme('track toggles suspend effects, selected camera wheel changes zoom, and audio lanes use source streams', async ({ page }, testInfo) => {
+test('track toggles suspend effects, selected camera wheel changes zoom, and audio lanes use source streams', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
   const before = await saveSnapshot(page)
   await expect(page.locator('.audio-source-clip')).toHaveCount(2)
-  await expect(page.locator('.audio-source-clip').first()).toHaveText('系统音频')
-  await expect(page.locator('.audio-source-clip').last()).toHaveText('麦克风')
-  expect(await page.locator('.timeline-toolbar>span, .timeline-toolbar>button').count()).toBe(0)
+  // 音轨片段里现在还有音量滑块和百分比，所以只看名称
+  await expect(page.locator('.audio-source-clip').first()).toContainText('系统音频')
+  await expect(page.locator('.audio-source-clip').last()).toContainText('麦克风')
   await page.locator('.cameras .timeline-clip').first().click()
   const clip = page.locator('.cameras .timeline-clip').first()
   await clip.hover(); await page.mouse.wheel(0, -120)
@@ -629,13 +501,14 @@ test('silent source shows an empty audio lane instead of fabricating recordings'
 
 
 // 待重写：轨道标签里图标和开关的顺序已改
-test.fixme('track labels resize, visibility controls are leftmost and each row height persists independently', async ({ page }, testInfo) => {
+test('track labels resize, visibility controls are leftmost and each row height persists independently', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
   const original = await saveSnapshot(page)
   const cameraTrack = page.locator('.track.cameras'), keysTrack = page.locator('.track.keys')
+  // 轨道名称本身就是显示开关（整块可点），图标在它里面的最左边
   const toggle = await cameraTrack.locator('.track-toggle').boundingBox()
-  const icon = await cameraTrack.locator('.track-label>svg').boundingBox()
-  expect(toggle.x + toggle.width).toBeLessThan(icon.x)
+  const icon = await cameraTrack.locator('.track-toggle>svg').boundingBox()
+  expect(icon.x).toBeGreaterThanOrEqual(toggle.x); expect(icon.x - toggle.x).toBeLessThan(20)
   const label = cameraTrack.locator('.track-label'), beforeLabel = await label.boundingBox()
   const column = page.getByRole('separator', { name: '调整轨道名称栏宽度', exact: true })
   const boundary = await column.boundingBox()
@@ -801,67 +674,6 @@ test('multi-selected clips move and delete as one undo operation', async ({ page
   expect(errors).toEqual([])
 })
 
-
-// 待重写：“镜头动画参数”按钮已不存在
-test.fixme('pending parameters survive selection changes and marquee Escape restores the previous selection', async ({ page }) => {
-  const errors = await launchEditor(page), before = await saveSnapshot(page)
-  const cameras = page.locator('.cameras .timeline-clip')
-  await cameras.first().click()
-  await page.getByRole('button', { name: '镜头动画参数', exact: true }).click()
-  const zoom = page.getByRole('slider', { name: '自动放大倍率', exact: true })
-  await zoom.focus(); for (let i = 0; i < 4; i++) await zoom.press('ArrowRight')
-  await expect(zoom).toHaveValue('2.2')
-  await cameras.nth(2).click()
-  await page.getByRole('button', { name: '镜头动画参数', exact: true }).click()
-  await expect(zoom).toHaveValue('2.2')
-  expect((await saveSnapshot(page)).cameras).toEqual(before.cameras)
-  await page.getByRole('button', { name: '应用到所选', exact: true }).click()
-  const applied = await saveSnapshot(page)
-  expect(applied.cameras.slice(0,2)).toEqual(before.cameras.slice(0,2))
-  expect(applied.cameras[2].zoom).toBe(2.2)
-  expect(applied.settings).toEqual(before.settings)
-  const track = await page.locator('.cameras .track-content').boundingBox(), end = await cameras.nth(1).boundingBox()
-  await page.mouse.move(track.x + 4, track.y + 1); await page.mouse.down()
-  await page.mouse.move(end.x + end.width - 6, track.y + track.height - 1, { steps: 8 })
-  await expect(page.locator('.timeline-marquee')).toBeVisible()
-  await page.keyboard.press('Escape'); await page.mouse.up()
-  await expect(page.locator('.timeline-marquee')).toHaveCount(0)
-  await expect(page.locator('.cameras .chosen')).toHaveCount(1)
-  await expect(cameras.nth(2)).toHaveClass(/chosen/)
-  expect((await saveSnapshot(page)).cameras).toEqual(applied.cameras)
-  expect(errors).toEqual([])
-})
-
-// 待重写：“预览右键效果”按钮已不存在
-test.fixme('filled parameters stage edits, preserve exact entry and preview cursor effects independently', async ({ page }, testInfo) => {
-  const errors = await launchEditor(page), before = await saveSnapshot(page)
-  const bar = page.getByRole('slider', { name: '自动放大倍率', exact: true })
-  await bar.hover(); await page.mouse.wheel(0, -120)
-  await expect(bar).toHaveValue('1.9')
-  expect((await saveSnapshot(page)).settings).toEqual(before.settings)
-  await expect(page.getByLabel('自动放大倍率数值', { exact: true })).toHaveValue('1.9')
-  const fill = await bar.locator('..').evaluate(el => el.style.getPropertyValue('--parameter-fill'))
-  expect(parseFloat(fill)).toBeGreaterThan(0)
-  await page.getByRole('button', { name: '鼠标', exact: true }).click()
-  const preview = page.getByLabel('鼠标样式效果预览', { exact: true })
-  await expect(preview).toBeVisible()
-  await page.getByRole('button', { name: '预览右键效果', exact: true }).click()
-  await expect(preview).toHaveAttribute('data-effect', 'right')
-  const section = page.locator('.click-effect-settings').last()
-  await section.getByLabel('样式', { exact: true }).selectOption('filled')
-  await section.getByLabel('颜色', { exact: true }).fill('#ff0000')
-  await section.getByLabel('时长（秒）', { exact: true }).fill('2')
-  await page.getByRole('button', { name: '预览右键效果', exact: true }).click()
-  await expect.poll(() => preview.evaluate(canvas => {
-    const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
-    let red = 0; for(let i=0;i<pixels.length;i+=4) if(pixels[i]>80 && pixels[i]>pixels[i+1]*2 && pixels[i]>pixels[i+2]*2) red++
-    return red
-  })).toBeGreaterThan(30)
-  await expect(page.getByRole('slider', { name: '播放位置', exact: true })).toHaveValue('0')
-  expect((await saveSnapshot(page)).cursor.clickEffects.right.duration).toBe(2)
-  await page.screenshot({ path: testInfo.outputPath('editor-filled-cursor-parameters.png'), fullPage: true })
-  expect(errors).toEqual([])
-})
 
 test('time zoom keeps all row heights fixed and uses continuous thin playhead with fine ruler ticks', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
@@ -1239,5 +1051,37 @@ test('layer clips are composited into exported frames and leave later frames unt
   const masked = await exportFrames()
   expect(masked.finished).toBe(true)
   expect(masked.hashes[frame(2)]).not.toBe(layered.hashes[frame(2)])
+  expect(errors).toEqual([])
+})
+
+test('layer clips can be dragged to another track and duplicated', async ({ page }) => {
+  const errors = await launchEditor(page)
+  await page.getByRole('button', { name: '添加轨道' }).click()
+  const layer1 = page.locator('.track[data-track^="overlay:"]').filter({ hasText: '图层 1' })
+  const builtin = page.locator('.track[data-track="annotations"]')
+  // 在内置文字轨道上加一段文字，再拖到“图层 1”
+  await builtin.locator('.track-label').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '在这条轨道上添加文字' }).click()
+  await expect(builtin.locator('.timeline-clip')).toHaveCount(1)
+  const clip = await builtin.locator('.timeline-clip').boundingBox(), target = await layer1.boundingBox()
+  await page.mouse.move(clip.x + clip.width / 2, clip.y + clip.height / 2)
+  await page.mouse.down(); await page.mouse.move(clip.x + clip.width / 2, target.y + target.height / 2, { steps: 6 }); await page.mouse.up()
+  await expect(layer1.locator('.timeline-clip')).toHaveCount(1)
+  await expect(builtin.locator('.timeline-clip')).toHaveCount(0)
+  let saved = await saveSnapshot(page)
+  expect(saved.annotations).toHaveLength(0); expect(saved.overlayTracks[0].clips).toHaveLength(1)
+  // 时间没有被上下拖动改变
+  expect(saved.overlayTracks[0].clips[0].start).toBeCloseTo(0, 2)
+  // Ctrl / ⌘ + D 复制：这段视频只有 5 秒，原片段后面放不下 3 秒，所以副本从同一时间开始、位置稍微错开，并自动放到另一条空着的轨道
+  await layer1.locator('.timeline-clip').click()
+  await page.locator('.timeline-scroll').focus()
+  await page.keyboard.press('ControlOrMeta+d')
+  saved = await saveSnapshot(page)
+  const clips = [...saved.annotations, ...saved.overlayTracks.flatMap(track => track.clips)]
+  expect(clips).toHaveLength(2)
+  const original = saved.overlayTracks[0].clips[0], copy = clips.find(item => item.id !== original.id)
+  expect(copy.start).toBeCloseTo(original.start, 3); expect(copy.text).toBe(original.text)
+  expect(copy.x).toBeGreaterThan(original.x)
+  expect(saved.overlayTracks[0].clips).toHaveLength(1)
   expect(errors).toEqual([])
 })

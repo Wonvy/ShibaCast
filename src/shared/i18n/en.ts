@@ -944,4 +944,6 @@ export default {
   "tool.penTip": "Pen: click to add an anchor, hold and drag for a curve. Double-click or press Enter to finish, click the first anchor to close, Esc to cancel",
   "tool.drawTip": "Drag on the picture to draw: {name}",
   "tool.draw": "Drawing tools",
+  "editor.keyDuplicate": "Duplicate the selected layer clips",
+  "editor.duplicated": "Duplicated {count} clips",
 } as Record<string, string>

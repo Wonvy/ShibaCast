@@ -505,6 +505,7 @@ const shortcutRows = computed(() => {
     { label: t('editor.keyTrim'), keys: ['I', 'O'] },
     { label: t('editor.keyCut'), keys: ['X'] },
     { label: t('editor.keyDelete'), keys: ['Delete', '⌫'] },
+    { label: t('editor.keyDuplicate'), keys: [`${mod}+D`] },
     { label: t('editor.keyUndo'), keys: [`${mod}+Z`, `${mod}+Shift+Z`] },
     { label: t('editor.keySave'), keys: [`${mod}+S`] },
     { label: t('editor.keySelectAll'), keys: [`${mod}+A`] },
@@ -747,6 +748,38 @@ function freeAnnotationTarget(start: number, end: number): AnnotationClip[] {
   const track = { id: makeId(), name: t('editor.layerName', { n }), visible: true, locked: false, clips: [] as AnnotationClip[] }
   tracks.push(track); activeTrackId.value = track.id
   return track.clips
+}
+/** 把图层片段移到另一条轨道（`row` 是时间轴上那一行的标识：内置文字轨道或某条图层轨道）。锁定的轨道不接收。 */
+function moveClipsToRow(ids: string[], row: string) {
+  const p = project.value
+  if (!p || (row !== 'annotations' && !row.startsWith('overlay:'))) return
+  const track = row === 'annotations' ? undefined : overlayTrack(row.slice('overlay:'.length))
+  if (row !== 'annotations' && (!track || track.locked)) return
+  const destination = track ? track.clips : p.annotations
+  for (const id of ids) {
+    const home = findAnnotation(p, id)
+    if (!home || home.list === destination || home.track?.locked) continue
+    home.list.splice(home.list.indexOf(home.clip), 1); destination.push(home.clip)
+  }
+  activeTrackId.value = track?.id ?? null; paint()
+}
+/** 复制选中的图层片段：放在原片段之后（放不下就从同一时间开始），自动分到空着的轨道。 */
+function duplicateSelection() {
+  const p = project.value
+  if (!p || exporting.value) return
+  const sources = selectedItems.value.filter(item => item.kind === 'annotations').map(item => findAnnotation(p, item.id)?.clip).filter((clip): clip is AnnotationClip => !!clip)
+  if (!sources.length) return
+  remember()
+  const copies = sources.map(source => {
+    const length = source.end - source.start, start = source.end + length <= duration.value ? source.end : source.start
+    const copy: AnnotationClip = { ...JSON.parse(JSON.stringify(source)), id: makeId(), start, end: Math.min(duration.value, start + length) }
+    // 同一时间的副本稍微错开一点，不会正好盖在原片段上看不出来
+    if (start === source.start) { copy.x = clamp(copy.x + 0.03); copy.y = clamp(copy.y + 0.03) }
+    freeAnnotationTarget(copy.start, copy.end).push(copy)
+    return copy
+  })
+  selectedItems.value = copies.map(copy => ({ kind: 'annotations' as TrackKind, id: copy.id })); selection.value = selectedItems.value[0]
+  notify(t('editor.duplicated', { count: copies.length })); paint()
 }
 function addTextToTrack(trackId: string | undefined) {
   const p = project.value
@@ -1205,9 +1238,12 @@ function clipDown(e: PointerEvent, kind: TrackKind, id: string, edge: 'move' | '
   const startX = e.clientX, minimum = Math.min(...items.map(item => item.start)), maximum = Math.max(...items.map(item => item.end))
   const targets = snapTargets(new Set(items.map(item => item.clip.id)))
   let moved = false
+  // 拖到哪条轨道上方：松手时把图层片段移到那条轨道（只对整体移动的图层片段有效）
+  let hoverRow: string | null = null
   startPointerOperation(event => {
-    if (Math.abs(event.clientX - startX) < 3) return
+    if (Math.abs(event.clientX - startX) < 3 && Math.abs(event.clientY - e.clientY) < 6) return
     if (!moved) { remember(); moved = true }
+    if (edge === 'move' && kind === 'annotations') hoverRow = (document.elementFromPoint(event.clientX, event.clientY)?.closest('.track[data-track]') as HTMLElement | null)?.dataset.track ?? null
     const raw = (event.clientX - startX) / timelineWidth.value * duration.value
     let delta = raw
     if (edge === 'move') {
@@ -1229,7 +1265,7 @@ function clipDown(e: PointerEvent, kind: TrackKind, id: string, edge: 'move' | '
       else item.clip.end = clamp(snapValue(item.end + raw, targets, event.altKey), item.start + .01, duration.value)
     }
     paint()
-  }, () => { snapGuide.value = null; if (moved) for (const { clip } of items) if ('transitionIn' in clip) { clip.transitionIn = Math.min(clip.transitionIn, clip.end - clip.start); clip.transitionOut = Math.min(clip.transitionOut, clip.end - clip.start - clip.transitionIn) } })
+  }, () => { snapGuide.value = null; if (moved && hoverRow) moveClipsToRow(items.map(item => item.clip.id), hoverRow); if (moved) for (const { clip } of items) if ('transitionIn' in clip) { clip.transitionIn = Math.min(clip.transitionIn, clip.end - clip.start); clip.transitionOut = Math.min(clip.transitionOut, clip.end - clip.start - clip.transitionIn) } })
 }
 function timelineBackgroundDown(e: PointerEvent) {
   const el = timelineScroll.value, target = e.target as HTMLElement
@@ -1410,6 +1446,7 @@ function onKeydown(e: KeyboardEvent) {
   else if (e.key === 'Escape' && cropEditing.value) { e.preventDefault(); finishCropEditing() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && (e.target as HTMLElement).closest('.timeline')) { e.preventDefault(); selectedItems.value = rows.value.flatMap(row => row.items.map(item => ({ kind: row.kind, id: item.id }))); selection.value = selectedItems.value[0] || null; inspector.value = 'zoom'; inspectorExpanded.value = true }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject() }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection() }

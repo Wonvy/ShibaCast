@@ -944,4 +944,6 @@ export default {
   "tool.penTip": "钢笔：点一下加一个锚点，按住拖动拉出曲线；双击或按回车结束，点回起点闭合，Esc 取消",
   "tool.drawTip": "在画面上拖动来画{name}",
   "tool.draw": "绘制工具",
+  "editor.keyDuplicate": "复制选中的图层片段",
+  "editor.duplicated": "已复制 {count} 个片段",
 } as Record<string, string>
