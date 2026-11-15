@@ -59,7 +59,74 @@ fn os_version() -> String {
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let output = std::process::Command::new("uname").arg("-r").output();
-    output.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| "未知".into())
+    output.ok().map(|o| clean_os_version(String::from_utf8_lossy(&o.stdout).trim())).filter(|v| !v.is_empty()).unwrap_or_else(|| "未知".into())
+}
+
+/// 中文 Windows 的 `ver` 输出不是 UTF-8，里面的“版本”两个字会变成乱码：只留方括号里最后那段版本号。
+fn clean_os_version(raw: &str) -> String {
+    if !raw.contains('\u{FFFD}') { return raw.to_string(); }
+    let inside = raw.rsplit('[').next().unwrap_or(raw).trim_end_matches(']');
+    let version = inside.split_whitespace().last().unwrap_or("").trim();
+    if version.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("Windows {version}") } else { raw.replace('\u{FFFD}', "") }
+}
+
+/// 不弹出命令行窗口地运行一个系统命令，返回它的输出。
+fn run_hidden(program: &str, args: &[&str]) -> Option<String> {
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    #[cfg(target_os = "windows")]
+    { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    let output = command.output().ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// 正在运行的远程控制软件。透明窗口显示不正常（白屏、黑块）常常和它们抓屏的方式有关。
+fn remote_tools(process_list: &str) -> Vec<&'static str> {
+    const TOOLS: [(&str, &str); 9] = [("rustdesk", "RustDesk"), ("todesk", "ToDesk"), ("sunlogin", "向日葵"), ("anydesk", "AnyDesk"), ("teamviewer", "TeamViewer"),
+        ("parsec", "Parsec"), ("rdpclip", "Windows 远程桌面"), ("screensharingd", "macOS 屏幕共享"), ("vncserver", "VNC")];
+    let list = process_list.to_lowercase();
+    TOOLS.iter().filter(|(needle, _)| list.contains(needle)).map(|(_, name)| *name).collect()
+}
+
+/// `reg query` 输出里某一项的数值（形如 `EnableTransparency    REG_DWORD    0x1`）。
+fn registry_dword(output: &str, name: &str) -> Option<u32> {
+    let line = output.lines().find(|line| line.trim_start().starts_with(name))?;
+    u32::from_str_radix(line.split_whitespace().last()?.trim_start_matches("0x"), 16).ok()
+}
+
+/// 显卡、远程控制、系统视觉效果：都是透明窗口显示问题的常见原因。
+fn environment_lines() -> Vec<String> {
+    let mut lines = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        let gpu = run_hidden("powershell", &["-NoProfile", "-NonInteractive", "-Command",
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name + ' | 驱动 ' + $_.DriverVersion + ' | ' + $_.CurrentHorizontalResolution + 'x' + $_.CurrentVerticalResolution + ' @' + $_.CurrentRefreshRate + 'Hz' }"]);
+        match gpu.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+            Some(text) => for line in text.lines() { lines.push(format!("显卡: {}", line.trim())); },
+            None => lines.push("显卡: 读取失败".into()),
+        }
+        let session = std::env::var("SESSIONNAME").unwrap_or_default();
+        lines.push(format!("会话: {}{}", if session.is_empty() { "未知" } else { session.as_str() }, if session.to_uppercase().starts_with("RDP") { "（远程桌面会话）" } else { "" }));
+        let tools = remote_tools(&run_hidden("tasklist", &["/FO", "CSV", "/NH"]).unwrap_or_default());
+        lines.push(format!("远程控制软件: {}", if tools.is_empty() { "没有发现".to_string() } else { tools.join("、") }));
+        let personalize = run_hidden("reg", &["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"]).unwrap_or_default();
+        let on_off = |value: Option<u32>| match value { Some(0) => "关", Some(_) => "开", None => "未知" };
+        lines.push(format!("透明效果: {} · 应用浅色模式: {}", on_off(registry_dword(&personalize, "EnableTransparency")), on_off(registry_dword(&personalize, "AppsUseLightTheme"))));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let displays = run_hidden("system_profiler", &["SPDisplaysDataType"]).unwrap_or_default();
+        let wanted = ["Chipset Model", "Metal", "Resolution", "UI Looks like", "Mirror"];
+        let found: Vec<String> = displays.lines().map(str::trim).filter(|line| wanted.iter().any(|key| line.starts_with(key))).map(str::to_string).collect();
+        lines.push(format!("显卡和显示: {}", if found.is_empty() { "读取失败".to_string() } else { found.join(" · ") }));
+        let tools = remote_tools(&run_hidden("ps", &["-axco", "command"]).unwrap_or_default());
+        lines.push(format!("远程控制软件: {}", if tools.is_empty() { "没有发现".to_string() } else { tools.join("、") }));
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    { let _ = (run_hidden, remote_tools, registry_dword); }
+    #[cfg(target_os = "macos")]
+    { let _ = registry_dword; }
+    lines
 }
 
 fn build_report(app: &AppHandle, frontend: &str) -> String {
@@ -74,6 +141,9 @@ fn build_report(app: &AppHandle, frontend: &str) -> String {
     let _ = writeln!(report, "网页内核 (WebView): {}", tauri::webview_version().unwrap_or_else(|e| format!("读取失败: {e}")));
     let _ = writeln!(report, "后端报错语言: {}", if crate::core::i18n::is_english() { "English" } else { "中文" });
     if let Ok(exe) = std::env::current_exe() { let _ = writeln!(report, "程序位置: {}", exe.display()); }
+
+    let _ = writeln!(report, "\n== 显卡和远程控制 ==");
+    for line in environment_lines() { let _ = writeln!(report, "{line}"); }
 
     let _ = writeln!(report, "\n== 工具 ==");
     for name in ["ffmpeg", "ffprobe"] {
@@ -149,6 +219,23 @@ pub fn export_to_desktop(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_details_are_read_from_command_output() {
+        // 中文 Windows 的 ver 输出：乱码部分去掉，只留版本号
+        assert_eq!(clean_os_version("Microsoft Windows [\u{FFFD}汾 10.0.19045.4046]"), "Windows 10.0.19045.4046");
+        assert_eq!(clean_os_version("Microsoft Windows [Version 10.0.22631.4460]"), "Microsoft Windows [Version 10.0.22631.4460]");
+        assert_eq!(clean_os_version("15.6"), "15.6");
+        let tasks = "\"explorer.exe\",\"1234\",\"Console\",\"1\",\"90,000 K\"\n\"RustDesk.exe\",\"88\",\"Console\",\"1\",\"50,000 K\"\n\"rdpclip.exe\",\"90\",\"RDP-Tcp#0\",\"2\",\"9,000 K\"";
+        assert_eq!(remote_tools(tasks), ["RustDesk", "Windows 远程桌面"]);
+        assert!(remote_tools("explorer.exe\nchrome.exe").is_empty());
+        let registry = "HKEY_CURRENT_USER\\Software\\...\\Personalize\n    AppsUseLightTheme    REG_DWORD    0x0\n    EnableTransparency    REG_DWORD    0x1\n";
+        assert_eq!(registry_dword(registry, "EnableTransparency"), Some(1));
+        assert_eq!(registry_dword(registry, "AppsUseLightTheme"), Some(0));
+        assert_eq!(registry_dword(registry, "Missing"), None);
+        // 在这台电脑上真的跑一遍：每一行都有内容
+        assert!(environment_lines().iter().all(|line| line.contains(": ")));
+    }
 
     #[test]
     fn tail_keeps_the_last_lines_only() {
