@@ -646,3 +646,28 @@
 .recording-editor .cursor-properties { padding-top: 10px; }
 .recording-editor .inspector-body .key-hint-reset { margin-top: 4px; min-height: 28px; }
 .recording-editor .shortcut-style-grid { gap: 4px; margin: 2px 0 4px; }
+
+/* ===== 左侧面板的标签和媒体栏 ===== */
+.recording-editor .left-tabs { display: flex; flex-shrink: 0; gap: 0; padding: 0 6px; border-bottom: 1px solid #353439; }
+.recording-editor .left-tabs button { flex: 1; min-width: 0; min-height: 32px; padding: 4px 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: #a6a6a6; font-size: 12px; white-space: nowrap; box-shadow: none; }
+.recording-editor .left-tabs button.active { color: #ffd9a8; border-color: #f29a38; }
+.recording-editor .navigation-panel { display: flex; flex-direction: column; }
+/* ===== 预览区里的图层变换框、钢笔 ===== */
+/* 比片段本身大一圈（padding 和负 margin 抵消），框线不会压在形状的描边上 */
+.layer-box { position: absolute; box-sizing: content-box; padding: 4px; margin: -5px; border: 1px solid #7ee0ff; cursor: move; touch-action: none; z-index: 3; }
+.layer-box.locked { border-style: dashed; border-color: #9a9aa3; cursor: not-allowed; }
+.layer-box:focus-visible { outline: 2px solid #d3e7ff; outline-offset: 2px; }
+.layer-handle { position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1px solid #172233; background: #7ee0ff; }
+.layer-handle.nw { left: -5px; top: -5px; cursor: nwse-resize; } .layer-handle.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.layer-handle.sw { left: -5px; bottom: -5px; cursor: nesw-resize; } .layer-handle.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.layer-rotate { position: absolute; left: 50%; top: -24px; width: 12px; height: 12px; margin-left: -6px; box-sizing: border-box; border: 1px solid #172233; border-radius: 50%; background: #ffd9a8; cursor: grab; }
+.layer-rotate::after { content: ''; position: absolute; left: 50%; top: 11px; width: 1px; height: 12px; background: #7ee0ff; }
+.path-node { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box; border: 1px solid #172233; border-radius: 50%; background: #ffd9a8; cursor: move; touch-action: none; z-index: 4; }
+.pen-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.pen-overlay path { fill: none; stroke: #ff5d5d; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pen-overlay path.preview { stroke: #ffffff99; stroke-dasharray: 4 4; }
+.pen-overlay circle { fill: #ffd9a8; stroke: #172233; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pen-overlay circle.first { fill: #7ee0ff; }
+.recording-editor .tool-separator { width: 1px; height: 18px; margin: 0 4px; background: #414045; flex-shrink: 0; }
+.recording-editor .layer-section { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.recording-editor .layer-empty { margin: 14px 12px; color: #7d7d87; font-size: 12px; line-height: 1.6; }

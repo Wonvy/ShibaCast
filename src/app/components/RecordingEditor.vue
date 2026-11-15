@@ -16,12 +16,14 @@
     <template v-else>
       <div ref="workspace" class="editor-workspace" :class="{ 'navigation-collapsed': !showOverview }" :style="{ '--inspector-width': `${inspectorWidth}px`, '--navigation-width': `${navigationWidth}px` }">
         <aside v-show="showOverview" class="navigation-panel" :aria-label="t('editor.navigatorPanel')">
-          <div class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
+          <div class="left-tabs" role="tablist" :aria-label="t('media.tabs')"><button v-for="item in leftTabs" :key="item.id" role="tab" :aria-selected="leftTab === item.id" :class="{ active: leftTab === item.id }" @click="leftTab = item.id">{{ t(item.label) }}</button></div>
+          <MediaPanel v-if="leftTab !== 'navigator'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" />
+          <div v-show="leftTab === 'navigator'" class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
           <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
           <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ project.source.width }} × {{ project.source.height }}</output></div></div>
           </div>
-          <div class="navigation-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeDoubleClick')" @pointerdown="resizeNavigationHeight" @dblclick="setNavigationHeight(200)" @keydown.up.prevent="setNavigationHeight(navigationPreviewHeight - 8)" @keydown.down.prevent="setNavigationHeight(navigationPreviewHeight + 8)"><Minus :size="20" /></div>
-          <div class="inspector-body selection-properties" :aria-label="t('editor.selectedClipProperties')">
+          <div v-show="leftTab === 'navigator'" class="navigation-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeDoubleClick')" @pointerdown="resizeNavigationHeight" @dblclick="setNavigationHeight(200)" @keydown.up.prevent="setNavigationHeight(navigationPreviewHeight - 8)" @keydown.down.prevent="setNavigationHeight(navigationPreviewHeight + 8)"><Minus :size="20" /></div>
+          <div v-show="leftTab === 'navigator'" class="inspector-body selection-properties" :aria-label="t('editor.selectedClipProperties')">
             <h3>{{ selectedItems.length > 1 ? t('editor.selectedClips', { count: selectedItems.length }) : selectedItem ? selectedLabel : t('editor.mediaInfo') }}</h3>
             <dl v-if="selectionDetails.length" class="selection-details"><div v-for="detail in selectionDetails" :key="detail.label"><dt>{{ detail.label }}</dt><dd>{{ detail.value }}</dd></div></dl>
           </div>
@@ -31,7 +33,12 @@
           <div ref="previewStage" class="preview-stage">
             <div class="preview-frame" :style="previewFrameStyle">
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
-              <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" />
+              <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" @dblclick="canvasDoubleClick" />
+              <svg v-if="penDraft" class="pen-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path :d="penPath" /><path class="preview" :d="penPreview" /><circle v-for="(node, index) in penDraft.nodes" :key="index" :cx="node.x * 1000" :cy="node.y * 1000" r="5" :class="{ first: index === 0 }" /></svg>
+              <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="t('layer.box')" @pointerdown.stop.prevent="dragLayer" @keydown="nudgeLayer">
+                <template v-if="!selectedTextLocked"><i v-for="corner in ['nw', 'ne', 'sw', 'se']" :key="corner" class="layer-handle" :class="corner" role="button" :aria-label="t('layer.resize')" :title="t('layer.resize')" @pointerdown.stop.prevent="resizeLayer" /><i v-if="canRotate" class="layer-rotate" role="button" :aria-label="t('layer.rotate')" :title="t('layer.rotate')" @pointerdown.stop.prevent="rotateLayer" /></template>
+              </div>
+              <template v-if="tool === 'select' && !selectedTextLocked"><i v-for="(node, index) in pathNodes" :key="`node-${index}`" class="path-node" :style="{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }" role="button" :aria-label="t('layer.node', { n: index + 1 })" :title="t('layer.node', { n: index + 1 })" @pointerdown.stop.prevent="dragPathNode($event, index)" /></template>
               <div v-if="selectionBox" class="selection-box" :style="selectionBox" />
               <div v-if="keyHintEditing && keyHintBox" class="key-hint-box" :style="keyHintBox" role="button" tabindex="0" :aria-label="t('editor.keyHintBox')" :title="t('editor.keyHintBox')" @pointerdown.stop.prevent="dragKeyHint" @wheel.prevent="wheelKeyHint" @keydown="nudgeKeyHint"><i class="key-hint-handle" role="button" :aria-label="t('editor.keyHintResize')" :title="t('editor.keyHintResize')" @pointerdown.stop.prevent="scaleKeyHint" /></div>
               <div v-if="cameraEditing && cropBoxStyle" class="camera-crop-overlay">
@@ -60,7 +67,7 @@
         </main>
         <div class="inspector-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizePropertiesPanel')" aria-orientation="vertical" :title="t('editor.dragToResizeThePanel')" @pointerdown="resizeInspector" @dblclick="setInspectorWidth(288)" @keydown.left.prevent="setInspectorWidth(inspectorWidth + 8)" @keydown.right.prevent="setInspectorWidth(inspectorWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
         <aside class="inspector" :aria-label="t('editor.propertiesPanel')">
-          <div class="inspector-tabs"><button class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button><button :title="t('editor.zoom')" :aria-label="t('editor.zoom')" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="15" /><span>{{ t('editor.zoom') }}</span></button><button :title="t('editor.cursorMotion')" :aria-label="t('editor.cursorMotion')" :class="{ active: inspector === 'motion' }" @click="inspector = 'motion'"><MoveRight :size="15" /><span>{{ t('editor.cursorMotion') }}</span></button><button :title="t('editor.cursor')" :aria-label="t('editor.cursor')" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="15" /><span>{{ t('editor.cursor') }}</span></button><button :title="t('editor.shortcuts')" :aria-label="t('editor.shortcuts')" :class="{ active: inspector === 'keys' }" @click="inspector = 'keys'"><Keyboard :size="15" /><span>{{ t('editor.shortcuts') }}</span></button><button :title="t('editor.textTab')" :aria-label="t('editor.textTab')" :class="{ active: inspector === 'text' }" @click="inspector = 'text'"><Type :size="15" /><span>{{ t('editor.textTab') }}</span></button></div>
+          <div class="inspector-tabs"><button class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button><button :title="t('editor.zoom')" :aria-label="t('editor.zoom')" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="15" /><span>{{ t('editor.zoom') }}</span></button><button :title="t('editor.cursorMotion')" :aria-label="t('editor.cursorMotion')" :class="{ active: inspector === 'motion' }" @click="inspector = 'motion'"><MoveRight :size="15" /><span>{{ t('editor.cursorMotion') }}</span></button><button :title="t('editor.cursor')" :aria-label="t('editor.cursor')" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="15" /><span>{{ t('editor.cursor') }}</span></button><button :title="t('editor.shortcuts')" :aria-label="t('editor.shortcuts')" :class="{ active: inspector === 'keys' }" @click="inspector = 'keys'"><Keyboard :size="15" /><span>{{ t('editor.shortcuts') }}</span></button><button :title="t('layer.tab')" :aria-label="t('layer.tab')" :class="{ active: inspector === 'text' }" @click="inspector = 'text'"><Layers :size="15" /><span>{{ t('layer.tab') }}</span></button></div>
           <div v-if="inspector === 'zoom' || inspector === 'motion'" class="inspector-section">
             <div class="inspector-body animation-settings">
               <div class="animation-settings-heading"><h3>{{ inspector === 'zoom' ? t('editor.zoom') : t('editor.cursorMotion') }}</h3><button :title="t('editor.discardPendingChanges')" :aria-label="t('editor.discardPendingChanges')" @click="resetAnimationDraft"><Undo2 :size="14" /></button></div>
@@ -112,17 +119,9 @@
 
           </div>
           </div>
-          <div v-else-if="inspector === 'text'" class="inspector-body text-properties">
-            <template v-if="selectedAnnotation">
-              <h4 class="inspector-group-title">{{ t('editor.textContent') }}</h4>
-              <textarea v-model="selectedAnnotation.text" class="text-content" rows="3" maxlength="2000" :aria-label="t('editor.textContent')" :disabled="selectedTextLocked || exporting" @focus="remember"></textarea>
-              <ParameterBar :label="t('editor.textSize')" :range-label="t('editor.textSizeLabel')" unit="px" v-model="selectedAnnotation.fontSize" min="8" max="256" step="1" :disabled="selectedTextLocked" @focus="remember" />
-              <label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="selectedAnnotation.color" :disabled="selectedTextLocked" @focus="remember"></label>
-              <ParameterBar :label="t('editor.textX')" :range-label="t('editor.textXLabel')" unit="%" v-model="textXPercent" min="0" max="100" step="1" :disabled="selectedTextLocked" @focus="remember" />
-              <ParameterBar :label="t('editor.textY')" :range-label="t('editor.textYLabel')" unit="%" v-model="textYPercent" min="0" max="100" step="1" :disabled="selectedTextLocked" @focus="remember" />
-              <p class="draft-note">{{ t('editor.textOnTrack', { name: selectedTextTrackName }) }}<template v-if="selectedTextLocked"> · {{ t('editor.trackLockedTip') }}</template></p>
-            </template>
-            <p v-else class="draft-note">{{ t('editor.textNoSelection') }}</p>
+          <div v-else-if="inspector === 'text'" class="inspector-section layer-section">
+            <LayerInspector v-if="selectedAnnotation" :clip="selectedAnnotation" :locked="selectedTextLocked || exporting" :track-name="selectedTextTrackName" @remember="remember" @space="setSpace(selectedAnnotation, $event)" />
+            <p v-else class="draft-note layer-empty">{{ t('layer.noSelection') }}</p>
           </div>
           <div v-else-if="inspector === 'keys'" class="inspector-body shortcut-properties">
             
@@ -153,6 +152,8 @@
             <button :title="t('editor.preview')" :aria-label="t('editor.preview')" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="15" /><span>{{ t('editor.preview') }}</span></button>
             <button :title="t('editor.zoomArea')" :aria-label="t('editor.zoomArea')" :class="{ active: tool === 'zoom' }" @click="setTool('zoom')"><Scan :size="15" /><span>{{ t('editor.zoomArea') }}</span></button>
             <button :title="t('editor.addText')" :aria-label="t('editor.addText')" :class="{ active: tool === 'text' }" @click="setTool('text')"><Type :size="15" /><span>{{ t('editor.text') }}</span></button>
+            <span class="tool-separator" aria-hidden="true"></span>
+            <button v-for="item in drawTools" :key="item.id" :title="item.id === 'pen' ? t('tool.penTip') : t('tool.drawTip', { name: t(item.label) })" :aria-label="t(item.label)" :class="{ active: tool === item.id }" :disabled="exporting" @click="setTool(item.id)"><component :is="item.icon" :size="15" /></button>
             </div>
             <div class="preview-options">
             <button :title="t('editor.propertiesPanel')" :aria-label="t('editor.properties')" class="properties-toggle" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
@@ -222,7 +223,7 @@
 import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
+import { Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
@@ -233,6 +234,9 @@ import { clamp, makeId, validateProject, keptSegments, segmentsDuration, audioVo
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { useTrimCutsSnap } from '../editor/trimCutsSnap'
+import { useLayerEditing, isShapeTool, layerLabel, type ShapeTool } from '../editor/layerEditing'
+import MediaPanel from '../editor/MediaPanel.vue'
+import LayerInspector from '../editor/LayerInspector.vue'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
 
 const props = withDefaults(defineProps<{ videoPath?: string; mouseDataPath?: string | null }>(), { videoPath: '', mouseDataPath: null })
@@ -270,7 +274,19 @@ const selectedDraftFields = computed(() => activeDraftFields.value.filter(key =>
 const selectedAnimationIds = computed(() => selectedItems.value.filter(item => item.kind === animationTarget.value && project.value?.[animationTarget.value].some(clip => clip.id === item.id)).map(item => item.id))
 const marqueeStyle = computed(() => marquee.value ? { left: `${Math.min(marquee.value.startX, marquee.value.endX)}px`, top: `${Math.min(marquee.value.startY, marquee.value.endY)}px`, width: `${Math.abs(marquee.value.endX - marquee.value.startX)}px`, height: `${Math.abs(marquee.value.endY - marquee.value.startY)}px` } : null)
 const cropEditing = ref(false)
-const tool = ref<'select' | 'zoom' | 'text'>('select')
+const tool = ref<'select' | 'zoom' | 'text' | ShapeTool | 'pen'>('select')
+// 预览区上方的绘制工具（更多形状和标注在左侧媒体栏里）
+const drawTools: { id: ShapeTool | 'pen'; label: string; icon: typeof Square }[] = [
+  { id: 'rect', label: 'tool.rect', icon: Square }, { id: 'ellipse', label: 'tool.ellipse', icon: Circle }, { id: 'arrow', label: 'tool.arrow', icon: MoveUpRight },
+  { id: 'highlight', label: 'tool.highlight', icon: Highlighter }, { id: 'mosaic', label: 'tool.mosaic', icon: Grid3x3 }, { id: 'pen', label: 'tool.pen', icon: PenTool },
+]
+// 左侧面板的标签：导航（原来的全景和选中信息）和媒体栏的四页
+type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets'
+const leftTabs: { id: LeftTab; label: string }[] = [
+  { id: 'navigator', label: 'media.tabNavigator' }, { id: 'text', label: 'media.tabText' }, { id: 'shape', label: 'media.tabShape' }, { id: 'mark', label: 'media.tabMark' }, { id: 'assets', label: 'media.tabAssets' },
+]
+const leftTab = ref<LeftTab>('navigator')
+watch(leftTab, () => nextTick(paint))
 const drawing = ref<{ start: Point; end: Point } | null>(null)
 const timelineZoom = ref(100), thumbnails = ref<{ id: string; time: number; src: string }[]>([])
 const trackLabelWidth = ref(clamp(Number(localStorage.getItem('editor_track_label_width')) || 112, 80, 320))
@@ -511,10 +527,10 @@ const rulerStep = computed(() => { const raw = 110 * duration.value / timelineWi
 const ticks = computed(() => Array.from({ length: Math.floor(duration.value / rulerStep.value) + 1 }, (_, i) => i * rulerStep.value))
 const minorTicks = computed(() => Array.from({ length: Math.min(10000, Math.floor(duration.value / (rulerStep.value / 10))) + 1 }, (_, i) => i * rulerStep.value / 10).filter((_, i) => i % 10 !== 0))
 function rulerTime(seconds: number) { const fps = Math.round(project.value?.source.fps || 30), frames = Math.round(seconds * fps), sec = Math.floor(frames / fps); return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60, frames % fps].map(n => String(n).padStart(2, '0')).join(':') }
-const toolHint = computed(() => ({ select: t('editor.clickTheTimelineToJump'), zoom: t('editor.dragToSelectAnArea'), text: t('editor.clickThePictureToPlace') })[tool.value])
+const toolHint = computed(() => tool.value === 'pen' ? t('tool.penTip') : isShapeTool(tool.value) ? t('tool.drawTip', { name: t(`layer.shape.${tool.value}`) }) : ({ select: t('editor.clickTheTimelineToJump'), zoom: t('editor.dragToSelectAnArea'), text: t('editor.clickThePictureToPlace') })[tool.value])
 const selectionBox = computed(() => {
   const d = drawing.value
-  return d && tool.value === 'zoom' ? { left: `${Math.min(d.start.x, d.end.x) * 100}%`, top: `${Math.min(d.start.y, d.end.y) * 100}%`, width: `${Math.abs(d.end.x - d.start.x) * 100}%`, height: `${Math.abs(d.end.y - d.start.y) * 100}%` } : null
+  return d && (tool.value === 'zoom' || isShapeTool(tool.value)) ? { left: `${Math.min(d.start.x, d.end.x) * 100}%`, top: `${Math.min(d.start.y, d.end.y) * 100}%`, width: `${Math.abs(d.end.x - d.start.x) * 100}%`, height: `${Math.abs(d.end.y - d.start.y) * 100}%` } : null
 })
 const audioTracks = computed(() => project.value?.source.audioTracks || [])
 const mouseEventsForTrack = computed(() => project.value ? mouseTrackEvents(project.value) : [])
@@ -600,8 +616,8 @@ const rows = computed(() => {
     { ...fixed, key: 'clicks', kind: 'clicks' as TrackKind, name: t('editor.cursor'), color: '#5f93ff', items: mouseEventsForTrack.value.map(x => ({ ...x, start: x.time, end: x.time, label: clickLabel(x), marker: true, markerColor: mouseTrackColor(x) })) },
     { ...fixed, key: 'keys', kind: 'keys' as TrackKind, name: t('editor.shortcuts'), color: '#f0c575', items: keyboardMarkers.value.map(x => ({ ...x, start: x.time, end: x.end, enabled: true, origin: 'source', label: formatShortcut(x.key), marker: true, markerColor: isModifier(x.key) ? '#91b4d9' : '' })) },
     // 用户添加的图层轨道：越靠上的行越在上层，都在内置“文字”轨道之上
-    ...[...(p.overlayTracks ?? [])].reverse().map(track => ({ kind: 'annotations' as TrackKind, key: `overlay:${track.id}`, trackId: track.id as string | undefined, locked: track.locked, name: track.name, color: '#f2a65a', items: track.clips.map(x => clip(x, x.text)) })),
-    { ...fixed, key: 'annotations', kind: 'annotations' as TrackKind, name: t('editor.text'), color: '#f28cb9', items: p.annotations.map(x => clip(x, x.text)) },
+    ...[...(p.overlayTracks ?? [])].reverse().map(track => ({ kind: 'annotations' as TrackKind, key: `overlay:${track.id}`, trackId: track.id as string | undefined, locked: track.locked, name: track.name, color: '#f2a65a', items: track.clips.map(x => clip(x, layerLabel(x, t))) })),
+    { ...fixed, key: 'annotations', kind: 'annotations' as TrackKind, name: t('editor.text'), color: '#f28cb9', items: p.annotations.map(x => clip(x, layerLabel(x, t))) },
   ]
 })
 function readTrackHeights(): Record<string, number> {
@@ -712,6 +728,26 @@ function annotationTarget(trackId: string | null = activeTrackId.value): Annotat
   const track = overlayTrack(trackId)
   return track && !track.locked ? track.clips : project.value!.annotations
 }
+/**
+ * 给一段新片段找地方：当前轨道在这段时间是空的就放进去；否则从下到上找一条空着的图层轨道；都占着就新建一条。
+ * 这样连着添加几个片段时，它们各占一行，不会在同一条轨道上叠在一起看不清。
+ */
+function freeAnnotationTarget(start: number, end: number): AnnotationClip[] {
+  const p = project.value!
+  const free = (clips: AnnotationClip[]) => !clips.some(clip => clip.start < end && start < clip.end)
+  const preferred = annotationTarget()
+  if (free(preferred)) return preferred
+  const available = (p.overlayTracks ?? []).find(track => !track.locked && free(track.clips))
+  if (available) { activeTrackId.value = available.id; return available.clips }
+  if ((p.overlayTracks?.length ?? 0) >= MAX_OVERLAY_TRACKS) return preferred
+  const tracks = (p.overlayTracks ??= [])
+  let n = tracks.length + 1
+  const names = new Set(tracks.map(track => track.name))
+  while (names.has(t('editor.layerName', { n }))) n++
+  const track = { id: makeId(), name: t('editor.layerName', { n }), visible: true, locked: false, clips: [] as AnnotationClip[] }
+  tracks.push(track); activeTrackId.value = track.id
+  return track.clips
+}
 function addTextToTrack(trackId: string | undefined) {
   const p = project.value
   trackMenu.value = null
@@ -724,6 +760,15 @@ function addTextToTrack(trackId: string | undefined) {
   selectedItems.value = [{ kind: 'annotations', id: clip.id }]; selection.value = selectedItems.value[0]
   inspector.value = 'text'; inspectorExpanded.value = true; paint()
 }
+// 图层片段在预览区里的编辑（添加、点选、变换、画形状、钢笔、图片素材）：逻辑在 ../editor/layerEditing.ts
+const { addPreset, setSpace, layerBox, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+  penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, addAsset, removeAsset } = useLayerEditing({
+  project, time, presentedTime, duration, exporting, canvas,
+  selected: computed(() => selectedAnnotation.value), selectedLocked: computed(() => selectedTextLocked.value),
+  target: (start, end) => freeAnnotationTarget(start, end), select: id => selectLayer(id), seek: value => seek(value),
+  pause: () => video.value?.pause(), remember: () => remember(), paint: () => paint(), notify: (text, error) => notify(text, error), t,
+  startPointerOperation: (move, onFinish) => startPointerOperation(move, onFinish),
+})
 function trackEnabled(kind: TrackKind) {
   return kind === 'keys' ? project.value?.cursor.keyHints !== false : project.value?.trackVisibility?.[kind] !== false
 }
@@ -879,7 +924,7 @@ function splitSelectedCamera() {
   selectedItems.value = [{ kind: 'cameras', id: right.id }]; selection.value = selectedItems.value[0]
   cropEditing.value = false; paint()
 }
-function setTool(value: typeof tool.value) { cropEditing.value = false; video.value?.pause(); tool.value = value; drawing.value = null }
+function setTool(value: typeof tool.value) { cropEditing.value = false; video.value?.pause(); tool.value = value; drawing.value = null; cancelPen() }
 function seek(value: number) { time.value = clamp(value, 0, duration.value); if (video.value && Number.isFinite(time.value)) video.value.currentTime = Math.min(time.value, Math.max(0, duration.value - 0.00001)); paint() }
 function onTimeUpdate() { if (video.value && !playing.value && !video.value.seeking) time.value = video.value.currentTime }
 function onSeeked() { if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
@@ -970,7 +1015,7 @@ function paint() {
   const width = Math.round(p.source.width * scale), height = Math.round(p.source.height * scale)
   if (el.width !== width || el.height !== height) { el.width = width; el.height = height }
   const ctx = el.getContext('2d')
-  if (ctx) { renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, presentedTime.value); updateKeyHintBox(ctx, p, width, height) }
+  if (ctx) { renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, presentedTime.value); updateKeyHintBox(ctx, p, width, height); updateLayerBox(ctx, width, height) }
   const overview = overviewCanvas.value, camera = cameraEditing.value ? { x: cameraCropRect(cameraEditing.value).x + .5 / cameraEditing.value.zoom, y: cameraCropRect(cameraEditing.value).y + .5 / cameraEditing.value.zoom, zoom: cameraEditing.value.zoom } : sampleFrame(p, presentedTime.value).camera
   overviewZoom.value = camera.zoom
   if (overview && showOverview.value) {
@@ -1031,15 +1076,45 @@ function sourcePoint(point: Point): Point {
   return { x: clamp(c.x + (point.x - 0.5) / c.zoom), y: clamp(c.y + (point.y - 0.5) / c.zoom) }
 }
 function canvasDown(e: PointerEvent) {
-  if (tool.value === 'select' || exporting.value || !videoReady.value) return
-  video.value?.pause(); const p = displayPoint(e); drawing.value = { start: p, end: p }; canvas.value?.setPointerCapture(e.pointerId)
+  if (exporting.value || !videoReady.value) return
+  if (tool.value === 'select') {
+    // 选择工具：点中画面上的图层片段就选中它，并可以直接拖动
+    if (cropEditing.value) return
+    const id = hitTest(e)
+    if (id) { selectLayer(id); nextTick(() => { paint(); if (layerBox.value) dragLayer(e) }) }
+    return
+  }
+  video.value?.pause()
+  if (tool.value === 'pen') { penDown(e); canvas.value?.setPointerCapture(e.pointerId); return }
+  const p = displayPoint(e); drawing.value = { start: p, end: p }; canvas.value?.setPointerCapture(e.pointerId)
 }
-function canvasMove(e: PointerEvent) { if (drawing.value) drawing.value.end = displayPoint(e) }
+function canvasMove(e: PointerEvent) { if (tool.value === 'pen') penMove(e); else if (drawing.value) drawing.value.end = displayPoint(e) }
 function cancelDrawing() { drawing.value = null }
+function canvasDoubleClick() { if (tool.value === 'pen' && finishPen()) tool.value = 'select' }
+/** 选中一个图层片段但不移动播放头（在预览里点选、或刚添加时用）。 */
+function selectLayer(id: string) {
+  selectedItems.value = [{ kind: 'annotations', id }]; selection.value = selectedItems.value[0]
+  if (project.value) activeTrackId.value = findAnnotation(project.value, id)?.track?.id ?? null
+  cropEditing.value = false; inspector.value = 'text'; inspectorExpanded.value = true
+}
+function nudgeLayer(e: KeyboardEvent) {
+  const clip = selectedAnnotation.value, step = e.shiftKey ? 0.05 : 0.005
+  const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  if (!clip || !move || selectedTextLocked.value || exporting.value) return
+  e.preventDefault(); e.stopPropagation(); remember()
+  clip.x = clamp(clip.x + move[0]); clip.y = clamp(clip.y + move[1]); paint()
+}
 function canvasUp(e: PointerEvent) {
+  if (tool.value === 'pen') { penUp(); return }
   const p = project.value, d = drawing.value
   if (!p || !d) return
   d.end = displayPoint(e); const a = sourcePoint(d.start), b = sourcePoint(d.end)
+  if (isShapeTool(tool.value)) {
+    // 形状工具：按拖出来的范围建一个形状（太小的忽略），然后回到选择工具
+    createShape(tool.value, d.start, d.end)
+    drawing.value = null; tool.value = 'select'; navigationExpanded.value = true; paint()
+    return
+  }
   remember()
   if (tool.value === 'zoom') {
     if (Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01) { drawing.value = null; return }
@@ -1052,7 +1127,7 @@ function canvasUp(e: PointerEvent) {
   } else {
     const start = Math.min(time.value, duration.value - 0.01)
     const c = { id: makeId(), start, end: Math.min(duration.value, start + 3), ...b, text: t('editor.typeYourCaptionHere'), color: '#ffffff', fontSize: 36, origin: 'manual' as const, enabled: true }
-    annotationTarget().push(c); selection.value = { kind: 'annotations', id: c.id }; inspector.value = 'text'; inspectorExpanded.value = true
+    freeAnnotationTarget(c.start, c.end).push(c); selection.value = { kind: 'annotations', id: c.id }; inspector.value = 'text'; inspectorExpanded.value = true
   }
   drawing.value = null; tool.value = 'select'; cropEditing.value = !!selectedCamera.value; navigationExpanded.value = true; paint()
 }
@@ -1227,6 +1302,8 @@ async function loadVideo(path: string) {
 async function installProject(p: EditorProject) {
   hideFootagePreview(); hoverVideo?.removeAttribute('src'); hoverVideo = undefined
   await prepareCursorImages(p)
+  // 工程里用到的图片素材要先加载好才能画出来
+  void prepareImages(p)
   suppressWatch = true; cropEditing.value = false; timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; if (!exportSettingsRestored) exportFps.value = p.source.fps > 30 ? 60 : 30
   nextTick(() => { suppressWatch = false; if (video.value?.readyState && video.value.readyState >= 2) { video.value.currentTime = 0; onVideoReady() } })
 }
@@ -1312,6 +1389,7 @@ async function runExport() {
   const width = Math.max(2, Math.floor(p.source.width * scale / 2) * 2), height = Math.max(2, Math.floor(p.source.height * scale / 2) * 2)
   try {
     await prepareCursorImages(p)
+    await prepareImages(p)
     const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: gif ? 'none' : exportAudio.value, audioSegments: hasRemoved.value ? segments.value.map(segment => [segment.start, segment.end] as [number, number]) : [], audioVolumes: audioVolumes(audioTracks.value.length, p.audio) }, segments.value, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
     notify(t('editor.exportDone', { path: output }))
   } catch (e) { notify(exportController.signal.aborted ? t('editor.exportCancelledTheUnfinishedFile') : t('editor.exportFailed', { error: String(e) }), !exportController.signal.aborted) }
@@ -1321,6 +1399,9 @@ function abortExport() { exportController?.abort() }
 function onKeydown(e: KeyboardEvent) {
   if (keyMenu.value) { if (e.key === 'Escape') { e.preventDefault(); keyMenu.value = null } return }
   if (trackMenu.value) { if (e.key === 'Escape') { e.preventDefault(); trackMenu.value = null } return }
+  // 钢笔画到一半：回车完成，Esc 取消
+  if (penDraft.value && (e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); if (e.key === 'Enter') finishPen(); else cancelPen(); tool.value = 'select'; return }
+  if (e.key === 'Escape' && tool.value !== 'select' && !drawing.value) { e.preventDefault(); setTool('select'); return }
   // 快捷键列表打开时，只响应 Esc 关闭
   if (shortcutHelp.value) { if (e.key === 'Escape') { e.preventDefault(); shortcutHelp.value = false } return }
   if ((e.target as HTMLElement).closest('input,textarea,select') || exporting.value || !project.value) return

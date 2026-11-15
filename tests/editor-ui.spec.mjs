@@ -1138,3 +1138,72 @@ test('layer tracks: add, add text, edit text, reorder, hide, lock, rename and de
   expect(saved.overlayTracks.map(track => track.name)).toEqual(['图层 2', '步骤说明'])
   expect(errors).toEqual([])
 })
+
+test('media panel presets, transform box, shape tools and the pen create and edit layer clips', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  // 连着添加的片段会自动分到不同的轨道上，这里把所有轨道上的片段合在一起看（按添加顺序）
+  const layers = async () => { const saved = await saveSnapshot(page); return [...saved.annotations, ...(saved.overlayTracks ?? []).flatMap(track => track.clips)] }
+  // 媒体栏：花字预设
+  await page.getByRole('tab', { name: '花字', exact: true }).click()
+  await expect(page.locator('.media-card')).toHaveCount(10)
+  await page.locator('.media-panel').getByRole('button', { name: '标题条', exact: true }).click()
+  let clips = await layers()
+  expect(clips).toHaveLength(1)
+  expect(clips[0]).toMatchObject({ space: 'screen', fontSize: 64, style: { background: '#111827' }, animation: { in: 'slide' } })
+  // 选中后预览里出现变换框；拖动移动
+  const box = page.locator('.layer-box')
+  await expect(box).toBeVisible()
+  const frame = await page.locator('.preview-frame canvas').boundingBox()
+  let rect = await box.boundingBox()
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2 + frame.width * 0.1, rect.y + rect.height / 2 + frame.height * 0.3, { steps: 5 }); await page.mouse.up()
+  clips = await layers()
+  expect(clips[0].x).toBeCloseTo(0.6, 1); expect(clips[0].y).toBeCloseTo(0.44, 1)
+  // 拖角放大文字
+  rect = await box.boundingBox()
+  await page.mouse.move(rect.x + rect.width, rect.y + rect.height)
+  await page.mouse.down(); await page.mouse.move(rect.x + rect.width + 40, rect.y + rect.height + 12, { steps: 4 }); await page.mouse.up()
+  expect((await layers())[0].fontSize).toBeGreaterThan(64)
+  // 拖上方的圆点旋转
+  const dot = await page.locator('.layer-rotate').boundingBox(); rect = await box.boundingBox()
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2)
+  await page.mouse.down(); await page.mouse.move(rect.x + rect.width / 2 + 80, rect.y + rect.height / 2 - 20, { steps: 5 }); await page.mouse.up()
+  expect(Math.abs((await layers())[0].rotation)).toBeGreaterThan(20)
+  // 属性面板：改入场动画
+  await page.getByRole('combobox', { name: '入场' }).selectOption('pop')
+  expect((await layers())[0].animation.in).toBe('pop')
+  // 标注：序号自动递增
+  await page.getByRole('tab', { name: '标注', exact: true }).click()
+  const badge = page.locator('.media-panel').getByRole('button', { name: '序号', exact: true })
+  await badge.click(); await badge.click()
+  clips = await layers()
+  expect(clips.filter(clip => clip.shape === 'badge').map(clip => clip.text)).toEqual(['1', '2'])
+  // 形状工具：在画面上拖出一个矩形
+  await page.locator('.tool-group').getByRole('button', { name: '矩形', exact: true }).click()
+  await page.mouse.move(frame.x + frame.width * 0.1, frame.y + frame.height * 0.1)
+  await page.mouse.down(); await page.mouse.move(frame.x + frame.width * 0.4, frame.y + frame.height * 0.3, { steps: 5 }); await page.mouse.up()
+  clips = await layers()
+  const drawn = clips.find(clip => clip.shape === 'rect')
+  expect(drawn).toBeTruthy()
+  expect(Math.abs(drawn.width)).toBeGreaterThan(0.05); expect(Math.abs(drawn.height)).toBeGreaterThan(0.03)
+  await page.screenshot({ path: testInfo.outputPath('editor-layers.png'), fullPage: true })
+  // 钢笔：点三个锚点，回车完成
+  await page.locator('.tool-group').getByRole('button', { name: '钢笔', exact: true }).click()
+  for (const [x, y] of [[0.2, 0.7], [0.4, 0.5], [0.6, 0.75]]) await page.mouse.click(frame.x + frame.width * x, frame.y + frame.height * y)
+  await expect(page.locator('.pen-overlay circle')).toHaveCount(3)
+  await page.keyboard.press('Enter')
+  clips = await layers()
+  const path = clips.find(clip => clip.kind === 'path')
+  expect(path.nodes).toHaveLength(3)
+  await expect(page.locator('.path-node')).toHaveCount(3)
+  // 在预览里点一下形状就能选中它
+  await page.mouse.click(frame.x + frame.width * 0.25, frame.y + frame.height * 0.1 + 2)
+  await expect(page.getByRole('heading', { name: '矩形', exact: true })).toBeVisible()
+  // 删除选中的图层；撤销恢复
+  await page.locator('.timeline-scroll').focus()
+  await page.keyboard.press('Delete')
+  expect((await layers()).some(clip => clip.shape === 'rect')).toBe(false)
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  expect((await layers()).some(clip => clip.shape === 'rect')).toBe(true)
+  expect(errors).toEqual([])
+})
