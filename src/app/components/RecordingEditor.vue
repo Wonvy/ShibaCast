@@ -35,10 +35,15 @@
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
               <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" @dblclick="canvasDoubleClick" />
               <svg v-if="penDraft" class="pen-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path :d="penPath" /><path class="preview" :d="penPreview" /><circle v-for="(node, index) in penDraft.nodes" :key="index" :cx="node.x * 1000" :cy="node.y * 1000" r="5" :class="{ first: index === 0 }" /></svg>
-              <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="t('layer.box')" @pointerdown.stop.prevent="dragLayer" @keydown="nudgeLayer">
+              <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="textEditStyle ? t('layer.boxText') : t('layer.box')" @pointerdown.stop.prevent="dragLayer" @dblclick.stop="startTextEdit" @keydown="nudgeLayer">
+                <textarea v-if="textEditing && selectedAnnotation" ref="textEditor" class="layer-text-editor" :style="textEditStyle ?? undefined" :value="selectedAnnotation.text" maxlength="2000" spellcheck="false" :aria-label="t('editor.textContent')" :title="t('layer.textEditTip')" @input="selectedAnnotation.text = ($event.target as HTMLTextAreaElement).value" @pointerdown.stop @dblclick.stop @keydown.stop="textEditKey" @blur="finishTextEdit()"></textarea>
                 <template v-if="!selectedTextLocked"><i v-for="corner in ['nw', 'ne', 'sw', 'se']" :key="corner" class="layer-handle" :class="corner" role="button" :aria-label="t('layer.resize')" :title="t('layer.resize')" @pointerdown.stop.prevent="resizeLayer" /><i v-if="canRotate" class="layer-rotate" role="button" :aria-label="t('layer.rotate')" :title="t('layer.rotate')" @pointerdown.stop.prevent="rotateLayer" /></template>
               </div>
-              <template v-if="tool === 'select' && !selectedTextLocked"><i v-for="(node, index) in pathNodes" :key="`node-${index}`" class="path-node" :style="{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }" role="button" :aria-label="t('layer.node', { n: index + 1 })" :title="t('layer.node', { n: index + 1 })" @pointerdown.stop.prevent="dragPathNode($event, index)" /></template>
+              <template v-if="tool === 'select' && !selectedTextLocked">
+                <svg v-if="pathHandles.length" class="pen-overlay handle-lines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><line v-for="handle in pathHandles" :key="`${handle.index}-${handle.side}`" :x1="handle.anchor.x * 1000" :y1="handle.anchor.y * 1000" :x2="handle.x * 1000" :y2="handle.y * 1000" /></svg>
+                <i v-for="handle in pathHandles" :key="`handle-${handle.index}-${handle.side}`" class="path-handle" :style="{ left: `${handle.x * 100}%`, top: `${handle.y * 100}%` }" role="button" :aria-label="t('layer.handle', { n: handle.index + 1 })" :title="t('layer.handle', { n: handle.index + 1 })" @pointerdown.stop.prevent="dragPathHandle($event, handle.index, handle.side)" />
+                <i v-for="(node, index) in pathNodes" :key="`node-${index}`" class="path-node" :style="{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }" role="button" :aria-label="t('layer.node', { n: index + 1 })" :title="t('layer.nodeTip', { n: index + 1 })" @pointerdown.stop.prevent="dragPathNode($event, index)" @dblclick.stop="removePathNode(index)" />
+              </template>
               <div v-if="selectionBox" class="selection-box" :style="selectionBox" />
               <div v-if="keyHintEditing && keyHintBox" class="key-hint-box" :style="keyHintBox" role="button" tabindex="0" :aria-label="t('editor.keyHintBox')" :title="t('editor.keyHintBox')" @pointerdown.stop.prevent="dragKeyHint" @wheel.prevent="wheelKeyHint" @keydown="nudgeKeyHint"><i class="key-hint-handle" role="button" :aria-label="t('editor.keyHintResize')" :title="t('editor.keyHintResize')" @pointerdown.stop.prevent="scaleKeyHint" /></div>
               <div v-if="cameraEditing && cropBoxStyle" class="camera-crop-overlay">
@@ -120,7 +125,7 @@
           </div>
           </div>
           <div v-else-if="inspector === 'text'" class="inspector-section layer-section">
-            <LayerInspector v-if="selectedAnnotation" :clip="selectedAnnotation" :locked="selectedTextLocked || exporting" :track-name="selectedTextTrackName" @remember="remember" @space="setSpace(selectedAnnotation, $event)" />
+            <LayerInspector v-if="selectedAnnotation" :clip="selectedAnnotation" :locked="selectedTextLocked || exporting" :track-name="selectedTextTrackName" :selected-count="selectedLayerClips.length" @remember="remember" @space="setSpace(selectedAnnotation, $event)" @align="alignSelected" @save-preset="savePreset" />
             <p v-else class="draft-note layer-empty">{{ t('layer.noSelection') }}</p>
           </div>
           <div v-else-if="inspector === 'keys'" class="inspector-body shortcut-properties">
@@ -235,6 +240,7 @@ import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } f
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { useTrimCutsSnap } from '../editor/trimCutsSnap'
 import { useLayerEditing, isShapeTool, layerLabel, type ShapeTool } from '../editor/layerEditing'
+import { saveCustomPreset } from '../editor/presets'
 import MediaPanel from '../editor/MediaPanel.vue'
 import LayerInspector from '../editor/LayerInspector.vue'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
@@ -506,6 +512,7 @@ const shortcutRows = computed(() => {
     { label: t('editor.keyCut'), keys: ['X'] },
     { label: t('editor.keyDelete'), keys: ['Delete', '⌫'] },
     { label: t('editor.keyDuplicate'), keys: [`${mod}+D`] },
+    { label: t('editor.keyCopyPaste'), keys: [`${mod}+C`, `${mod}+X`, `${mod}+V`] },
     { label: t('editor.keyUndo'), keys: [`${mod}+Z`, `${mod}+Shift+Z`] },
     { label: t('editor.keySave'), keys: [`${mod}+S`] },
     { label: t('editor.keySelectAll'), keys: [`${mod}+A`] },
@@ -794,14 +801,90 @@ function addTextToTrack(trackId: string | undefined) {
   inspector.value = 'text'; inspectorExpanded.value = true; paint()
 }
 // 图层片段在预览区里的编辑（添加、点选、变换、画形状、钢笔、图片素材）：逻辑在 ../editor/layerEditing.ts
-const { addPreset, setSpace, layerBox, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+/** 所有选中的图层片段（锁定轨道上的不算） */
+const selectedLayerClips = computed(() => {
+  const p = project.value
+  if (!p) return []
+  return selectedItems.value.filter(item => item.kind === 'annotations').map(item => findAnnotation(p, item.id)).filter(home => home && !home.track?.locked).map(home => home!.clip)
+})
+const { addPreset, setSpace, layerBox, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+  alignSelected, pathHandles, dragPathHandle, removePathNode,
   penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, addAsset, removeAsset } = useLayerEditing({
   project, time, presentedTime, duration, exporting, canvas,
-  selected: computed(() => selectedAnnotation.value), selectedLocked: computed(() => selectedTextLocked.value),
+  selected: computed(() => selectedAnnotation.value), selectedLocked: computed(() => selectedTextLocked.value), selectedClips: selectedLayerClips,
   target: (start, end) => freeAnnotationTarget(start, end), select: id => selectLayer(id), seek: value => seek(value),
   pause: () => video.value?.pause(), remember: () => remember(), paint: () => paint(), notify: (text, error) => notify(text, error), t,
   startPointerOperation: (move, onFinish) => startPointerOperation(move, onFinish),
 })
+// ---------- 在预览里直接改文字 ----------
+const textEditing = ref(false), textEditor = ref<HTMLTextAreaElement | null>(null)
+let textBeforeEdit = ''
+function startTextEdit() {
+  const clip = selectedAnnotation.value
+  if (!clip || (clip.kind ?? 'text') !== 'text' || selectedTextLocked.value || exporting.value) return
+  video.value?.pause(); remember(); textBeforeEdit = clip.text; textEditing.value = true
+  nextTick(() => { textEditor.value?.focus(); textEditor.value?.select() })
+}
+/** 结束编辑。取消、或者删空了，就恢复成编辑前的文字（空文字的片段在画面上看不见，也点不到）。 */
+function finishTextEdit(cancel = false) {
+  if (!textEditing.value) return
+  textEditing.value = false
+  const clip = selectedAnnotation.value
+  if (clip && (cancel || !clip.text.trim())) clip.text = textBeforeEdit
+  // 什么都没改：开始编辑时记的那一步撤销是多余的，去掉
+  if (project.value && undoStack.value[undoStack.value.length - 1] === JSON.stringify(project.value)) undoStack.value.pop()
+  paint()
+}
+function textEditKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') { e.preventDefault(); finishTextEdit(true) }
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finishTextEdit() }
+}
+watch(() => selectedAnnotation.value?.id, () => { textEditing.value = false })
+
+// ---------- 复制、剪切、粘贴图层片段；保存为预设 ----------
+let layerClipboard: AnnotationClip[] = []
+function copySelection(cut = false): boolean {
+  const p = project.value
+  if (!p || exporting.value) return false
+  const homes = selectedItems.value.filter(item => item.kind === 'annotations').map(item => findAnnotation(p, item.id)).filter(home => !!home).map(home => home!)
+  if (!homes.length) return false
+  layerClipboard = JSON.parse(JSON.stringify(homes.map(home => home.clip)))
+  if (cut) {
+    const removable = homes.filter(home => !home.track?.locked)
+    if (removable.length) { remember(); for (const home of removable) home.list.splice(home.list.indexOf(home.clip), 1); selection.value = null; paint() }
+  }
+  notify(t('editor.copied', { count: layerClipboard.length }))
+  return true
+}
+/** 粘贴到播放头：最早的那个片段从播放头开始，其余的保持原来的先后间隔。 */
+function pasteClips(): boolean {
+  const p = project.value
+  if (!p || exporting.value) return false
+  // 图片片段要用到工程里的素材：素材已经不在了的不贴
+  const sources = layerClipboard.filter(clip => !clip.asset || (p.assets ?? []).some(asset => asset.id === clip.asset))
+  if (!sources.length) return false
+  video.value?.pause(); remember()
+  const first = Math.min(...sources.map(clip => clip.start)), limit = Math.max(0, duration.value - 0.05)
+  const existing = allAnnotations(p)
+  const copies = sources.map(source => {
+    const start = Math.min(limit, Math.max(0, time.value + source.start - first))
+    const copy: AnnotationClip = { ...JSON.parse(JSON.stringify(source)), id: makeId(), start, end: Math.min(duration.value, start + (source.end - source.start)) }
+    // 正好盖在同一位置的片段上时错开一点，看得出来多了一个
+    if (existing.some(other => other.x === copy.x && other.y === copy.y && other.start < copy.end && copy.start < other.end)) { copy.x = clamp(copy.x + 0.03); copy.y = clamp(copy.y + 0.03) }
+    freeAnnotationTarget(copy.start, copy.end).push(copy)
+    return copy
+  })
+  selectedItems.value = copies.map(copy => ({ kind: 'annotations' as TrackKind, id: copy.id })); selection.value = selectedItems.value[0]
+  inspector.value = 'text'
+  notify(t('editor.pasted', { count: copies.length })); paint()
+  return true
+}
+function savePreset() {
+  const clip = selectedAnnotation.value
+  if (!clip) return
+  const name = layerLabel(clip, t).split('\n')[0].trim().slice(0, 16) || t('media.customPreset')
+  if (saveCustomPreset(name, clip)) notify(t('media.presetSaved', { name }))
+}
 function trackEnabled(kind: TrackKind) {
   return kind === 'keys' ? project.value?.cursor.keyHints !== false : project.value?.trackVisibility?.[kind] !== false
 }
@@ -1447,6 +1530,8 @@ function onKeydown(e: KeyboardEvent) {
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && (e.target as HTMLElement).closest('.timeline')) { e.preventDefault(); selectedItems.value = rows.value.flatMap(row => row.items.map(item => ({ kind: row.kind, id: item.id }))); selection.value = selectedItems.value[0] || null; inspector.value = 'zoom'; inspectorExpanded.value = true }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection() }
+  else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'x')) { if (copySelection(e.key.toLowerCase() === 'x')) e.preventDefault() }
+  else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'v') { if (pasteClips()) e.preventDefault() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection() }

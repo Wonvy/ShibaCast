@@ -1087,3 +1087,112 @@ test('layer clips can be dragged to another track and duplicated', async ({ page
   expect(saved.overlayTracks[0].clips).toHaveLength(1)
   expect(errors).toEqual([])
 })
+
+test('layer text is edited in place; pen anchors get handles; clips copy, paste, align and save as presets', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  const layers = async () => { const saved = await saveSnapshot(page); return [...saved.annotations, ...(saved.overlayTracks ?? []).flatMap(track => track.clips)] }
+  const frame = await page.locator('.preview-frame canvas').boundingBox()
+  const box = page.locator('.layer-box')
+  // ---- 双击文字直接修改 ----
+  await page.getByRole('tab', { name: '花字', exact: true }).click()
+  await page.locator('.media-panel').getByRole('button', { name: '便签', exact: true }).click()
+  await expect(box).toBeVisible()
+  await box.dblclick()
+  const editor = page.locator('.layer-text-editor')
+  await expect(editor).toBeFocused()
+  await editor.fill('第一行\n第二行')
+  await page.keyboard.press('Control+Enter')
+  await expect(editor).toHaveCount(0)
+  expect((await layers())[0].text).toBe('第一行\n第二行')
+  // Esc 取消：恢复成编辑前的文字；删空了也恢复
+  await box.dblclick(); await editor.fill('不要这个'); await page.keyboard.press('Escape')
+  expect((await layers())[0].text).toBe('第一行\n第二行')
+  await box.dblclick(); await editor.fill(''); await page.mouse.click(frame.x + 4, frame.y + frame.height - 4)
+  await expect(editor).toHaveCount(0)
+  expect((await layers())[0].text).toBe('第一行\n第二行')
+  // 改过的那一次占一步撤销；取消的、删空的不占
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  expect((await layers())[0].text).toBe('在这里输入标注')
+  await page.getByRole('button', { name: '重做', exact: true }).click()
+  expect((await layers())[0].text).toBe('第一行\n第二行')
+
+  // ---- 对齐：单个片段对齐到画面 ----
+  await page.mouse.click(frame.x + frame.width / 2, frame.y + frame.height / 2)
+  await expect(box).toBeVisible()
+  await page.getByRole('button', { name: '左对齐', exact: true }).click()
+  let rect = await box.boundingBox()
+  expect(Math.abs(rect.x - frame.x)).toBeLessThan(8)
+  await page.getByRole('button', { name: '底部对齐', exact: true }).click()
+  rect = await box.boundingBox()
+  expect(Math.abs(rect.y + rect.height - (frame.y + frame.height))).toBeLessThan(8)
+  await page.getByRole('button', { name: '水平居中', exact: true }).click()
+  rect = await box.boundingBox()
+  expect(Math.abs(rect.x + rect.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(4)
+  await expect(page.getByRole('button', { name: '水平等距分布', exact: true })).toBeDisabled()
+
+  // ---- 复制、粘贴、剪切 ----
+  await page.locator('.timeline-scroll').focus()
+  await page.keyboard.press('Control+c')
+  await page.keyboard.press('Control+v')
+  let clips = await layers()
+  expect(clips).toHaveLength(2)
+  expect(clips[1].text).toBe(clips[0].text)
+  expect(clips[1].id).not.toBe(clips[0].id)
+  await page.keyboard.press('Control+x')
+  expect(await layers()).toHaveLength(1)
+  await page.keyboard.press('Control+v')
+  expect(await layers()).toHaveLength(2)
+
+  // ---- 保存为预设，在媒体栏里再用、删除 ----
+  await page.getByRole('button', { name: '保存为预设', exact: true }).click()
+  const mine = page.locator('.media-card.custom')
+  await expect(mine).toHaveCount(1)
+  await mine.locator('.asset-add').click()
+  clips = await layers()
+  expect(clips).toHaveLength(3)
+  expect(clips[2].style).toMatchObject({ background: '#fff3bf' })
+  // 换一页看不到（文字预设只在花字页），刷新后还在
+  await page.getByRole('tab', { name: '形状', exact: true }).click()
+  await expect(mine).toHaveCount(0)
+  await page.getByRole('tab', { name: '花字', exact: true }).click()
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('shibacast.layerPresets')).length)).toBe(1)
+  await mine.locator('.asset-remove').click()
+  await expect(mine).toHaveCount(0)
+
+  // ---- 钢笔：画好之后再调锚点和手柄 ----
+  await page.locator('.tool-group').getByRole('button', { name: '钢笔', exact: true }).click()
+  for (const [x, y] of [[0.2, 0.3], [0.5, 0.2], [0.8, 0.3], [0.8, 0.6]]) await page.mouse.click(frame.x + frame.width * x, frame.y + frame.height * y)
+  await page.keyboard.press('Enter')
+  const nodes = page.locator('.path-node'), handles = page.locator('.path-handle')
+  await expect(nodes).toHaveCount(4)
+  await expect(handles).toHaveCount(0)
+  const path = async () => (await layers()).find(clip => clip.kind === 'path')
+  // 按住 Alt 从第二个锚点拖出一对手柄
+  let node = await nodes.nth(1).boundingBox()
+  await page.keyboard.down('Alt')
+  await page.mouse.move(node.x + node.width / 2, node.y + node.height / 2)
+  await page.mouse.down(); await page.mouse.move(node.x + 70, node.y + 5, { steps: 4 }); await page.mouse.up()
+  await page.keyboard.up('Alt')
+  await expect(handles).toHaveCount(2)
+  let second = (await path()).nodes[1]
+  expect(second.outX).toBeGreaterThan(second.x)
+  expect(second.inX + second.outX).toBeCloseTo(second.x * 2, 5)
+  // 拖其中一个手柄：另一个转到正对面
+  const out = await handles.nth(1).boundingBox()
+  await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2)
+  await page.mouse.down(); await page.mouse.move(out.x, out.y + 60, { steps: 4 }); await page.mouse.up()
+  second = (await path()).nodes[1]
+  expect(second.outY).toBeGreaterThan(second.y)
+  expect(second.inY).toBeLessThan(second.y)
+  await page.screenshot({ path: testInfo.outputPath('editor-pen-handles.png'), fullPage: true })
+  // Alt+单击：变回尖角
+  node = await nodes.nth(1).boundingBox()
+  await page.keyboard.down('Alt'); await page.mouse.click(node.x + node.width / 2, node.y + node.height / 2); await page.keyboard.up('Alt')
+  await expect(handles).toHaveCount(0)
+  expect((await path()).nodes[1].outX).toBeUndefined()
+  // 双击删除锚点；只剩两个时不能再删
+  await nodes.nth(3).dblclick(); await expect(nodes).toHaveCount(3)
+  await nodes.nth(2).dblclick(); await expect(nodes).toHaveCount(2)
+  await nodes.nth(1).dblclick(); await expect(nodes).toHaveCount(2)
+  expect(errors).toEqual([])
+})

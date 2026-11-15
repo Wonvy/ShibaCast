@@ -52,7 +52,8 @@ const withAlpha = (hex: string, alpha: number) => {
   return `rgba(${value >> 16 & 255},${value >> 8 & 255},${value & 255},${clamp(alpha)})`
 }
 
-function textFont(clip: AnnotationClip, size: number): string {
+/** 文字片段用的字体（CSS 的 font 写法），预览里直接编辑文字时也用它，字形和画出来的一致。 */
+export function textFont(clip: AnnotationClip, size: number): string {
   const style = clip.style
   return `${style?.italic ? 'italic ' : ''}${style?.weight ?? 600} ${size}px ${FONT_FAMILIES[style?.font ?? 'sans']}`
 }

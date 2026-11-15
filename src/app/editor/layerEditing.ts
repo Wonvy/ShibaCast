@@ -4,7 +4,7 @@ import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { hasLayerImage, sampleFrame, setLayerImage } from '@/shared/editor/engine'
-import { drawLayerClip, type LayerBounds } from '@/shared/editor/layers'
+import { drawLayerClip, textFont, type LayerBounds } from '@/shared/editor/layers'
 import { allAnnotations, clamp, findAnnotation, makeId, type AnnotationClip, type EditorProject, type PathNode, type Point, type ProjectAsset, type ShapeType } from '@/shared/editor/model'
 import type { LayerPreset } from './presets'
 
@@ -12,6 +12,8 @@ import type { LayerPreset } from './presets'
 export type ShapeTool = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'blur' | 'mosaic'
 export const SHAPE_TOOLS: ShapeTool[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'blur', 'mosaic']
 export const isShapeTool = (tool: string): tool is ShapeTool => (SHAPE_TOOLS as string[]).includes(tool)
+/** 对齐方式：前六个是对齐，后两个是等距分布。 */
+export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace'
 
 /** 各种形状刚画出来时的样子（颜色、线宽等）。 */
 const SHAPE_DEFAULTS: Record<ShapeTool, Partial<AnnotationClip>> = {
@@ -36,6 +38,8 @@ export interface LayerEditingContext {
   /** 当前选中的片段（主选中项），以及它所在的轨道是否锁定 */
   selected: ComputedRef<AnnotationClip | undefined>
   selectedLocked: ComputedRef<boolean>
+  /** 所有选中的图层片段（不含锁定轨道上的），对齐和分布用 */
+  selectedClips: ComputedRef<AnnotationClip[]>
   /** 新片段放进哪个列表：优先当前轨道；那段时间已经有别的片段时换一条空着的轨道，没有就新建 */
   target: (start: number, end: number) => AnnotationClip[]
   seek: (time: number) => void
@@ -109,6 +113,8 @@ export function useLayerEditing(context: LayerEditingContext) {
   // ---------- 选中时的变换框 ----------
   /** 选中片段在预览里的范围（百分比 + 旋转角度），用来摆放变换框；不在当前画面里时为 null。 */
   const layerBox = ref<{ left: string; top: string; width: string; height: string; transform: string } | null>(null)
+  /** 在预览里直接改文字时，输入框用的字体：和画出来的文字一样大、一样的字形。不是文字片段时为 null。 */
+  const textEditStyle = ref<{ font: string; lineHeight: string } | null>(null)
   let lastBounds: (LayerBounds & { canvasWidth: number; canvasHeight: number }) | null = null
   const measure = (ctx: CanvasRenderingContext2D, clip: AnnotationClip, width: number, height: number) => {
     const c = camera()
@@ -123,6 +129,9 @@ export function useLayerEditing(context: LayerEditingContext) {
       left: `${(bounds.cx - bounds.width / 2) / width * 100}%`, top: `${(bounds.cy - bounds.height / 2) / height * 100}%`,
       width: `${bounds.width / width * 100}%`, height: `${bounds.height / height * 100}%`, transform: `rotate(${bounds.rotation}deg)`,
     } : null
+    const shownWidth = context.canvas.value?.getBoundingClientRect().width ?? 0
+    const font = bounds && clip && (clip.kind ?? 'text') === 'text' && shownWidth > 0 ? textFont(clip, clip.fontSize * shownWidth / 1920) : ''
+    if (font !== (textEditStyle.value?.font ?? '')) textEditStyle.value = font ? { font, lineHeight: '1.3' } : null
   }
   /** 能不能旋转：聚光灯、模糊、马赛克不能 */
   const canRotate = computed(() => { const clip = context.selected.value; return !!clip && !(clip.kind === 'shape' && ['spotlight', 'blur', 'mosaic'].includes(clip.shape ?? '')) })
@@ -200,6 +209,48 @@ export function useLayerEditing(context: LayerEditingContext) {
       if (Math.abs(x) <= bounds.width / 2 + slack && Math.abs(y) <= bounds.height / 2 + slack) return clip.id
     }
     return null
+  }
+
+  // ---------- 对齐和分布 ----------
+  /** 选中一个片段时对齐到画面；选中多个时互相对齐（以它们合起来的范围为准），三个以上可以等距分布。 */
+  function alignSelected(mode: AlignMode) {
+    const canvas = context.canvas.value, ctx = canvas?.getContext('2d'), clips = context.selectedClips.value
+    if (!canvas || !ctx || !clips.length || exporting.value) return
+    const W = canvas.width, H = canvas.height, zoom = camera().zoom
+    const boxes = clips.flatMap(clip => {
+      const bounds = measure(ctx, clip, W, H)
+      if (!bounds) return []
+      // 旋转过的片段按它转完之后占的范围算
+      const angle = bounds.rotation * Math.PI / 180
+      const w = Math.abs(bounds.width * Math.cos(angle)) + Math.abs(bounds.height * Math.sin(angle)), h = Math.abs(bounds.width * Math.sin(angle)) + Math.abs(bounds.height * Math.cos(angle))
+      return [{ clip, cx: bounds.cx, cy: bounds.cy, left: bounds.cx - w / 2, right: bounds.cx + w / 2, top: bounds.cy - h / 2, bottom: bounds.cy + h / 2 }]
+    })
+    const spacing = mode === 'hspace' || mode === 'vspace'
+    if (!boxes.length || (spacing && boxes.length < 3)) return
+    context.pause(); context.remember()
+    const move = (box: typeof boxes[number], dx: number, dy: number) => {
+      const k = box.clip.space === 'screen' ? 1 : zoom
+      box.clip.x = clamp(box.clip.x + dx / W / k); box.clip.y = clamp(box.clip.y + dy / H / k)
+    }
+    if (spacing) {
+      const key = mode === 'hspace' ? 'cx' : 'cy'
+      const sorted = [...boxes].sort((a, b) => a[key] - b[key]), first = sorted[0][key], step = (sorted[sorted.length - 1][key] - first) / (sorted.length - 1)
+      sorted.forEach((box, index) => { const delta = first + step * index - box[key]; if (mode === 'hspace') move(box, delta, 0); else move(box, 0, delta) })
+    } else {
+      const frame = boxes.length === 1 ? { left: 0, right: W, top: 0, bottom: H } : {
+        left: Math.min(...boxes.map(box => box.left)), right: Math.max(...boxes.map(box => box.right)),
+        top: Math.min(...boxes.map(box => box.top)), bottom: Math.max(...boxes.map(box => box.bottom)),
+      }
+      for (const box of boxes) {
+        if (mode === 'left') move(box, frame.left - box.left, 0)
+        else if (mode === 'right') move(box, frame.right - box.right, 0)
+        else if (mode === 'hcenter') move(box, (frame.left + frame.right) / 2 - box.cx, 0)
+        else if (mode === 'top') move(box, 0, frame.top - box.top)
+        else if (mode === 'bottom') move(box, 0, frame.bottom - box.bottom)
+        else move(box, 0, (frame.top + frame.bottom) / 2 - box.cy)
+      }
+    }
+    context.paint()
   }
 
   // ---------- 拖出形状 ----------
@@ -291,6 +342,18 @@ export function useLayerEditing(context: LayerEditingContext) {
     if (!clip || !node || !editable()) return
     context.pause(); context.remember()
     const scale = clip.scale ?? 1, screen = clip.space === 'screen'
+    if (e.altKey) {
+      // 按住 Alt：从锚点拖出一对对称的曲线手柄；只点一下不拖，就去掉手柄变回尖角
+      delete node.inX; delete node.inY; delete node.outX; delete node.outY; context.paint()
+      context.startPointerOperation(event => {
+        const display = pointerPoint(event), point = screen ? display : toSource(display)
+        const x = (point.x - clip.x) / scale, y = (point.y - clip.y) / scale
+        if (Math.hypot(x - node.x, y - node.y) * scale < 0.006) { delete node.inX; delete node.inY; delete node.outX; delete node.outY }
+        else { node.outX = x; node.outY = y; node.inX = node.x * 2 - x; node.inY = node.y * 2 - y }
+        context.paint()
+      })
+      return
+    }
     context.startPointerOperation(event => {
       const display = pointerPoint(event), point = screen ? display : toSource(display)
       const x = (point.x - clip.x) / scale, y = (point.y - clip.y) / scale, dx = x - node.x, dy = y - node.y
@@ -299,6 +362,46 @@ export function useLayerEditing(context: LayerEditingContext) {
       if (node.outX !== undefined) { node.outX += dx; node.outY! += dy }
       node.x = x; node.y = y; context.paint()
     })
+  }
+
+  /** 选中路径的曲线手柄在画面上的位置（0–1），连同它所属锚点的位置；有旋转时不显示。 */
+  const pathHandles = computed(() => {
+    void context.presentedTime.value
+    const clip = context.selected.value
+    if (!clip || clip.kind !== 'path' || (clip.rotation ?? 0) !== 0 || !layerBox.value) return []
+    const scale = clip.scale ?? 1, screen = clip.space === 'screen'
+    const place = (x: number, y: number) => { const point = { x: clip.x + x * scale, y: clip.y + y * scale }; return screen ? point : toDisplay(point) }
+    return (clip.nodes ?? []).flatMap((node, index) => {
+      const anchor = place(node.x, node.y), handles: Array<{ index: number; side: 'in' | 'out'; anchor: Point; x: number; y: number }> = []
+      if (node.inX !== undefined) handles.push({ index, side: 'in', anchor, ...place(node.inX, node.inY!) })
+      if (node.outX !== undefined) handles.push({ index, side: 'out', anchor, ...place(node.outX, node.outY!) })
+      return handles
+    })
+  })
+  function dragPathHandle(e: PointerEvent, index: number, side: 'in' | 'out') {
+    const clip = context.selected.value, node = clip?.nodes?.[index]
+    if (!clip || !node || !editable()) return
+    context.pause(); context.remember()
+    const scale = clip.scale ?? 1, screen = clip.space === 'screen'
+    const [thisX, thisY, otherX, otherY] = side === 'in' ? ['inX', 'inY', 'outX', 'outY'] as const : ['outX', 'outY', 'inX', 'inY'] as const
+    const otherLength = node[otherX] === undefined ? 0 : Math.hypot(node[otherX]! - node.x, node[otherY]! - node.y)
+    context.startPointerOperation(event => {
+      const display = pointerPoint(event), point = screen ? display : toSource(display)
+      const x = (point.x - clip.x) / scale, y = (point.y - clip.y) / scale, length = Math.hypot(x - node.x, y - node.y)
+      node[thisX] = x; node[thisY] = y
+      // 另一侧的手柄跟着转到正对面（长度不变），曲线在锚点处保持平滑；按住 Alt 只动这一侧
+      if (!event.altKey && otherLength > 0 && length > 0) { node[otherX] = node.x - (x - node.x) / length * otherLength; node[otherY] = node.y - (y - node.y) / length * otherLength }
+      context.paint()
+    })
+  }
+  /** 删除一个锚点；路径至少保留两个。 */
+  function removePathNode(index: number) {
+    const clip = context.selected.value
+    if (!clip?.nodes || clip.nodes.length <= 2 || !clip.nodes[index] || !editable()) return
+    context.pause(); context.remember()
+    clip.nodes.splice(index, 1)
+    if (clip.nodes.length < 3) clip.closed = false
+    context.paint()
   }
 
   // ---------- 图片素材 ----------
@@ -350,7 +453,8 @@ export function useLayerEditing(context: LayerEditingContext) {
     setLayerImage(asset.id, null); context.paint()
   }
 
-  return { addClip, addPreset, setSpace, layerBox, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+  return { addClip, addPreset, setSpace, layerBox, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+    alignSelected, pathHandles, dragPathHandle, removePathNode,
     penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, addAsset, removeAsset }
 }
 

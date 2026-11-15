@@ -1,6 +1,15 @@
 <template>
   <!-- 媒体栏：花字、形状、标注的预设，以及项目里导入的图片素材。点一下就在播放头处添加到当前轨道。 -->
   <div class="media-panel">
+    <template v-if="ownPresets.length">
+      <h4>{{ t('media.groupCustom') }}</h4>
+      <div class="media-grid">
+        <div v-for="preset in ownPresets" :key="preset.id" class="media-card asset custom">
+          <button class="asset-add" :title="t('media.addTip')" :disabled="disabled" @click="emit('add', preset)"><canvas :ref="el => drawSample(el, preset)" aria-hidden="true" /><span>{{ preset.name || t('media.customPreset') }}</span></button>
+          <button class="asset-remove" :title="t('media.removePreset', { name: preset.name || t('media.customPreset') })" :aria-label="t('media.removePreset', { name: preset.name || t('media.customPreset') })" @click="removeCustomPreset(preset.id)"><X :size="12" /></button>
+        </div>
+      </div>
+    </template>
     <template v-if="tab === 'text'">
       <h4>{{ t('media.groupTitle') }}</h4>
       <div class="media-grid"><button v-for="preset in titlePresets" :key="preset.id" class="media-card" :title="t('media.addTip')" :disabled="disabled" @click="emit('add', preset)"><canvas :ref="el => drawSample(el, preset)" aria-hidden="true" /><span>{{ t(preset.nameKey) }}</span></button></div>
@@ -39,14 +48,16 @@ import { Plus, Video, X } from '@lucide/vue'
 import { t } from '@/shared/i18n'
 import { drawLayerClip } from '@/shared/editor/layers'
 import type { AnnotationClip, ProjectAsset } from '@/shared/editor/model'
-import { MARK_PRESETS, SHAPE_PRESETS, TEXT_PRESETS, type LayerPreset } from './presets'
+import { MARK_PRESETS, SHAPE_PRESETS, TEXT_PRESETS, customPresets, presetTab, removeCustomPreset, type LayerPreset } from './presets'
 
-defineProps<{ tab: 'text' | 'shape' | 'mark' | 'assets'; assets: ProjectAsset[]; sourceName: string; disabled: boolean }>()
+const props = defineProps<{ tab: 'text' | 'shape' | 'mark' | 'assets'; assets: ProjectAsset[]; sourceName: string; disabled: boolean }>()
 const emit = defineEmits<{ (event: 'add', preset: LayerPreset): void; (event: 'add-asset', asset: ProjectAsset): void; (event: 'remove-asset', asset: ProjectAsset): void; (event: 'import'): void }>()
 
 const titlePresets = computed(() => TEXT_PRESETS.filter(preset => preset.group === 'title'))
 const socialPresets = computed(() => TEXT_PRESETS.filter(preset => preset.group === 'social'))
 const assetUrl = (asset: ProjectAsset) => convertFileSrc(asset.path)
+/** 自己保存的预设里，属于当前这一页的 */
+const ownPresets = computed(() => props.tab === 'assets' ? [] : customPresets.value.filter(preset => presetTab(preset) === props.tab))
 
 /** 在卡片上画出预设的样子：用和预览、导出同一套画法，所见即所得。 */
 function drawSample(element: unknown, preset: LayerPreset) {
@@ -58,13 +69,18 @@ function drawSample(element: unknown, preset: LayerPreset) {
     const ctx = element.getContext('2d')
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, element.width, element.height)
-    const text = preset.group === 'title' || preset.group === 'social'
+    const text = preset.group === 'title' || preset.group === 'social' || (preset.group === 'custom' && (preset.clip.kind ?? 'text') === 'text')
     // 示例固定画在卡片中间：文字按卡片宽度缩小，形状按卡片大小摆放；不带动画、不旋转出界
     const sample: AnnotationClip = {
       id: 'sample', start: 0, end: 10, text: text ? t('media.sampleText') : '', color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true,
       ...preset.clip, x: 0.5, y: 0.5, space: 'screen', animation: undefined,
     }
-    if (text) sample.fontSize = Math.min(sample.fontSize, 46) * (1920 / element.width) * (width / 300)
+    if (text) { sample.text = sample.text.split('\n')[0].slice(0, 12) || t('media.sampleText'); sample.fontSize = Math.min(sample.fontSize, 46) * (1920 / element.width) * (width / 300) }
+    else if (sample.kind === 'path') {
+      // 路径按自己的大小缩到卡片里
+      const reach = Math.max(0.001, ...(sample.nodes ?? []).flatMap(node => [Math.abs(node.x), Math.abs(node.y)]))
+      sample.scale = 0.4 / reach; sample.strokeWidth = (sample.strokeWidth ?? 4) * (1920 / element.width) * 0.45
+    }
     else if (sample.shape === 'badge') { sample.width = 0.5 * height / width; sample.height = 0.5 }
     else { sample.width = Math.sign(sample.width || 1) * 0.5; sample.height = sample.height === 0 ? 0 : Math.sign(sample.height || 1) * (sample.shape === 'ellipse' ? 0.62 : 0.5); sample.strokeWidth = (sample.strokeWidth ?? 4) * (1920 / element.width) * 0.45 }
     if (sample.shape === 'spotlight') { ctx.fillStyle = '#5a6478'; ctx.fillRect(0, 0, element.width, element.height) }

@@ -58,7 +58,7 @@
       <ParameterBar :label="t('layer.strokeWidth')" :range-label="t('layer.lineWidth')" unit="px" :model-value="clip.strokeWidth ?? 6" min="1" max="60" step="1" @focus="emit('remember')" @update:model-value="clip.strokeWidth = $event" />
       <label class="row"><span>{{ t('layer.closed') }}</span><input type="checkbox" :checked="!!clip.closed" @pointerdown="emit('remember')" @change="clip.closed = ($event.target as HTMLInputElement).checked"></label>
       <label v-if="clip.closed" class="row"><span>{{ t('layer.fill') }}</span><span class="inline"><input type="checkbox" :checked="!!clip.fill" :aria-label="t('layer.fillOn')" @pointerdown="emit('remember')" @change="clip.fill = ($event.target as HTMLInputElement).checked ? clip.color : ''"><input v-if="clip.fill" type="color" :value="clip.fill" :aria-label="t('layer.fill')" @focus="emit('remember')" @input="clip.fill = ($event.target as HTMLInputElement).value"></span></label>
-      <p class="note">{{ t('layer.pathNote') }}</p>
+      <p class="note">{{ t('layer.pathEditNote') }}</p>
     </template>
 
     <template v-else>
@@ -66,6 +66,9 @@
     </template>
 
     <h4>{{ t('layer.layout') }}</h4>
+    <div class="align-row" role="group" :aria-label="t('layer.align')" :title="t('layer.alignNoteOne')">
+      <button v-for="item in alignButtons" :key="item.mode" type="button" :title="t(item.label)" :aria-label="t(item.label)" :disabled="item.spacing && selectedCount < 3" @click="emit('align', item.mode)"><component :is="item.icon" :size="15" /></button>
+    </div>
     <template v-if="kind === 'shape' || kind === 'image'">
       <ParameterBar :label="t('layer.width')" :range-label="t('layer.widthLabel')" unit="%" :model-value="Math.round(Math.abs(clip.width ?? 0.2) * 100)" min="1" max="100" step="1" @focus="emit('remember')" @update:model-value="clip.width = Math.sign(clip.width || 1) * $event / 100" />
       <ParameterBar v-if="clip.shape !== 'badge'" :label="t('layer.height')" :range-label="t('layer.heightLabel')" unit="%" :model-value="Math.round(Math.abs(clip.height ?? 0.12) * 100)" min="0" max="100" step="1" @focus="emit('remember')" @update:model-value="clip.height = Math.sign(clip.height || 1) * $event / 100" />
@@ -83,6 +86,7 @@
       <label class="row"><span>{{ t('layer.animationOut') }}</span><select :value="clip.animation?.out ?? 'none'" :aria-label="t('layer.animationOut')" @focus="emit('remember')" @change="setAnimation('out', ($event.target as HTMLSelectElement).value as ClipAnimationName)"><option v-for="name in outChoices" :key="name" :value="name">{{ t(`layer.anim.${name}`) }}</option></select></label>
       <ParameterBar v-if="clip.animation?.in && clip.animation.in !== 'none' || clip.animation?.out && clip.animation.out !== 'none'" :label="t('layer.animationDuration')" :range-label="t('layer.animationDurationLabel')" unit="s" :model-value="clip.animation?.duration ?? 0.4" min="0.1" max="3" step="0.05" @focus="emit('remember')" @update:model-value="setAnimation('duration', $event)" />
     </template>
+    <button v-if="kind !== 'image'" type="button" class="save-preset" :title="t('layer.savePresetTip')" @click="emit('save-preset')"><BookmarkPlus :size="14" />{{ t('layer.savePreset') }}</button>
     <p class="note">{{ t('editor.textOnTrack', { name: trackName }) }}<template v-if="locked"> · {{ t('editor.trackLockedTip') }}</template></p>
   </fieldset>
 </template>
@@ -91,12 +95,19 @@
 import { computed } from 'vue'
 import { t } from '@/shared/i18n'
 import ParameterBar from '@/shared/components/ParameterBar.vue'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BookmarkPlus } from '@lucide/vue'
 import type { AnnotationClip, ClipAnimationName, TextStyle } from '@/shared/editor/model'
+import type { AlignMode } from './layerEditing'
 
 type TextFont = NonNullable<TextStyle['font']>
-const props = defineProps<{ clip: AnnotationClip; locked: boolean; trackName: string }>()
+const props = defineProps<{ clip: AnnotationClip; locked: boolean; trackName: string; /** 一共选中了几个图层片段 */ selectedCount: number }>()
 /** remember：修改之前记一步撤销；space：切换“跟随内容 / 固定在画面上”，位置换算由编辑器来做。 */
-const emit = defineEmits<{ (event: 'remember'): void; (event: 'space', value: 'source' | 'screen'): void }>()
+const emit = defineEmits<{ (event: 'remember'): void; (event: 'space', value: 'source' | 'screen'): void; (event: 'align', mode: AlignMode): void; (event: 'save-preset'): void }>()
+const alignButtons: Array<{ mode: AlignMode; label: string; icon: unknown; spacing?: boolean }> = [
+  { mode: 'left', label: 'layer.alignLeft', icon: AlignStartVertical }, { mode: 'hcenter', label: 'layer.alignHCenter', icon: AlignCenterVertical }, { mode: 'right', label: 'layer.alignRight', icon: AlignEndVertical },
+  { mode: 'top', label: 'layer.alignTop', icon: AlignStartHorizontal }, { mode: 'vcenter', label: 'layer.alignVCenter', icon: AlignCenterHorizontal }, { mode: 'bottom', label: 'layer.alignBottom', icon: AlignEndHorizontal },
+  { mode: 'hspace', label: 'layer.distributeH', icon: AlignHorizontalSpaceAround, spacing: true }, { mode: 'vspace', label: 'layer.distributeV', icon: AlignVerticalSpaceAround, spacing: true },
+]
 
 const kind = computed(() => props.clip.kind ?? 'text')
 /** 不能旋转的类型：聚光灯、模糊、马赛克 */
@@ -145,4 +156,10 @@ textarea { width: 100%; min-height: 64px; box-sizing: border-box; padding: 8px 1
 textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 1px solid #739dce; outline-offset: -1px; }
 .note { margin: 0; padding: 3px 10px 5px; color: #7d7d87; font-size: 12px; line-height: 1.5; }
 .layer-inspector:disabled { opacity: .6; }
+.align-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 6px; background: #1b1a1f; }
+.align-row button { display: grid; place-items: center; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #a5a5ae; cursor: pointer; }
+.align-row button:hover:not(:disabled) { background: #2b2a30; color: #fff; }
+.align-row button:disabled { opacity: .35; cursor: default; }
+.save-preset { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; margin-top: 8px; border: 1px dashed #4a4950; border-radius: 6px; background: transparent; color: #b4b4bc; font-size: 12px; cursor: pointer; }
+.save-preset:hover:not(:disabled) { border-color: #f29a38; color: #fff; }
 </style>

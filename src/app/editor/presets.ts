@@ -1,8 +1,13 @@
 // 媒体栏里的预设：花字、形状、标注。点一下就按预设在播放头处添加一个图层片段。
+import { ref } from 'vue'
 import type { AnnotationClip } from '@/shared/editor/model'
 
 /** 预设只描述“和默认片段不一样的地方”；位置、时间由编辑器在添加时决定。 */
-export interface LayerPreset { id: string; nameKey: string; group: 'title' | 'social' | 'shape' | 'mark'; clip: Partial<AnnotationClip> }
+export interface LayerPreset {
+  id: string; nameKey: string; group: 'title' | 'social' | 'shape' | 'mark' | 'custom'; clip: Partial<AnnotationClip>
+  /** 自己保存的预设用这个名字（内置预设的名字在语言文件里，用 nameKey 找） */
+  name?: string
+}
 
 /** 花字：教程风格（标题条、步骤、字幕）和短视频风格（大字、描边、弹出）。 */
 export const TEXT_PRESETS: LayerPreset[] = [
@@ -35,3 +40,42 @@ export const MARK_PRESETS: LayerPreset[] = [
   { id: 'mosaic', nameKey: 'media.markMosaic', group: 'mark', clip: { kind: 'shape', shape: 'mosaic', width: 0.2, height: 0.08, strokeWidth: 16 } },
   { id: 'badge', nameKey: 'media.markBadge', group: 'mark', clip: { kind: 'shape', shape: 'badge', width: 0.05, height: 0.09, color: '#ffffff', fill: '#f29a38', text: '1', animation: { in: 'pop', out: 'fade', duration: 0.25 } } },
 ]
+
+// ---------- 自己保存的预设 ----------
+// 存在本机（浏览器存储），所有工程共用。
+const CUSTOM_KEY = 'shibacast.layerPresets'
+const CUSTOM_LIMIT = 60
+function readCustomPresets(): LayerPreset[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]')
+    if (!Array.isArray(list)) return []
+    return list.filter(item => item && typeof item.id === 'string' && item.clip && typeof item.clip === 'object')
+      .map(item => ({ id: item.id, nameKey: '', name: String(item.name ?? ''), group: 'custom' as const, clip: item.clip }))
+  } catch { return [] }
+}
+export const customPresets = ref<LayerPreset[]>(readCustomPresets())
+function persistCustomPresets() {
+  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(customPresets.value.map(({ id, name, clip }) => ({ id, name, clip })))) } catch { /* 存不进去时只在这次运行里有效 */ }
+}
+/** 预设放在媒体栏的哪一页：文字、形状（含钢笔路径）、标注。 */
+export function presetTab(preset: LayerPreset): 'text' | 'shape' | 'mark' {
+  const kind = preset.clip.kind ?? 'text'
+  if (kind === 'text') return 'text'
+  return kind === 'shape' && ['highlight', 'spotlight', 'blur', 'mosaic', 'badge'].includes(preset.clip.shape ?? '') ? 'mark' : 'shape'
+}
+/** 把一个片段的样子存成预设。图片依赖工程里的素材，不能存；返回 null。 */
+export function saveCustomPreset(name: string, source: AnnotationClip): LayerPreset | null {
+  if ((source.kind ?? 'text') === 'image') return null
+  const clip: Partial<AnnotationClip> = JSON.parse(JSON.stringify(source))
+  for (const key of ['id', 'start', 'end', 'origin', 'enabled', 'asset'] as const) delete clip[key]
+  // 跟着录屏内容走的片段，位置只对当时那段画面有意义：不存，添加时放在画面中间
+  if (clip.space !== 'screen') { delete clip.x; delete clip.y }
+  const preset: LayerPreset = { id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, nameKey: '', name, group: 'custom', clip }
+  customPresets.value = [preset, ...customPresets.value].slice(0, CUSTOM_LIMIT)
+  persistCustomPresets()
+  return preset
+}
+export function removeCustomPreset(id: string) {
+  customPresets.value = customPresets.value.filter(preset => preset.id !== id)
+  persistCustomPresets()
+}
