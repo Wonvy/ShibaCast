@@ -279,6 +279,9 @@ fn main() {
             commands::system::open_releases_page,
             commands::camera::camera_window_show,
             commands::camera::camera_window_hide,
+            commands::system::set_main_window_visible,
+            commands::countdown::countdown_window_show,
+            commands::countdown::countdown_window_hide,
             commands::overlay::overlay_show,
             commands::overlay::overlay_hide,
             commands::overlay::overlay_set_locked,
@@ -304,6 +307,7 @@ fn main() {
             commands::recording::set_region_selector_rect,
             commands::recording::get_windows,
             commands::recording::show_region_selector,
+            commands::recording::detect_hardware_encoder,
             commands::recording::close_region_selector,
             commands::recording::cancel_region_selection,
             commands::recording::set_region_selector_click_through,
@@ -559,18 +563,26 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     std::thread::spawn(move || {
         let mut clock = RecordingClock::default();
         let mut last_tick = std::time::Instant::now();
+        let mut ticks = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(500));
             let state = handle.state::<crate::core::state::RecordingState>();
             let status = match state.service.try_lock() {
-                Ok(service) => service.get_recording_status().ok().map(|s| (s.recording, s.recording && s.paused)),
+                Ok(service) => service.get_recording_status().ok().map(|s| (s.recording, s.recording && s.paused, s.output_path)),
                 Err(_) => None,
             };
             let now = std::time::Instant::now();
             let delta = now.duration_since(last_tick);
             last_tick = now;
             // 录制服务正忙（正在开始、暂停或保存）时拿不到状态：这一拍跳过，计时不动。
-            let Some((recording, paused)) = status else { continue };
+            let Some((recording, paused, output_path)) = status else { continue };
+            // 每 5 秒看一次磁盘：快满时自动停止并保存，而不是等写入失败得到一个坏文件。
+            ticks = ticks.wrapping_add(1);
+            if recording && !paused && ticks % 10 == 0 {
+                if let Some(free) = output_path.as_deref().and_then(|path| crate::platform::disk::free_bytes(std::path::Path::new(path))) {
+                    if free < crate::platform::disk::MIN_FREE_WHILE_RECORDING { commands::recording::stop_for_low_disk(&handle, free); continue; }
+                }
+            }
             // 先释放录制服务的锁，再去更新窗口和托盘。
             update_recording_icons(&handle, recording);
             clock.tick(&handle, recording, paused, delta);

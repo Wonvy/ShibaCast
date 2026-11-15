@@ -87,6 +87,30 @@ impl RecordingService {
             #[cfg(target_os = "macos")] system_audio_helper: crate::platform::ffmpeg::find_helper(&app, "shibacast-system-audio"),
         }
     }
+    /// 这台电脑上可用的硬件编码器；没有时返回空字符串。
+    /// Windows 上依次试 NVIDIA、Intel、AMD：用和正式录制相同的参数试编码几帧，通过才算可用。结果只探测一次。
+    pub fn ffmpeg_path(&self) -> PathBuf { self.ffmpeg_path.clone() }
+
+    /// 探测要运行 FFmpeg，可能花一两秒，所以不占用录制服务的锁（调用方先取出 FFmpeg 路径再调用）。
+    pub fn hardware_encoder(ffmpeg_path: &Path) -> String {
+        static DETECTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        DETECTED.get_or_init(|| {
+            if cfg!(target_os = "macos") { return "h264_videotoolbox".to_string(); }
+            if !cfg!(target_os = "windows") { return String::new(); }
+            for encoder in WINDOWS_HARDWARE_ENCODERS {
+                let Some(args) = hardware_encoder_args(encoder, "high") else { continue };
+                let mut cmd = Command::new(ffmpeg_path); hide_console(&mut cmd);
+                cmd.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=30", "-frames:v", "15"]).args(args).args(["-f", "null", "-"]);
+                match cmd.output() {
+                    Ok(result) if result.status.success() => { log::info!("硬件编码器可用: {encoder}"); return encoder.to_string(); }
+                    Ok(result) => log::info!("硬件编码器不可用: {encoder}: {}", String::from_utf8_lossy(&result.stderr).lines().last().unwrap_or("")),
+                    Err(error) => log::info!("硬件编码器探测失败: {encoder}: {error}"),
+                }
+            }
+            String::new()
+        }).clone()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn start_recording(&self, mode: RecordingMode, output_path: &str, show_cursor: bool,
         quality: Option<&str>, screen_id: Option<u32>, record_mouse: bool, record_keyboard: bool,
@@ -94,6 +118,7 @@ impl RecordingService {
         encoder: Option<&str>, bitrate: Option<&str>, audio: Option<&str>, resolution: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
         // 暂停中的录制也算“正在进行”
         if self.get_recording_status()?.recording { return Err(crate::tr!("录制正在进行中", "A recording is already in progress").into()); }
+        ensure_free_space(&crate::platform::paths::resolve_user_path(output_path))?;
         let owned = |value: Option<&str>| value.map(str::to_string);
         let params = StartParams { mode, show_cursor, quality: owned(quality), screen_id, record_mouse, record_keyboard, record_all_keys,
             record_modifier_keys_only, framerate: owned(framerate), encoder: owned(encoder), bitrate: owned(bitrate), audio: owned(audio), resolution: owned(resolution) };
@@ -141,6 +166,7 @@ impl RecordingService {
             if !session.paused { return Ok(()); }
             (session.params.clone(), part_path(&session.final_output, session.parts.len() + 1))
         };
+        ensure_free_space(&part)?;
         self.start_segment_with(&params, &part.to_string_lossy())?;
         if let Some(session) = self.session.lock().map_err(|e| e.to_string())?.as_mut() { session.paused = false; }
         Ok(())
@@ -242,8 +268,8 @@ impl RecordingService {
         if rect.width < 2 || rect.height < 2 { return Err(crate::tr!("录制区域至少为 2×2 像素", "The recording area must be at least 2×2 pixels").into()); }
         let (width, height) = output_dimensions(&rect, resolution.unwrap_or("source"))?;
         let encoder = encoder.unwrap_or("libx264");
-        // macOS 额外支持 VideoToolbox 硬件编码
-        let hardware = cfg!(target_os = "macos") && encoder == "h264_videotoolbox";
+        // 硬件编码：macOS 用 VideoToolbox，Windows 用显卡自带的编码器（界面只会列出探测通过的那一个）。
+        let hardware = hardware_encoder_args(encoder, quality.unwrap_or("high")).is_some();
         if !hardware && !["libx264", "libx265", "vp9", "libvpx-vp9", "ffv1", "lossless"].contains(&encoder) { return Err(crate::tr!("不支持该视频编码器", "This video encoder is not supported").into()); }
         let lossless = encoder == "ffv1" || encoder == "lossless";
         let vp9 = encoder == "vp9" || encoder == "libvpx-vp9";
@@ -283,11 +309,7 @@ impl RecordingService {
         let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
         if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
         else if vp9 { cmd.args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-crf", crf, "-b:v", "0", "-pix_fmt", "yuv420p"]); }
-        else if hardware {
-            // VideoToolbox 没有 preset / crf：用 -q:v（1–100，越大越清晰）控制画质，realtime 保证编码跟得上采集。
-            let quality = match quality.unwrap_or("high") { "highest" => "80", "high" => "68", "medium" => "58", "low" => "48", _ => "38" };
-            cmd.args(["-c:v", "h264_videotoolbox", "-q:v", quality, "-realtime", "1", "-pix_fmt", "yuv420p"]);
-        }
+        else if let Some(args) = hardware_encoder_args(encoder, quality.unwrap_or("high")) { cmd.args(args); }
         else {
             cmd.args(["-c:v", encoder, "-preset", "ultrafast", "-crf", crf, "-pix_fmt", "yuv420p"]);
             if let Some(value) = bitrate {
@@ -295,7 +317,13 @@ impl RecordingService {
                 cmd.args(["-maxrate", maxrate, "-bufsize", "80M"]);
             }
         }
-        if output.extension().and_then(|s| s.to_str()) == Some("mp4") { cmd.args(["-movflags", "+faststart"]); }
+        // MP4 的索引要到正常结束时才写入，录制中软件崩溃或断电，整个文件就打不开。
+        // 所以录制时写成分片 MP4（每两秒一个关键帧、一个分片），意外中断最多丢最后两秒；
+        // 正常停止后再整理成普通 MP4（见 finalize_segment）。
+        if output.extension().and_then(|s| s.to_str()) == Some("mp4") {
+            if !lossless && !vp9 { cmd.args(["-g", &(fps * 2).to_string()]); }
+            cmd.args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"]);
+        }
         cmd.arg(&output).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let origin = Instant::now();
         // 用于对齐首帧时间：gdigrab 的帧时间戳是墙上时钟，avfoundation 的是系统主机时钟。
@@ -445,12 +473,26 @@ impl RecordingService {
         write_json(&format!("{}.mouse.json", recording.output.display()), &mouse_events)?;
         write_json(&format!("{}.keyboard.json", recording.output.display()), &keyboard_events)?;
         write_json(&format!("{}.capture.json", recording.output.display()), &recording.metadata)?;
-        if !recording.audio.is_empty() && errors.is_empty() { if let Err(error) = self.mux_audio(&recording) { errors.push(error); } }
+        if errors.is_empty() { if let Err(error) = self.finalize_segment(&recording) { errors.push(error); } }
         if !errors.is_empty() { return Err(crate::tr!("{}\n源视频和事件已保留: {}\n{}", "{}\nThe source video and events were kept: {}\n{}", errors.join("\n"), recording.output.display(), recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default()).into()); }
         Ok(recording.output.to_string_lossy().into_owned())
     }
-    fn mux_audio(&self, recording: &ActiveRecording) -> Result<(), String> {
+    /// 录制结束后的整理：把音轨合进视频；MP4 同时从录制时的分片格式整理成普通 MP4（索引在文件开头，拖动更快）。
+    fn finalize_segment(&self, recording: &ActiveRecording) -> Result<(), String> {
         let extension = recording.output.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+        if recording.audio.is_empty() {
+            if extension != "mp4" { return Ok(()); }
+            // 没有音轨：只整理格式。失败也不算录制失败，分片 MP4 本身可以正常播放。
+            let temporary = recording.output.with_extension("mux.mp4");
+            let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
+            let result = cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&recording.output).args(["-map", "0:v:0", "-c", "copy", "-movflags", "+faststart"]).arg(&temporary).output();
+            match result {
+                Ok(done) if done.status.success() => { if let Err(error) = std::fs::rename(&temporary, &recording.output) { log::warn!("整理录像格式后无法替换原文件: {error}"); let _ = std::fs::remove_file(&temporary); } }
+                Ok(done) => { log::warn!("整理录像格式失败，保留原文件: {}", String::from_utf8_lossy(&done.stderr)); let _ = std::fs::remove_file(&temporary); }
+                Err(error) => log::warn!("整理录像格式时无法启动 FFmpeg: {error}"),
+            }
+            return Ok(());
+        }
         let temporary = recording.output.with_extension(format!("mux.{extension}"));
         let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
         cmd.args(["-y", "-loglevel", "error", "-i"]).arg(&recording.output);
@@ -464,6 +506,35 @@ impl RecordingService {
         std::fs::rename(&temporary, &recording.output).map_err(|e| crate::tr!("无法替换已合并的录屏: {e}", "Could not replace the merged recording: {e}"))
     }
 }
+const WINDOWS_HARDWARE_ENCODERS: [&str; 3] = ["h264_nvenc", "h264_qsv", "h264_amf"];
+
+/// 硬件编码器的 FFmpeg 参数；不是本系统支持的硬件编码器时返回 None。
+/// 这些编码器没有 x264 的 crf，各自用自己的“恒定画质”参数，数值按清晰度档位对应。
+fn hardware_encoder_args(encoder: &str, quality: &str) -> Option<Vec<String>> {
+    let level = match quality { "highest" => 0, "high" => 1, "medium" => 2, "low" => 3, _ => 4 };
+    let args: Vec<&str> = match encoder {
+        // VideoToolbox：-q:v 1–100，越大越清晰；realtime 保证编码跟得上采集。
+        "h264_videotoolbox" if cfg!(target_os = "macos") => vec!["-c:v", "h264_videotoolbox", "-q:v", ["80", "68", "58", "48", "38"][level], "-realtime", "1", "-pix_fmt", "yuv420p"],
+        // 以下数值越小越清晰
+        "h264_nvenc" if cfg!(target_os = "windows") => vec!["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", ["18", "22", "25", "28", "32"][level], "-b:v", "0", "-pix_fmt", "yuv420p"],
+        "h264_qsv" if cfg!(target_os = "windows") => vec!["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", ["18", "22", "25", "28", "32"][level], "-pix_fmt", "nv12"],
+        "h264_amf" if cfg!(target_os = "windows") => { let qp = ["18", "22", "25", "28", "32"][level]; vec!["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-pix_fmt", "yuv420p"] }
+        _ => return None,
+    };
+    Some(args.into_iter().map(str::to_string).collect())
+}
+
+/// 磁盘空间不够时不开始录制：录到一半写不进去，得到的往往是坏文件。查不到剩余空间时不拦。
+fn ensure_free_space(output: &Path) -> Result<(), String> {
+    use crate::platform::disk;
+    match disk::free_bytes(output) {
+        Some(free) if free < disk::MIN_FREE_TO_START => Err(crate::tr!("磁盘空间不足：保存位置只剩 {}，至少需要 {}。请清理磁盘或更换保存位置",
+            "Not enough disk space: only {} left at the save location, at least {} is needed. Free up space or choose another folder",
+            disk::format_bytes(free), disk::format_bytes(disk::MIN_FREE_TO_START))),
+        _ => Ok(()),
+    }
+}
+
 /// 第 index 段（从 1 开始）的文件路径：demo.mp4 → demo.part2.mp4
 fn part_path(output: &Path, index: usize) -> PathBuf {
     let extension = output.extension().and_then(|e| e.to_str()).unwrap_or("mp4");

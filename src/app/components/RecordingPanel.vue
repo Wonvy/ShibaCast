@@ -73,6 +73,16 @@
             @click="recordingOptions.audio = choice.value"
           >{{ t(choice.label) }}</button>
         </div>
+        <div v-if="usesMicrophone" class="mic-test">
+          <button type="button" class="mic-test-btn" :disabled="isRecording || isStarting || isStopping" @click="micMeter.active.value ? micMeter.stop() : micMeter.start()">
+            {{ micMeter.active.value ? t('rec.micTestStop') : t('rec.micTest') }}
+          </button>
+          <div v-if="micMeter.active.value" class="mic-meter" role="meter" :aria-label="t('rec.micLevel')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(micMeter.level.value * 100)">
+            <div class="mic-meter-fill" :style="{ width: `${Math.round(micMeter.level.value * 100)}%` }"></div>
+          </div>
+          <small v-if="micMeter.active.value" class="mic-test-note">{{ t('rec.micTestHint') }}</small>
+          <small v-else-if="micMeter.error.value" class="mic-test-note mic-test-error" role="alert">{{ t(micTestErrorKey) }}</small>
+        </div>
       </div>
 
       <div class="control-group">
@@ -233,6 +243,26 @@
         </div>
       </div>
 
+      <div class="options-group">
+        <h3 class="group-title">{{ t('rec.workflow') }}</h3>
+        <div class="options-grid">
+          <div class="option-field">
+            <label for="after-recording">{{ t('rec.after') }}</label>
+            <select id="after-recording" v-model="afterRecording" class="custom-select">
+              <option value="stay">{{ t('rec.afterStay') }}</option><option value="editor">{{ t('rec.afterEditor') }}</option><option value="folder">{{ t('rec.afterFolder') }}</option>
+            </select>
+          </div>
+          <div class="checkbox-options">
+            <label class="custom-checkbox">
+              <input type="checkbox" v-model="hideMainWhileRecording" />
+              <span class="checkmark"></span>
+              <span class="checkbox-text">{{ t('rec.hideMain') }}</span>
+            </label>
+            <small>{{ t('rec.hideMainHint') }}</small>
+          </div>
+        </div>
+      </div>
+
       <!-- 操作记录设置 -->
       <div class="options-group">
         <h3 class="group-title">{{ t('rec.inputCapture') }}</h3>
@@ -290,6 +320,8 @@ import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { formatElapsed } from '@/shared/format'
 import { storedCountdownSeconds, useCountdown } from '@/shared/countdown'
+import { useMicMeter } from '@/shared/micMeter'
+import { AFTER_RECORDING_KEY, HIDE_MAIN_KEY, storedAfterRecording, storedHideMain } from '@/shared/recordingWorkflow'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { Camera as CameraIcon, Video as VideoCameraIcon, Square as StopIcon, RefreshCw as ArrowPathIcon, Scan as ViewfinderCircleIcon, Pause as PauseIcon, Play as PlayIcon, Folder as FolderIcon, Monitor as ComputerDesktopIcon, SlidersHorizontal as AdjustmentsHorizontalIcon, Cpu as CpuChipIcon, Clock as ClockIcon, Copy as DocumentDuplicateIcon, Volume2 as SpeakerWaveIcon, ChartColumn as ChartBarIcon, Plus as PlusIcon } from '@lucide/vue'
@@ -331,6 +363,11 @@ const elapsedSeconds = ref(0)
 // 开始前倒计时：留出时间切到要录的窗口。countdown 是剩余秒数，0 表示没有在倒数。
 const countdownSeconds = ref(storedCountdownSeconds())
 watch(countdownSeconds, value => localStorage.setItem('recording_countdown', String(value)))
+// 录制时是否隐藏主窗口、录完之后做什么：由 MainView 在录制开始 / 结束时读取（见 shared/recordingWorkflow）
+const hideMainWhileRecording = ref(storedHideMain())
+watch(hideMainWhileRecording, value => localStorage.setItem(HIDE_MAIN_KEY, value ? '1' : '0'))
+const afterRecording = ref(storedAfterRecording())
+watch(afterRecording, value => localStorage.setItem(AFTER_RECORDING_KEY, value))
 const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = useCountdown()
 const isStopping = ref(false)
 const isRecording = ref(false)
@@ -417,16 +454,25 @@ const audioChoices = computed(() => {
 })
 // 当前系统支持的音频源（查询失败时按全部支持处理，不妨碍 Windows 上的现有行为）
 const audioSupport = ref<{ system: boolean; microphone: boolean; microphoneMissing?: boolean }>({ system: true, microphone: true })
-// 当前系统可用的硬件编码器（目前只有 macOS 的 VideoToolbox）；没有时为空
+// 当前系统可用的硬件编码器（macOS 的 VideoToolbox，或 Windows 上探测通过的显卡编码器）；没有时为空
 const hardwareEncoder = ref('')
+// Windows 上探测要试编码几帧（一两秒），所以不阻塞界面加载；探测完成前不判断保存的编码器是否可用。
+let hardwareDetected = false
+const useSoftwareEncoderIfUnavailable = () => {
+  if (hardwareDetected && recordingOptions.value.encoder !== 'libx264' && recordingOptions.value.encoder !== hardwareEncoder.value) recordingOptions.value.encoder = 'libx264'
+}
+const detectHardwareEncoder = async () => {
+  hardwareEncoder.value = await ipc.detectHardwareEncoder().catch(() => '')
+  hardwareDetected = true
+  useSoftwareEncoderIfUnavailable()
+}
 const applyAudioSupport = async () => {
   try {
     const status = await ipc.getSetupStatus()
     audioSupport.value = status.audio
-    hardwareEncoder.value = status.platform === 'macos' ? 'h264_videotoolbox' : ''
   } catch { return }
   // 保存的编码器在这台电脑上不可用时，退回软件编码
-  if (recordingOptions.value.encoder !== 'libx264' && recordingOptions.value.encoder !== hardwareEncoder.value) recordingOptions.value.encoder = 'libx264' 
+  useSoftwareEncoderIfUnavailable()
   const { system, microphone } = audioSupport.value
   const current = recordingOptions.value.audio
   const supported = current === 'none' || (current === 'system' && system) || (current === 'microphone' && microphone) || (current === 'both' && system && microphone)
@@ -448,6 +494,11 @@ const recordingOptions = ref({
   recordAllKeys: false, // 记录所有按键
   recordModifierKeysOnly: true // 仅记录组合键（如 Ctrl+C、Alt+Tab）（默认开启）
 })
+// 麦克风测试：只在音频源包含麦克风时提供；开始录制或换了音频源就自动停止
+const micMeter = useMicMeter()
+const usesMicrophone = computed(() => recordingOptions.value.audio === 'microphone' || recordingOptions.value.audio === 'both')
+const micTestErrorKey = computed(() => ({ denied: 'rec.micTestDenied', missing: 'rec.micTestMissing', failed: 'rec.micTestFailed', '': 'rec.micTestFailed' })[micMeter.error.value])
+watch(() => [usesMicrophone.value, isRecording.value, isStarting.value], ([uses, recording, starting]) => { if (!uses || recording || starting) micMeter.stop() })
 
 // 新工程统一使用可直接编辑和预览的 H.264 / MP4。
 const previousEncoder = ref('libx264')
@@ -721,6 +772,7 @@ let unlistenSelected: (() => void) | null = null
 let unlistenCancelled: (() => void) | null = null
 let unlistenRecordingState: (() => void) | null = null
 let unlistenElapsed: (() => void) | null = null
+let unlistenNotice: (() => void) | null = null
 
 onUnmounted(() => {
   window.removeEventListener('focus', applyAudioSupport)
@@ -729,6 +781,8 @@ onUnmounted(() => {
   if (unlistenCancelled) unlistenCancelled()
   if (unlistenRecordingState) unlistenRecordingState()
   unlistenElapsed?.()
+  unlistenNotice?.()
+  micMeter.stop()
   cancelCountdown()
   
   // 组件卸载时隐藏区域选择器窗口
@@ -849,6 +903,7 @@ onMounted(async () => {
   }
   
   recordingOptions.value.format = 'mp4'
+  void detectHardwareEncoder()
   await applyAudioSupport()
   // 用户接上或拔掉麦克风后回到窗口时，重新检测可用的音频源
   window.addEventListener('focus', applyAudioSupport)
@@ -884,6 +939,7 @@ onMounted(async () => {
   // 监听录制状态变化（region-selector 工具栏 / 主窗口都靠它同步按钮状态）
   try {
     unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 })
+    unlistenNotice = await ipc.onRecordingNotice(message => showToast(message))
     unlistenRecordingState = await ipc.onRecordingStateChanged((state) => {
       if (!state.recording) elapsedSeconds.value = 0
       isRecording.value = !!state.recording
@@ -925,7 +981,8 @@ watch(recordingMode, async (newMode) => {
   if (newMode === 'window') { await ipc.closeRegionSelector(); isSelectingRegion.value = false; await refreshWindows(); return }
   if (newMode === 'region') {
     // 切换到区域模式，恢复默认大小（主屏幕的 60%）
-    const primary = screens.value.find(s => s.is_primary) || screens.value[0]
+    // 在全屏模式里选过某台显示器的话，选区默认也放在那台上
+    const primary = screens.value.find(s => s.id === selectedScreenId.value) || screens.value.find(s => s.is_primary) || screens.value[0]
     if (primary) {
       const w = Math.round(primary.width * 0.6)
       const h = Math.round(primary.height * 0.6)
@@ -1540,6 +1597,14 @@ fieldset.options-section { margin: 0; border: 0; min-width: 0; }
 .segment:hover:not(:disabled) { color: var(--text-primary); }
 .segment.active { background: var(--bg-elevated); color: var(--accent); }
 .segment:disabled { opacity: 0.4; cursor: not-allowed; }
+.mic-test { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin-top: 0.5rem; }
+.mic-test-btn { padding: 0.35rem 0.75rem; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.mic-test-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-secondary); }
+.mic-test-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.mic-meter { flex: 1; min-width: 120px; height: 8px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.mic-meter-fill { height: 100%; background: #34c759; border-radius: 999px; transition: width 0.06s linear; }
+.mic-test-note { flex-basis: 100%; color: var(--text-secondary); font-size: 0.75rem; }
+.mic-test-error { color: var(--record); }
 
 .action-section { border-left: 0; padding-left: 0; }
 .action-btn { height: 56px; border-radius: var(--radius-md); font-size: 1rem; }

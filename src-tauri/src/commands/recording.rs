@@ -19,6 +19,43 @@ pub struct RecordingStoppedEvent {
     pub output_path: String,
 }
 
+/// 这台电脑上可用的硬件编码器名称（没有时为空字符串）。Windows 上第一次调用会试编码几帧，可能要一两秒。
+#[tauri::command]
+pub async fn detect_hardware_encoder(state: State<'_, RecordingState>) -> Result<String, String> {
+    let service = state.service.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ffmpeg = service.lock().map_err(|e| e.to_string())?.ffmpeg_path();
+        Ok(crate::services::recording_service::RecordingService::hardware_encoder(&ffmpeg))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// 后端主动告诉界面的一句话（例如磁盘快满时自动停止了录制）。
+#[derive(Debug, Clone, Serialize)]
+pub struct RecordingNoticeEvent {
+    pub message: String,
+}
+
+/// 录制中磁盘空间快用完：停止并保存，然后告诉用户原因。由后台的状态检查线程调用。
+pub fn stop_for_low_disk(app: &AppHandle, free: u64) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let service = app.state::<RecordingState>().service.clone();
+        let result = match service.lock() { Ok(service) => service.stop_recording().map_err(|e| e.to_string()), Err(error) => Err(error.to_string()) };
+        crate::update_recording_icons(&app, false);
+        let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: false, paused: false });
+        let free = crate::platform::disk::format_bytes(free);
+        let message = match result {
+            Ok(output_path) => {
+                if !output_path.is_empty() { let _ = app.emit("recording-stopped", RecordingStoppedEvent { output_path }); }
+                crate::tr!("磁盘空间只剩 {}，录制已自动停止并保存", "Only {} of disk space is left, so the recording was stopped and saved", free)
+            }
+            Err(error) => crate::tr!("磁盘空间只剩 {}，录制已自动停止，但保存时出错：{}", "Only {} of disk space is left, so the recording was stopped, but saving failed: {}", free, error),
+        };
+        log::warn!("{message}");
+        let _ = app.emit("recording-notice", RecordingNoticeEvent { message });
+    });
+}
+
 #[tauri::command]
 pub async fn get_recording_status(app: AppHandle, state: State<'_, RecordingState>) -> Result<crate::services::recording_service::RecordingStatus, String> {
     let service = state.service.clone();
@@ -77,8 +114,47 @@ async fn set_paused(app: AppHandle, service: Arc<Mutex<crate::services::recordin
 
 #[tauri::command]
 pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(), String> {
+    // macOS 的选区窗口一次只能铺在一台显示器上：选区落在哪台显示器，就把窗口挪到哪台。
+    #[cfg(target_os = "macos")]
+    {
+        let displays = crate::platform::macos::displays();
+        if let Some(display) = macos_display_containing(&displays, &rect) {
+            let changed = MACOS_SELECTOR_DISPLAY.lock().map(|mut current| current.replace(display.index) != Some(display.index)).unwrap_or(false);
+            if changed {
+                if let Some(win) = app.get_webview_window("region-selector") {
+                    if win.is_visible().unwrap_or(false) { macos_place_selector(&win, display); }
+                }
+            }
+        }
+    }
     let _ = app.emit("set-region-selector-rect", rect);
     Ok(())
+}
+
+/// 选区窗口当前铺在哪台显示器上（CGGetActiveDisplayList 里的序号）；None 表示还没定过，用主显示器。
+#[cfg(target_os = "macos")]
+static MACOS_SELECTOR_DISPLAY: Mutex<Option<u32>> = Mutex::new(None);
+
+/// 选区中心所在的显示器。
+#[cfg(target_os = "macos")]
+fn macos_display_containing<'a>(displays: &'a [crate::platform::macos::Display], rect: &RecordingRect) -> Option<&'a crate::platform::macos::Display> {
+    let (cx, cy) = (rect.x as i64 + rect.width as i64 / 2, rect.y as i64 + rect.height as i64 / 2);
+    displays.iter().find(|d| {
+        let (ox, oy) = d.pixel_origin();
+        cx >= ox as i64 && cx < ox as i64 + d.pixel_width as i64 && cy >= oy as i64 && cy < oy as i64 + d.pixel_height as i64
+    })
+}
+
+/// 把选区窗口铺满指定显示器，并把这台显示器的物理原点同步给前端。
+#[cfg(target_os = "macos")]
+fn macos_place_selector(win: &tauri::WebviewWindow, display: &crate::platform::macos::Display) {
+    let (x, y) = display.pixel_origin();
+    let position = tauri::Position::Physical(tauri::PhysicalPosition { x, y });
+    // 先移过去再设尺寸：两台显示器缩放比例不同时，尺寸要按目标显示器的比例换算；之后再对一次位置。
+    win.set_position(position).ok();
+    win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: display.pixel_width, height: display.pixel_height })).ok();
+    win.set_position(position).ok();
+    let _ = win.emit("region-selector-origin-sync", [x, y]);
 }
 
 pub struct RegionSelectorControllerState {
@@ -504,14 +580,16 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
     #[cfg(target_os = "macos")]
     {
         let displays = crate::platform::macos::displays();
-        if let Some(display) = displays.iter().find(|d| d.is_main).or_else(|| displays.first()) {
-            let (x, y) = display.pixel_origin();
-            win.set_size(tauri::Size::Physical(tauri::PhysicalSize { width: display.pixel_width, height: display.pixel_height })).ok();
-            win.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y })).ok();
-            let _ = win.emit("region-selector-origin-sync", [x, y]);
+        // 上次选区所在的显示器（已经拔掉时退回主显示器）
+        let wanted = MACOS_SELECTOR_DISPLAY.lock().ok().and_then(|current| *current);
+        if let Some(display) = displays.iter().find(|d| Some(d.index) == wanted).or_else(|| displays.iter().find(|d| d.is_main)).or_else(|| displays.first()) {
+            macos_place_selector(&win, display);
         }
         // 尽量不让选区边框和工具栏出现在录制画面里。
         win.set_content_protected(true).ok();
+        // 透明窗口的系统投影是按“当时画出来的内容轮廓”生成的，工具栏一移动就会在原处留下一圈残影。
+        // 工具栏自己有 CSS 投影，这里把系统投影关掉。（Windows 不动：那边的位置校准依赖现有的窗口边框。）
+        win.set_shadow(false).ok();
     }
     // 先设置穿透，避免显示过程中短暂拦截鼠标事件
     win.set_ignore_cursor_events(true).ok();

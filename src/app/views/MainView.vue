@@ -65,6 +65,8 @@ import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import ToastHost from '@/shared/components/ToastHost.vue'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
+import { showToast } from '@/shared/toast'
+import { storedAfterRecording, storedHideMain } from '@/shared/recordingWorkflow'
 import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
 
 const sessionStore = useSessionStore()
@@ -102,6 +104,7 @@ let unlistenState: (() => void) | null = null
 let unlistenDomKeydown: (() => void) | null = null
 let unlistenActiveApp: (() => void) | null = null
 let unlistenRecording: (() => void) | null = null
+let hiddenForRecording = false, wasRecording = false
 
 const normalizeDomCode = (code: string): string => {
   // 将 DOM code 映射为后端统一的按键名
@@ -280,7 +283,13 @@ watch(locale, () => {
 }, { immediate: true })
 
 onMounted(async () => {
-  unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused })
+  unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => {
+    recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused
+    // 录制开始时把主窗口收起来（不把自己录进去），结束后恢复。只恢复自己收起来的那一次。
+    if (status.recording && !hiddenForRecording && !wasRecording && storedHideMain()) { hiddenForRecording = true; void ipc.setMainWindowVisible(false).catch(() => { hiddenForRecording = false }) }
+    if (!status.recording && hiddenForRecording) { hiddenForRecording = false; void ipc.setMainWindowVisible(true).catch(() => {}) }
+    wasRecording = status.recording
+  })
   const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); if (status) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
   await refreshRecording()
   recordingPoll = setInterval(refreshRecording, 1500)
@@ -293,6 +302,10 @@ onMounted(async () => {
       await saveProjectFile(`${output_path}.shibacast.json`, project)
       editorStatus.value = t('main.projectReady', { count: project.clicks.length })
     } catch (error) { editorStatus.value = t('main.projectFailed', { error: String(error) }) }
+    // 录完之后的去向（工程文件已经建好，编辑器打开就能用）
+    const after = storedAfterRecording()
+    if (after === 'editor') await ipc.openVideoPlayer(output_path, null).catch(error => showToast(t('library.openEditorFailed', { error: String(error) })))
+    else if (after === 'folder') await ipc.openFolderAndSelectFile(output_path).catch(() => {})
   })
   await presetStore.loadPresets()
 

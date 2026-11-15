@@ -89,6 +89,11 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 export interface RecordingStatus { recording: boolean; paused: boolean; output_path: string | null; capture_rect: RecordingRect | null; busy: boolean }
+/** 这台电脑上可用的硬件编码器名称；没有时为空字符串。 */
+export const detectHardwareEncoder = (): Promise<string> => invoke('detect_hardware_encoder')
+/** 后端主动发来的提示（例如磁盘快满时自动停止了录制）。 */
+export const onRecordingNotice = (callback: (message: string) => void) =>
+  listen<{ message: string }>('recording-notice', event => callback(event.payload.message))
 export const getRecordingStatus = (): Promise<RecordingStatus> => invoke('get_recording_status')
 
 export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
@@ -175,6 +180,11 @@ export const cameraWindowShow = (size: number, circle: boolean): Promise<void> =
 /** 在浏览器里打开下载页面。 */
 export const openReleasesPage = (): Promise<void> => invoke('open_releases_page')
 export const cameraWindowHide = (): Promise<void> => invoke('camera_window_hide')
+/** 显示或收起主窗口（录制时收起，结束后恢复）。 */
+export const setMainWindowVisible = (visible: boolean): Promise<void> => invoke('set_main_window_visible', { visible })
+/** 在屏幕中央显示倒计时的剩余秒数。 */
+export const countdownWindowShow = (seconds: number): Promise<void> => invoke('countdown_window_show', { seconds })
+export const countdownWindowHide = (): Promise<void> => invoke('countdown_window_hide')
 
 /** 后端每秒报告一次已录制的时长（不含暂停）。 */
 export const onRecordingElapsed = (callback: (state: { recording: boolean; paused: boolean; seconds: number }) => void) =>

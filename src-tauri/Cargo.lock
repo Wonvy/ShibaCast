@@ -3976,6 +3976,7 @@ dependencies = [
  "core-foundation",
  "env_logger",
  "image",
+ "libc",
  "log",
  "objc2",
  "percent-encoding",

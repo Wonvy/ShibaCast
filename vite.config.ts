@@ -27,6 +27,7 @@ export default defineConfig({
         'video-player': path.resolve(__dirname, 'video-player.html'),
         'record-bar': path.resolve(__dirname, 'record-bar.html'),
         camera: path.resolve(__dirname, 'camera.html'),
+        countdown: path.resolve(__dirname, 'countdown.html'),
       },
     },
   },

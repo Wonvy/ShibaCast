@@ -131,6 +131,21 @@ fn count_avfoundation_audio_devices(listing: &str) -> usize {
         .count()
 }
 
+/// 显示或收起主窗口。录制开始时收起（不把自己录进画面），结束后恢复并带到前面。
+#[tauri::command]
+pub fn set_main_window_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    use tauri::Manager;
+    let window = app.get_webview_window("main").ok_or("main window not found")?;
+    if visible {
+        window.show().map_err(|e| e.to_string())?;
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    } else {
+        window.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// 在浏览器里打开下载页面。网址写死在这里，不接受界面传入的地址。
 #[tauri::command]
 pub fn open_releases_page() -> Result<(), String> {

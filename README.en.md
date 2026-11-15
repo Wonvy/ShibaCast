@@ -51,6 +51,7 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Input capture**: mouse movement, left and right clicks, and keyboard shortcuts are saved with timestamps.
 - **Audio**: system audio and microphone, each saved as its own track. On macOS, system audio needs macOS 13 or later.
 - **Countdown, pause and timer**: count down 3, 5 or 10 seconds before recording starts; pause and resume while recording. The elapsed time is shown in the main window, and in the menu bar on macOS. On Windows there is a floating control bar that is kept out of the recording.
+- **Safer recording**: the countdown appears in the middle of the screen; test the microphone level before you record; the main window is tucked away while recording; recording will not start when disk space is short, and stops and saves by itself when the disk is nearly full; footage recorded so far stays playable if the app quits unexpectedly.
 - **Camera picture-in-picture**: show a small camera window on screen while recording (round or square, draggable). It is recorded together with the screen.
 
 ### Editing

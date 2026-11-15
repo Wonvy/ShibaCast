@@ -4,6 +4,7 @@ pub mod macos;
 pub mod macos_cursor;
 pub mod ffmpeg;
 pub mod paths;
+pub mod disk;
 pub mod keyboard_hook;
 pub mod mouse_hook;
 pub mod active_app;

@@ -3,6 +3,7 @@ pub mod settings;
 pub mod preset;
 pub mod overlay;
 pub mod camera;
+pub mod countdown;
 pub mod screencast_keys;
 pub mod debug;
 pub mod recording;
