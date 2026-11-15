@@ -763,4 +763,6 @@ export default {
   "editor.keyMenuSyncAll": "Copy position, size and style to all shortcuts",
   "editor.keyMenuReset": "Reset to the global settings",
   "editor.keyMenu": "Shortcut menu",
+  "editor.clickEffects": "Click effects",
+  "editor.pointerGroup": "Pointer",
 } as Record<string, string>

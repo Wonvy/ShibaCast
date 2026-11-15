@@ -712,8 +712,11 @@ test('shortcut property styles preview, render distinctly, undo and persist on r
   await expect.poll(() => page.locator('video').evaluate(v => v.currentTime)).toBeCloseTo(2.2, 1)
   await page.getByRole('button', { name: '快捷键', exact: true }).click()
   await expect(page.getByRole('group', { name: '快捷键风格', exact: true })).toBeVisible()
-  await expect(page.locator('.shortcut-style-card')).toHaveCount(4)
-  await expect.poll(() => page.locator('.shortcut-style-card canvas').evaluateAll(canvases => new Set(canvases.map(canvas => canvas.toDataURL())).size)).toBe(4)
+  await expect(page.locator('.shortcut-style-card')).toHaveCount(10)
+  await expect.poll(() => page.locator('.shortcut-style-card canvas').evaluateAll(canvases => new Set(canvases.map(canvas => canvas.toDataURL())).size)).toBe(10)
+  // 选中了快捷键时样式只改选中的那几个；这里测的是全局样式，所以先取消选择
+  await page.getByRole('button', { name: '清除选择', exact: true }).click()
+  await expect(page.locator('.key-hint-target')).toHaveText('正在调整：全部快捷键')
   const hashes = [], options = [['深色胶囊','dark'], ['深色键帽','keycaps-dark'], ['极简文字','minimal'], ['浅色键帽','keycaps-light']]
   for (const [label, value] of options) {
     const card = page.getByRole('button', { name: label, exact: true })

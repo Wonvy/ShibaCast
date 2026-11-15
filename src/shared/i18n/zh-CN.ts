@@ -763,4 +763,6 @@ export default {
   "editor.keyMenuSyncAll": "把位置、大小和样式同步到全部快捷键",
   "editor.keyMenuReset": "恢复默认（跟随全局设置）",
   "editor.keyMenu": "快捷键菜单",
+  "editor.clickEffects": "点击效果",
+  "editor.pointerGroup": "指针",
 } as Record<string, string>

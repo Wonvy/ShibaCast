@@ -91,13 +91,15 @@
             <div class="cursor-style-preview"><canvas ref="cursorPreviewCanvas" :aria-label="t('editor.cursorStylePreview')" @pointerdown.prevent="previewMouseButton($event)" @contextmenu.prevent /><div><span>{{ t('editor.preview2') }}</span></div></div>
             <div class="inspector-body cursor-properties">
 
+            <h4 class="inspector-group-title">{{ t('editor.pointerGroup') }}</h4>
             <section class="parameter-group cursor-appearance" :aria-label="t('editor.cursorAppearance')">
             <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showCursor') }}</span></label>
             <label><span class="parameter-label">{{ t('editor.appearance') }}</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">{{ t('editor.recordedSystemCursor') }}</option><option value="arrow">{{ t('editor.arrow') }}</option><option value="circle">{{ t('editor.dot') }}</option><option value="crosshair">{{ t('editor.crosshair') }}</option></select></label>
             <div class="field-pair"><ParameterBar :label="t('editor.size')" :range-label="t('editor.cursorSize')" unit="px" v-model="project.cursor.size" min="4" max="256" step="1" @focus="remember" /><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.color" @focus="remember"></label></div>
             <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">{{ t('editor.cursorShadow') }}</span></label>
+            </section>
+            <h4 class="inspector-group-title">{{ t('editor.clickEffects') }}</h4>
             <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">{{ t('editor.clickRipple') }}</span></label>
-                        </section>
             <template v-if="project.cursor.clickEffects">
               <div class="click-effect-tabs" role="tablist" :aria-label="t('editor.mouseButtonStyle')"><button v-for="side in clickEffectSides" :key="side.value" :id="`click-style-tab-${side.value}`" role="tab" :aria-selected="cursorPreviewSide === side.value" :aria-controls="`click-style-panel-${side.value}`" :tabindex="cursorPreviewSide === side.value ? 0 : -1" :class="{ active: cursorPreviewSide === side.value }" @click="cursorPreviewSide = side.value" @keydown.right.prevent="switchClickStyleTab" @keydown.left.prevent="switchClickStyleTab">{{ side.label }}</button></div>
               <section v-for="side in clickEffectSides.filter(side => side.value === cursorPreviewSide)" :key="side.value" :id="`click-style-panel-${side.value}`" role="tabpanel" :aria-labelledby="`click-style-tab-${side.value}`" class="click-effect-settings">
@@ -113,13 +115,13 @@
           <div v-else-if="inspector === 'keys'" class="inspector-body shortcut-properties">
             
             <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
+            <p class="key-hint-target" role="status">{{ selectedKeyIds.length ? t('editor.keyHintTargetSelected', { count: selectedKeyIds.length }) : t('editor.keyHintTargetAll') }}</p>
             <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
               <button v-for="style in shortcutStyles" :key="style.value" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)">
                 <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
                 <span>{{ style.label }}<Check v-if="activeKeyStyle === style.value" :size="13" /></span>
               </button>
             </div>
-            <p class="key-hint-target" role="status">{{ selectedKeyIds.length ? t('editor.keyHintTargetSelected', { count: selectedKeyIds.length }) : t('editor.keyHintTargetAll') }}</p>
             <ParameterBar :label="t('editor.keyHintSize')" :range-label="t('editor.keyHintSizeLabel')" unit="%" v-model="keyHintScalePercent" :min="KEY_HINT_SCALE_MIN * 100" :max="KEY_HINT_SCALE_MAX * 100" step="5" @focus="remember" />
             <button class="key-hint-reset" :disabled="exporting" @click="resetKeyHint">{{ t('editor.keyHintReset') }}</button>
             <p class="draft-note">{{ t('editor.keyHintHelp') }}</p>
@@ -1960,4 +1962,44 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .export-presets button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:8px 9px;border:1px solid var(--ed-border);border-radius:6px;background:#2a292e;text-align:left}
 .export-presets button strong{font-size:12px;font-weight:600}.export-presets button small{font-size:12px;color:var(--ed-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .recording-editor .export-presets button.active{border-color:#f29a38;background:#f29a381f}
+
+/* ===== 属性面板统一排版 =====
+   每一行都是同样高度、同样底色的一格：左边是名称，右边是控件；组与组之间用小标题隔开，不再混用分隔线和大间距。 */
+.recording-editor .inspector-body,
+.recording-editor .inspector-body .parameter-group,
+.recording-editor .inspector-body .animation-parameters,
+.recording-editor .inspector-body .click-effect-settings { gap: 4px; }
+.recording-editor .inspector-body { padding: 12px 10px 14px; }
+.recording-editor .inspector-body .parameter-group + .parameter-group,
+.recording-editor .inspector-body .animation-parameters,
+.recording-editor .inspector-body .click-effect-settings,
+.recording-editor .inspector-body .cursor-position,
+.recording-editor .cursor-properties .click-effect-settings { border-top: 0; padding-top: 0; margin-top: 0; }
+.recording-editor .inspector-body .animation-parameters { margin-top: 8px; }
+.recording-editor .inspector-body label,
+.recording-editor .inspector-body label.check,
+.recording-editor .inspector-body label:has(>select),
+.recording-editor .inspector-body label:has(>input[type=color]),
+.recording-editor .inspector-body .effect-heading { height: 32px; min-height: 32px; margin: 0; padding: 0 10px; border-radius: 6px; background: #1b1a1f; box-sizing: border-box; color: #a5a5ae; }
+.recording-editor .inspector .parameter-bar { height: 32px; margin: 0; border-radius: 6px; }
+.recording-editor .inspector-body .field-pair { gap: 4px; }
+/* 下拉框：名称在左，选项靠右，下拉框自己不再有底色 */
+.recording-editor .inspector-body label:has(>select) { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding-right: 2px; }
+.recording-editor .inspector-body label > select { height: 28px; min-height: 28px; background-color: transparent !important; color: #e9e9ed; text-align: right; text-align-last: right; padding-right: 22px; }
+/* 开关行里嵌着的开关不再套一层底色 */
+.recording-editor .inspector-body .effect-heading label.check { height: auto; min-height: 0; padding: 0; background: transparent; }
+.recording-editor .inspector-body .effect-heading h3 { min-height: 0; font-size: 12px; font-weight: 400; color: #a5a5ae; }
+/* 小标题 */
+.recording-editor .inspector-group-title { margin: 12px 2px 2px; font-size: 12px; font-weight: 600; color: #7d7d87; letter-spacing: .02em; }
+.recording-editor .inspector-body > .inspector-group-title:first-child { margin-top: 0; }
+.recording-editor .inspector-body .draft-note,
+.recording-editor .inspector-body .preset-description { margin: 0; padding: 3px 10px 5px; color: #7d7d87; font-size: 12px; line-height: 1.5; }
+.recording-editor .inspector-body .key-hint-target { margin: 8px 2px 2px; }
+.recording-editor .click-effect-tabs { margin: 0; }
+.recording-editor .click-effect-tabs button { min-height: 26px; }
+.cursor-style-preview { margin: 10px 10px 0; }
+.cursor-style-preview canvas { height: 84px; }
+.recording-editor .cursor-properties { padding-top: 10px; }
+.recording-editor .inspector-body .key-hint-reset { margin-top: 4px; min-height: 28px; }
+.recording-editor .shortcut-style-grid { gap: 4px; margin: 2px 0 4px; }
 </style>
