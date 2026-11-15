@@ -144,26 +144,17 @@ pub fn get_presets_dir(app_handle: Option<&tauri::AppHandle>) -> Result<PathBuf,
             let resource_presets = resource_dir.join("presets");
             if resource_presets.exists() {
                 log::debug!("找到资源预设目录: {}", resource_presets.display());
-                // 将资源目录的预设复制到应用数据目录
+                // 把随软件附带的内置预设装进应用数据目录（用户修改的预设也保存在那里）
                 let app_data_presets = app.path()
                     .app_data_dir()
                     .map_err(|e| format!("Failed to get app data directory: {}", e))?
                     .join("presets");
-                
-                // 如果应用数据目录的预设目录不存在或为空，从资源目录复制
-                let should_copy = !app_data_presets.exists() || 
-                   std::fs::read_dir(&app_data_presets)
-                       .map(|mut d| d.next().is_none())
-                       .unwrap_or(true);
-                if should_copy {
-                    if resource_presets.exists() {
-                        std::fs::create_dir_all(&app_data_presets)?;
-                        log::info!("从资源目录复制预设到应用数据目录: {} -> {}", 
-                                  resource_presets.display(), app_data_presets.display());
-                        copy_dir_all(&resource_presets, &app_data_presets)?;
-                    }
+                match install_builtin_presets(&resource_presets, &app_data_presets) {
+                    Ok(0) => {}
+                    Ok(count) => log::info!("新装入 {count} 个内置预设: {}", app_data_presets.display()),
+                    Err(error) => log::warn!("装入内置预设失败: {error}"),
                 }
-                
+
                 // 返回应用数据目录（用户修改的预设保存在这里）
                 return Ok(app_data_presets);
             }
@@ -188,18 +179,31 @@ pub fn get_presets_dir(app_handle: Option<&tauri::AppHandle>) -> Result<PathBuf,
     Ok(fallback_dir)
 }
 
-fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            copy_dir_all(&entry.path(), &dst.join(entry.file_name()))?;
-        } else {
-            std::fs::copy(&entry.path(), &dst.join(entry.file_name()))?;
-        }
+/// 记录“已经装过哪些内置预设”的文件。
+const BUILTIN_MARKER: &str = ".builtin-installed.json";
+
+/// 把随软件附带的内置预设装进用户的预设目录，返回这次新装了几个。
+///
+/// 每个内置预设只装一次：装过的记在标记文件里。这样软件升级带来新的内置预设时会补上，
+/// 而用户改过的不会被覆盖，用户删掉的也不会又冒出来。
+fn install_builtin_presets(builtin_dir: &Path, user_dir: &Path) -> Result<usize, Box<dyn std::error::Error>> {
+    fs::create_dir_all(user_dir)?;
+    let marker = user_dir.join(BUILTIN_MARKER);
+    let mut installed: Vec<String> = fs::read(&marker).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut added = 0;
+    for entry in fs::read_dir(builtin_dir)? {
+        let path = entry?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") { continue; }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_string) else { continue };
+        if installed.contains(&name) { continue; }
+        let target = user_dir.join(&name);
+        // 用户已经有同名的预设（比如旧版本手动放进去的）：保留用户的，只记下“装过了”
+        if !target.exists() { fs::copy(&path, &target)?; added += 1; }
+        installed.push(name);
     }
-    Ok(())
+    installed.sort();
+    fs::write(&marker, serde_json::to_vec_pretty(&installed)?)?;
+    Ok(added)
 }
 
 pub fn list_presets(app_handle: Option<&tauri::AppHandle>) -> Result<Vec<Preset>, Box<dyn std::error::Error>> {
@@ -235,3 +239,53 @@ pub fn list_presets(app_handle: Option<&tauri::AppHandle>) -> Result<Vec<Preset>
     Ok(presets)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_presets_are_installed_once_and_never_overwrite_or_resurrect() {
+        let root = std::env::temp_dir().join(format!("shibacast-presets-{}", std::process::id()));
+        let (builtin, user) = (root.join("builtin"), root.join("user"));
+        fs::create_dir_all(&builtin).unwrap();
+        fs::write(builtin.join("a.json"), "builtin-a").unwrap();
+        fs::write(builtin.join("b.json"), "builtin-b").unwrap();
+        fs::write(builtin.join(".gitkeep"), "").unwrap();
+        // 用户已经有一个同名的 a.json：保留用户的
+        fs::create_dir_all(&user).unwrap();
+        fs::write(user.join("a.json"), "mine").unwrap();
+        assert_eq!(install_builtin_presets(&builtin, &user).unwrap(), 1);
+        assert_eq!(fs::read_to_string(user.join("a.json")).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(user.join("b.json")).unwrap(), "builtin-b");
+        assert!(!user.join(".gitkeep").exists());
+        // 用户删掉 b、改了 a：再次启动不会恢复也不会覆盖
+        fs::remove_file(user.join("b.json")).unwrap();
+        assert_eq!(install_builtin_presets(&builtin, &user).unwrap(), 0);
+        assert!(!user.join("b.json").exists());
+        // 升级后多了一个内置预设：只补上新的
+        fs::write(builtin.join("c.json"), "builtin-c").unwrap();
+        assert_eq!(install_builtin_presets(&builtin, &user).unwrap(), 1);
+        assert!(user.join("c.json").exists() && !user.join("b.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn bundled_presets_parse_and_cover_the_common_apps() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("presets");
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") { continue; }
+            let preset = Preset::load_from_file(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            assert!(preset.mappings.len() >= 20, "{} 的快捷键太少", preset.preset_id);
+            // 每个快捷键都能被查到（键名写法是匹配器认识的）
+            for mapping in &preset.mappings {
+                let keys = parse_key_string(&mapping.keys);
+                assert!(preset.find_mapping(&keys).is_some(), "{}: {}", preset.preset_id, mapping.keys);
+            }
+            ids.push(preset.preset_id);
+        }
+        for expected in ["system-default", "photoshop", "illustrator", "powerpoint"] { assert!(ids.iter().any(|id| id == expected), "缺少 {expected}"); }
+    }
+}

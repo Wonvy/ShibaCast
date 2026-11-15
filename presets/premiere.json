@@ -1,0 +1,297 @@
+{
+  "preset_id": "premiere",
+  "name": "Premiere Pro",
+  "app_name": "Adobe Premiere Pro",
+  "exe_path": "Adobe Premiere Pro.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Space",
+      "label": "播放 / 停止",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "J",
+      "label": "倒放",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "K",
+      "label": "停止",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "L",
+      "label": "播放 / 加速",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "V",
+      "label": "选择工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "C",
+      "label": "剃刀工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "A",
+      "label": "向前选择轨道工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "B",
+      "label": "波纹编辑工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "N",
+      "label": "滚动编辑工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "R",
+      "label": "比率拉伸工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Y",
+      "label": "外滑工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "U",
+      "label": "内滑工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "P",
+      "label": "钢笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "H",
+      "label": "手形工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Z",
+      "label": "缩放工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "T",
+      "label": "文字工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "I",
+      "label": "标记入点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "O",
+      "label": "标记出点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "M",
+      "label": "添加标记",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "S",
+      "label": "开关吸附",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F",
+      "label": "匹配帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Q",
+      "label": "波纹修剪上一个编辑点到播放头",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "W",
+      "label": "波纹修剪下一个编辑点到播放头",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+K",
+      "label": "在播放头处切开",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+K",
+      "label": "切开所有轨道",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Delete",
+      "label": "波纹删除",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "应用视频过渡",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+D",
+      "label": "应用音频过渡",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "速度 / 持续时间",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "链接 / 取消链接",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "取消编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+U",
+      "label": "制作子剪辑",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Enter",
+      "label": "渲染入点到出点的效果",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Backslash",
+      "label": "序列适合窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Equal",
+      "label": "放大时间轴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Minus",
+      "label": "缩小时间轴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "导入",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "导出媒体",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建序列",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+V",
+      "label": "粘贴属性",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

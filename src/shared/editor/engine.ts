@@ -85,18 +85,26 @@ let translate = (_key: string, fallback: string, params?: Record<string, string 
   params ? fallback.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match)) : fallback
 export function setEngineTranslator(fn: (key: string, fallback: string, params?: Record<string, string | number>) => string): void { translate = fn }
 
-// 快捷键提示按“录制所在的系统”显示修饰键名称：macOS 是 Cmd / Option，其它系统是 Win / Alt。
+// 快捷键提示按“录制所在的系统”显示修饰键：macOS 用键盘上印的符号（⌘ ⌥ ⌃ ⇧），其它系统用文字（Ctrl / Win / Alt）。
 let macShortcutLabels = false
 /** 打开一段录屏时调用：platform 取自录制元数据（capture.json 的 platform），例如 'macos'、'windows'。 */
 export function setShortcutPlatform(platform?: string | null): void { macShortcutLabels = platform === 'macos' }
 
+/** 画面上示例用的快捷键：macOS 是 ⌘ + C，其它系统是 Ctrl + C。 */
+export const sampleShortcutKeys = (): string[] => [macShortcutLabels ? 'Meta+C' : 'Ctrl+C']
+/** macOS 键盘上其它带符号的键 */
+const MAC_KEY_SYMBOLS: Record<string, string> = {
+  enter: '↩', return: '↩', backspace: '⌫', delete: '⌦', tab: '⇥', escape: '⎋', esc: '⎋', capslock: '⇪', space: '␣',
+  arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', left: '←', right: '→', up: '↑', down: '↓',
+}
 export function formatShortcut(key: string): string {
   return key.split(/\s*\+\s*/).map(token => {
     const k = token.trim().replace(/^(Key|Digit)(?=\w$)/, '')
-    if (/^(Control|Ctrl)(Left|Right)?$/i.test(k)) return 'Ctrl'
-    if (/^(Meta|Win|Cmd|Command)(Left|Right)?$/i.test(k)) return macShortcutLabels ? 'Cmd' : 'Win'
-    if (/^(Alt|Option)(Left|Right)?$/i.test(k)) return macShortcutLabels ? 'Option' : 'Alt'
-    if (/^Shift(Left|Right)?$/i.test(k)) return 'Shift'
+    if (/^(Control|Ctrl)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌃' : 'Ctrl'
+    if (/^(Meta|Win|Cmd|Command)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌘' : 'Win'
+    if (/^(Alt|Option)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌥' : 'Alt'
+    if (/^Shift(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⇧' : 'Shift'
+    if (macShortcutLabels && MAC_KEY_SYMBOLS[k.toLowerCase()]) return MAC_KEY_SYMBOLS[k.toLowerCase()]
     return k.length === 1 ? k.toUpperCase() : k
   }).join(' + ')
 }
@@ -544,8 +552,10 @@ interface HintLook {
   radius: 'pill' | number
   /** 外发光 / 投影的颜色和大小 */
   glow?: string; glowBlur?: number; glowOffsetY?: number
-  /** 键帽下方的“厚度”颜色，画出立体感 */
-  depth?: string
+  /** 键帽下方的“厚度”颜色，画出立体感；depthSize 是厚度（相对 1920 宽画面的像素，默认 6） */
+  depth?: string; depthSize?: number
+  /** 顶部高光的强度（0–1）：顶面上半部分叠一层由亮到透明的白色，像被光照到 */
+  gloss?: number
   /** 文字自己的投影（没有底色时保证看得清） */
   textShadow?: boolean
   /** 键帽之间加号的颜色 */
@@ -557,22 +567,24 @@ const gradient = (stops: string[], vertical = false) => (ctx: CanvasRenderingCon
   return fill
 }
 const HINT_LOOKS: Record<ShortcutStyle, HintLook> = {
-  dark: { caps: false, fill: '#111827e8', text: '#ffffff', radius: 'pill' },
+  // 胶囊：上亮下暗的渐变，加一层厚度和高光，看起来是鼓起来的
+  dark: { caps: false, fill: gradient(['#2c3446', '#111827'], true), stroke: '#4a556b', text: '#ffffff', radius: 'pill', depth: '#05070c', gloss: 0.16, glow: '#00000080', glowBlur: 14, glowOffsetY: 5 },
   minimal: { caps: false, fill: null, text: '#ffffff', radius: 'pill', textShadow: true },
-  'keycaps-dark': { caps: true, fill: '#252b35', stroke: '#626e80', text: '#f5f7fb', radius: 5 },
-  'keycaps-light': { caps: true, fill: '#f4f6f9', stroke: '#b8c2cf', text: '#202936', radius: 5 },
-  // 半透明玻璃：浅色描边，底下的画面隐约可见
-  glass: { caps: false, fill: gradient(['#ffffff38', '#ffffff1c'], true), stroke: '#ffffff8c', strokeWidth: 1.5, text: '#ffffff', radius: 14, glow: '#00000066', glowBlur: 18, glowOffsetY: 4, textShadow: true },
+  // 键帽：顶面有渐变和高光，下面是更深的侧面，像真的按键
+  'keycaps-dark': { caps: true, fill: '#252b35', stroke: '#626e80', text: '#f5f7fb', radius: 7, depth: '#0c0f14', gloss: 0.14, glow: '#00000073', glowBlur: 10, glowOffsetY: 4 },
+  'keycaps-light': { caps: true, fill: '#f4f6f9', stroke: '#b8c2cf', text: '#202936', radius: 7, depth: '#8f9aa9', gloss: 0.5, glow: '#00000059', glowBlur: 10, glowOffsetY: 4 },
+  // 半透明玻璃：浅色描边和顶部高光，底下的画面隐约可见
+  glass: { caps: false, fill: gradient(['#ffffff40', '#ffffff14'], true), stroke: '#ffffff99', strokeWidth: 1.5, text: '#ffffff', radius: 14, gloss: 0.22, glow: '#00000073', glowBlur: 18, glowOffsetY: 6, textShadow: true },
   // 紫到蓝的渐变胶囊
-  gradient: { caps: false, fill: gradient(['#7c5cff', '#3aa0ff']), text: '#ffffff', radius: 'pill', glow: '#3a5bff73', glowBlur: 22, glowOffsetY: 6 },
+  gradient: { caps: false, fill: gradient(['#7c5cff', '#3aa0ff']), text: '#ffffff', radius: 'pill', depth: '#2a2f9e', gloss: 0.26, glow: '#3a5bff80', glowBlur: 22, glowOffsetY: 8 },
   // 深色底配青色发光描边
-  neon: { caps: false, fill: '#0b0f1ae0', stroke: '#35f0d0', strokeWidth: 2, text: '#d8fff7', radius: 12, glow: '#35f0d0b3', glowBlur: 18 },
-  // 立体键帽：下方有一层更深的“厚度”
-  'keycaps-3d': { caps: true, fill: gradient(['#ffffff', '#e4e8ee'], true), stroke: '#c3cad4', text: '#1f2733', radius: 8, depth: '#9aa4b2', glow: '#00000059', glowBlur: 10, glowOffsetY: 3 },
+  neon: { caps: false, fill: gradient(['#141b2c', '#070a12'], true), stroke: '#35f0d0', strokeWidth: 2, text: '#d8fff7', radius: 12, depth: '#0b3d36', gloss: 0.1, glow: '#35f0d0b3', glowBlur: 18 },
+  // 立体键帽：更厚的侧面和更强的高光
+  'keycaps-3d': { caps: true, fill: gradient(['#ffffff', '#dfe4ea'], true), stroke: '#c3cad4', text: '#1f2733', radius: 9, depth: '#8792a2', depthSize: 9, gloss: 0.7, glow: '#00000066', glowBlur: 14, glowOffsetY: 6 },
   // 品牌橙色键帽
-  'keycaps-accent': { caps: true, fill: gradient(['#ffb65c', '#f29a38'], true), text: '#2a1a05', radius: 8, depth: '#b86a14', glow: '#00000059', glowBlur: 10, glowOffsetY: 3 },
+  'keycaps-accent': { caps: true, fill: gradient(['#ffbf6b', '#ee9028'], true), stroke: '#ffd9a3', text: '#2a1a05', radius: 9, depth: '#a85c0c', depthSize: 8, gloss: 0.45, glow: '#00000066', glowBlur: 12, glowOffsetY: 5 },
   // 白色描边的半透明键帽
-  outline: { caps: true, fill: '#00000059', stroke: '#ffffff', strokeWidth: 2, text: '#ffffff', radius: 8, textShadow: true },
+  outline: { caps: true, fill: '#00000059', stroke: '#ffffff', strokeWidth: 2, text: '#ffffff', radius: 8, depth: '#ffffff59', depthSize: 4, textShadow: true },
 }
 
 /**
@@ -589,9 +601,9 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
   const unit = width / 1920, scale = unit * clamp(layout?.scale ?? 1, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX)
   const font = Math.max(12, 24 * scale), padding = Math.max(8, 18 * scale)
   const boxH = Math.max(28, 48 * scale), gap = Math.max(4, 8 * scale), margin = Math.max(8, 24 * unit)
-  const depth = look.depth ? Math.max(2, 5 * scale) : 0
+  const depth = look.depth ? Math.max(2, (look.depthSize ?? 6) * scale) : 0
   const available = Math.max(20, width - margin * 2)
-  ctx.font = `600 ${font}px "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.font = `600 ${font}px "Segoe UI", -apple-system, "SF Pro Text", "Segoe UI Symbol", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   const capWidth = (text: string) => Math.min(available, Math.max(boxH, ctx.measureText(text).width + padding * 2))
   const plusWidth = ctx.measureText('+').width + gap * 2
   const rowWidth = (row: string[]) => caps ? row.reduce((sum, token) => sum + capWidth(token), 0) + Math.max(0, row.length - 1) * plusWidth
@@ -622,6 +634,15 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
       ctx.save(); ctx.shadowColor = look.glow; ctx.shadowBlur = (look.glowBlur ?? 12) * scale; ctx.shadowOffsetY = (look.glowOffsetY ?? 0) * scale
       ctx.fill(); ctx.restore()
     } else ctx.fill()
+    // 顶部高光：只画在顶面的上半部分，范围用同一条路径裁出来
+    if (look.gloss && typeof ctx.clip === 'function') {
+      ctx.save(); ctx.clip()
+      const shine = ctx.createLinearGradient(0, y, 0, y + boxH * 0.62)
+      shine.addColorStop(0, `rgba(255,255,255,${look.gloss})`); shine.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = shine; ctx.fillRect(x, y, w, boxH * 0.62)
+      ctx.restore()
+      ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius(boxH))
+    }
     if (look.stroke) { ctx.strokeStyle = look.stroke; ctx.lineWidth = Math.max(1, (look.strokeWidth ?? 1) * scale); ctx.stroke() }
   }
   const label = (text: string, x: number, y: number, maxWidth: number) => {

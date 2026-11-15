@@ -1,0 +1,177 @@
+{
+  "preset_id": "system-default",
+  "name": "系统通用",
+  "app_name": null,
+  "exe_path": null,
+  "platform": null,
+  "mappings": [
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "剪切",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "打印",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+W",
+      "label": "关闭",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Tab",
+      "label": "切换窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+F4",
+      "label": "关闭窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+D",
+      "label": "显示桌面",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+E",
+      "label": "打开文件资源管理器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+L",
+      "label": "锁定电脑",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+Shift+S",
+      "label": "截图",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+V",
+      "label": "剪贴板历史",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+Tab",
+      "label": "任务视图",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Escape",
+      "label": "任务管理器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+ArrowLeft",
+      "label": "窗口靠左",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+ArrowRight",
+      "label": "窗口靠右",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+ArrowUp",
+      "label": "最大化窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Win+ArrowDown",
+      "label": "还原 / 最小化窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F2",
+      "label": "重命名",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F5",
+      "label": "刷新",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F11",
+      "label": "全屏",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

@@ -2,7 +2,8 @@
   "bundle": {
     "resources": {
       "../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe": "ffmpeg/bin/ffmpeg.exe",
-      "../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffprobe.exe": "ffmpeg/bin/ffprobe.exe"
+      "../ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffprobe.exe": "ffmpeg/bin/ffprobe.exe",
+      "../presets/": "presets/"
     }
   }
 }

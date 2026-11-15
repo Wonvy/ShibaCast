@@ -206,7 +206,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
 import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
-import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle } from '@/shared/editor/engine'
+import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle } from '@/shared/editor/engine'
 import { clamp, makeId, validateProject, keptSegments, segmentsDuration, audioVolumes, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
@@ -318,7 +318,7 @@ function updateKeyHintBox(ctx: CanvasRenderingContext2D, p: EditorProject, width
   const owner = frame.keys.length ? frame.keyOwner : keyHintOwner.value, hint = resolveKeyHint(p, owner)
   let rect
   if (frame.keys.length) rect = drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout, true)
-  else { ctx.save(); ctx.globalAlpha = .55; rect = drawShortcutHint(ctx, ['Ctrl+C'], hint.style, width, height, hint.layout); ctx.restore() }
+  else { ctx.save(); ctx.globalAlpha = .55; rect = drawShortcutHint(ctx, sampleShortcutKeys(), hint.style, width, height, hint.layout); ctx.restore() }
   keyHintBox.value = rect ? { left: `${rect.x / width * 100}%`, top: `${rect.y / height * 100}%`, width: `${rect.width / width * 100}%`, height: `${rect.height / height * 100}%` } : null
 }
 // 在挂载后才开始监听：这里引用的一些状态声明在后面
@@ -393,7 +393,7 @@ function drawStyleSample(element: unknown, style: ShortcutStyle) {
     const width = Math.max(80, element.clientWidth), height = 64, dpr = window.devicePixelRatio || 1
     element.width = Math.round(width * dpr); element.height = Math.round(height * dpr)
     const ctx = element.getContext('2d')
-    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); drawShortcutHint(ctx, ['Ctrl+C'], style, width, height, { x: 0.5, y: 0.74, scale: 1 }) }
+    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); drawShortcutHint(ctx, sampleShortcutKeys(), style, width, height, { x: 0.5, y: 0.7, scale: 1 }) }
   })
 }
 const clickEffectSides = [{ value: 'left' as const, label: t('editor.leftButton') }, { value: 'right' as const, label: t('editor.rightButton') }]

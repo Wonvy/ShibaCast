@@ -1,0 +1,303 @@
+{
+  "preset_id": "after-effects",
+  "name": "After Effects",
+  "app_name": "Adobe After Effects",
+  "exe_path": "AfterFX.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "P",
+      "label": "位置",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "S",
+      "label": "缩放",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "R",
+      "label": "旋转",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "T",
+      "label": "不透明度",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "A",
+      "label": "锚点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "U",
+      "label": "显示有关键帧的属性",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "E",
+      "label": "显示效果",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "M",
+      "label": "显示蒙版",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "V",
+      "label": "选取工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "H",
+      "label": "手形工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Z",
+      "label": "缩放工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "W",
+      "label": "旋转工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "G",
+      "label": "钢笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Q",
+      "label": "形状工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Y",
+      "label": "锚点工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Space",
+      "label": "预览",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "J",
+      "label": "上一个关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "K",
+      "label": "下一个关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "B",
+      "label": "工作区开头",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "N",
+      "label": "工作区结尾",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F9",
+      "label": "缓动",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketLeft",
+      "label": "图层入点移到当前时间",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketRight",
+      "label": "图层出点移到当前时间",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+BracketLeft",
+      "label": "修剪图层入点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+BracketRight",
+      "label": "修剪图层出点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建合成",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+K",
+      "label": "合成设置",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "新建纯色图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+Y",
+      "label": "新建调整图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+Shift+Y",
+      "label": "新建空对象",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+T",
+      "label": "文字工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+C",
+      "label": "预合成",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+D",
+      "label": "拆分图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+T",
+      "label": "时间重映射",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Shift+P",
+      "label": "添加位置关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Shift+S",
+      "label": "添加缩放关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Shift+R",
+      "label": "添加旋转关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Shift+T",
+      "label": "添加不透明度关键帧",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "添加到渲染队列",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+M",
+      "label": "添加到 Media Encoder 队列",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "导入",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

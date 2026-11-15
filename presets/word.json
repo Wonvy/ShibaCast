@@ -1,0 +1,261 @@
+{
+  "preset_id": "word",
+  "name": "Word",
+  "app_name": "Microsoft Word",
+  "exe_path": "WINWORD.EXE",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+B",
+      "label": "加粗",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "倾斜",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+U",
+      "label": "下划线",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "居中对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "左对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "右对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "两端对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+1",
+      "label": "单倍行距",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+2",
+      "label": "双倍行距",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+5",
+      "label": "1.5 倍行距",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketRight",
+      "label": "增大字号",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketLeft",
+      "label": "减小字号",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+C",
+      "label": "复制格式",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "粘贴格式",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+1",
+      "label": "标题 1",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+2",
+      "label": "标题 2",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+3",
+      "label": "标题 3",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "正文样式",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+K",
+      "label": "插入超链接",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Enter",
+      "label": "插入分页符",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+F",
+      "label": "插入脚注",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Shift+D",
+      "label": "插入日期",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+F3",
+      "label": "切换大小写",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F7",
+      "label": "拼写和语法检查",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "字体设置",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "增加缩进",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+M",
+      "label": "减少缩进",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "剪切",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+H",
+      "label": "替换",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "定位",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建文档",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F12",
+      "label": "另存为",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "打印",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+W",
+      "label": "关闭文档",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

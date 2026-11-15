@@ -1,0 +1,309 @@
+{
+  "preset_id": "figma",
+  "name": "Figma",
+  "app_name": "Figma",
+  "exe_path": "Figma.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "V",
+      "label": "移动工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "K",
+      "label": "缩放工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F",
+      "label": "画框工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "R",
+      "label": "矩形",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "O",
+      "label": "椭圆",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "L",
+      "label": "直线",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+L",
+      "label": "箭头",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "P",
+      "label": "钢笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+P",
+      "label": "铅笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "T",
+      "label": "文字工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "H",
+      "label": "抓手工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "C",
+      "label": "评论",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "I",
+      "label": "吸管",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+A",
+      "label": "添加自动布局",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "取消编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+G",
+      "label": "用画框包住所选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+K",
+      "label": "创建组件",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+B",
+      "label": "分离实例",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制所选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketRight",
+      "label": "前移一层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketLeft",
+      "label": "后移一层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketRight",
+      "label": "置于顶层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketLeft",
+      "label": "置于底层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+H",
+      "label": "显示 / 隐藏图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "锁定 / 解锁图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "拼合所选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "重命名图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+1",
+      "label": "缩放到适合画布",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+2",
+      "label": "缩放到所选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+0",
+      "label": "缩放到 100%",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Backslash",
+      "label": "显示 / 隐藏界面",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Slash",
+      "label": "快速操作",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+R",
+      "label": "显示 / 隐藏标尺",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+C",
+      "label": "复制属性",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+V",
+      "label": "粘贴属性",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+K",
+      "label": "置入图片",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+E",
+      "label": "导出",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+O",
+      "label": "描边轮廓化",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+A",
+      "label": "左对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+D",
+      "label": "右对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+W",
+      "label": "顶对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+S",
+      "label": "底对齐",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+H",
+      "label": "水平居中",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+V",
+      "label": "垂直居中",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

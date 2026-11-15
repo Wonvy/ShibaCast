@@ -1,0 +1,201 @@
+{
+  "preset_id": "chrome",
+  "name": "Chrome",
+  "app_name": "Google Chrome",
+  "exe_path": "chrome.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+T",
+      "label": "新建标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+W",
+      "label": "关闭标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+T",
+      "label": "重新打开关闭的标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "新建无痕窗口",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Tab",
+      "label": "下一个标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Tab",
+      "label": "上一个标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+1",
+      "label": "第一个标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+9",
+      "label": "最后一个标签页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "定位到地址栏",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "刷新",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F5",
+      "label": "刷新",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+R",
+      "label": "强制刷新",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+ArrowLeft",
+      "label": "后退",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+ArrowRight",
+      "label": "前进",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "在页面中查找",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "添加书签",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+B",
+      "label": "显示 / 隐藏书签栏",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+H",
+      "label": "历史记录",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "下载内容",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F12",
+      "label": "开发者工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+I",
+      "label": "开发者工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+J",
+      "label": "控制台",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+U",
+      "label": "查看网页源代码",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Equal",
+      "label": "放大页面",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Minus",
+      "label": "缩小页面",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+0",
+      "label": "恢复默认缩放",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F11",
+      "label": "全屏",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "打印",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存网页",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Delete",
+      "label": "清除浏览数据",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Escape",
+      "label": "任务管理器",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

@@ -12,8 +12,10 @@ pub struct TimelineWriter {
 
 impl TimelineWriter {
     pub fn new(session_id: String) -> Self {
-        let sessions_dir = Path::new("sessions").join(&session_id);
-        std::fs::create_dir_all(&sessions_dir).ok();
+        // 按键记录放在用户的数据目录里。以前写的是相对路径 “sessions/…”：安装版从访达或开始菜单启动时，
+        // 当前目录是不可写的 “/” 或安装目录，文件建不出来，“开启监听”就直接失败了。
+        let sessions_dir = crate::platform::paths::app_data_dir().join("sessions").join(&session_id);
+        if let Err(error) = std::fs::create_dir_all(&sessions_dir) { log::warn!("无法创建按键记录文件夹 {}: {error}", sessions_dir.display()); }
         
         let file_path = sessions_dir.join("timeline.jsonl");
         

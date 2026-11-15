@@ -36,7 +36,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const showScreencastKeys = ref<boolean>(
     localStorage.getItem('showScreencastKeys') !== null
       ? localStorage.getItem('showScreencastKeys') === 'true'
-      : true  // 默认开启
+      : false  // 默认关闭：启动时不弹出鼠标操作小窗口，需要时在“设置 > 按键显示”里打开
   )
 
   // 悬浮快捷键窗口（overlay）显示设置

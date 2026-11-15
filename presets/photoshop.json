@@ -1,0 +1,399 @@
+{
+  "preset_id": "photoshop",
+  "name": "Photoshop",
+  "app_name": "Adobe Photoshop",
+  "exe_path": "Photoshop.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "V",
+      "label": "移动工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "M",
+      "label": "矩形选框工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "L",
+      "label": "套索工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "W",
+      "label": "快速选择 / 魔棒工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "C",
+      "label": "裁剪工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "I",
+      "label": "吸管工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "J",
+      "label": "修复画笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "B",
+      "label": "画笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "S",
+      "label": "仿制图章工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "E",
+      "label": "橡皮擦工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "G",
+      "label": "渐变 / 油漆桶工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "P",
+      "label": "钢笔工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "T",
+      "label": "文字工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "U",
+      "label": "形状工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "H",
+      "label": "抓手工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Z",
+      "label": "缩放工具",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "X",
+      "label": "交换前景色和背景色",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "D",
+      "label": "恢复默认前景色和背景色",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F",
+      "label": "切换屏幕模式",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Tab",
+      "label": "显示 / 隐藏面板",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketLeft",
+      "label": "缩小画笔",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "BracketRight",
+      "label": "放大画笔",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+T",
+      "label": "自由变换",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "复制图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "取消选择",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+I",
+      "label": "反选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "图层编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "取消图层编组",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "向下合并图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+E",
+      "label": "合并可见图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+Shift+E",
+      "label": "盖印可见图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "新建图层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "色阶",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "曲线",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+U",
+      "label": "色相 / 饱和度",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "色彩平衡",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "反相",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+U",
+      "label": "去色",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+I",
+      "label": "图像大小",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+C",
+      "label": "画布大小",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+0",
+      "label": "按屏幕大小缩放",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+1",
+      "label": "100% 显示",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Equal",
+      "label": "放大",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Minus",
+      "label": "缩小",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "显示 / 隐藏标尺",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Semicolon",
+      "label": "显示 / 隐藏参考线",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketRight",
+      "label": "图层前移一层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+BracketLeft",
+      "label": "图层后移一层",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+G",
+      "label": "创建剪贴蒙版",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+Delete",
+      "label": "填充前景色",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Delete",
+      "label": "填充背景色",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+F5",
+      "label": "填充",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+F6",
+      "label": "羽化选区",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "原位粘贴",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建文档",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+Shift+S",
+      "label": "存储为 Web 所用格式",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Alt+Shift+W",
+      "label": "导出为",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

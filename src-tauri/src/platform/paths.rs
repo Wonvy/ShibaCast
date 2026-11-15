@@ -36,6 +36,21 @@ fn resolve_relative(path: &Path, debug: bool, home: Option<PathBuf>, legacy_base
     }
 }
 
+/// 软件自己的数据目录（按键记录等不需要用户直接打开的文件）。
+/// 开发模式下放在项目目录里；安装版放在系统给每个用户的应用数据位置。
+pub fn app_data_dir() -> PathBuf {
+    const ID: &str = "com.shibacast.app";
+    if cfg!(debug_assertions) { return project_dir(); }
+    let base = if cfg!(target_os = "macos") {
+        home_dir().map(|home| home.join("Library").join("Application Support"))
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").filter(|value| !value.is_empty()).map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()).map(PathBuf::from).or_else(|| home_dir().map(|home| home.join(".local").join("share")))
+    };
+    base.unwrap_or_else(std::env::temp_dir).join(ID)
+}
+
 /// 绝对路径原样返回；相对路径按 [`resolve_relative`] 的规则解析。
 pub fn resolve_user_path(path: impl AsRef<Path>) -> PathBuf {
     let path = path.as_ref();

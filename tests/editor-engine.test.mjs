@@ -458,7 +458,7 @@ test('shortcut styles render distinctly and persist without changing recorded ke
   p.cursor.visible = false
   const original = JSON.stringify(p.originalKeys)
   const render = style => {
-    const calls = [], target = { canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }) }
+    const calls = [], target = { canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }), createLinearGradient: () => ({ addColorStop() {} }) }
     const ctx = new Proxy(target, { get(object, key) {
       if (key in object) return object[key]
       return (...args) => calls.push([key, ...args, object.fillStyle])
@@ -469,8 +469,11 @@ test('shortcut styles render distinctly and persist without changing recorded ke
   }
   const dark = render('dark'), keycaps = render('keycaps-dark'), light = render('keycaps-light'), minimal = render('minimal')
   assert.ok(dark.some(c => c[0] === 'fillText' && c[1] === 'Ctrl + C'))
-  assert.equal(dark.filter(c => c[0] === 'roundRect').length, 1)
-  assert.equal(keycaps.filter(c => c[0] === 'roundRect').length, 2)
+  // 胶囊是一整块，键帽是每个键一块；每一块都有厚度层、顶面和高光，所以不止一次 roundRect
+  const blocks = calls => calls.filter(c => c[0] === 'fillText').length
+  assert.equal(blocks(dark), 1)
+  assert.equal(blocks(keycaps), 3)
+  assert.ok(keycaps.filter(c => c[0] === 'roundRect').length > dark.filter(c => c[0] === 'roundRect').length)
   assert.ok(keycaps.some(c => c[0] === 'fillText' && c[1] === 'Ctrl'))
   assert.ok(keycaps.some(c => c[0] === 'fill' && c.at(-1) === '#252b35'))
   assert.ok(light.some(c => c[0] === 'fill' && c.at(-1) === '#f4f6f9'))
@@ -608,9 +611,12 @@ test('shortcut labels follow the platform the recording was made on', async () =
   assert.equal(formatShortcut('AltLeft+Tab'), 'Alt + Tab')
   setShortcutPlatform('macos')
   try {
-    assert.equal(formatShortcut('MetaLeft+C'), 'Cmd + C')
-    assert.equal(formatShortcut('AltRight+ShiftLeft+K'), 'Option + Shift + K')
-    assert.equal(formatShortcut('ControlLeft+A'), 'Ctrl + A')
+    // macOS 用键盘上印的符号
+    assert.equal(formatShortcut('MetaLeft+C'), '⌘ + C')
+    assert.equal(formatShortcut('AltRight+ShiftLeft+K'), '⌥ + ⇧ + K')
+    assert.equal(formatShortcut('ControlLeft+A'), '⌃ + A')
+    assert.equal(formatShortcut('Meta+Enter'), '⌘ + ↩')
+    assert.equal(formatShortcut('Backspace'), '⌫')
   } finally { setShortcutPlatform(null) }
   assert.equal(formatShortcut('MetaLeft+C'), 'Win + C')
 })

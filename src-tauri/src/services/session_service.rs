@@ -46,9 +46,12 @@ impl SessionService {
         let session_id = Utc::now().format("%Y%m%d_%H%M%S").to_string();
         
         // 初始化时间线写入器
+        // 按键记录文件只是附带的：写不了也照常监听和显示按键，只在日志里留一条警告
         let mut writer = TimelineWriter::new(session_id.clone());
-        writer.start()?;
-        *self.timeline_writer.lock().unwrap() = Some(writer);
+        match writer.start() {
+            Ok(()) => *self.timeline_writer.lock().unwrap() = Some(writer),
+            Err(error) => { log::warn!("无法创建按键记录文件，本次监听不保存记录: {error}"); *self.timeline_writer.lock().unwrap() = None; }
+        }
 
         // 启动键盘监听
         let mut hook = create_keyboard_hook();

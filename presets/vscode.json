@@ -1,0 +1,279 @@
+{
+  "preset_id": "vscode",
+  "name": "VS Code",
+  "app_name": "Visual Studio Code",
+  "exe_path": "Code.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+P",
+      "label": "快速打开文件",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+P",
+      "label": "命令面板",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "显示 / 隐藏侧边栏",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Backquote",
+      "label": "显示 / 隐藏终端",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Slash",
+      "label": "切换行注释",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Alt+A",
+      "label": "切换块注释",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Alt+F",
+      "label": "格式化文档",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F2",
+      "label": "重命名符号",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F12",
+      "label": "转到定义",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+F12",
+      "label": "速览定义",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+F12",
+      "label": "查找所有引用",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "选中下一个相同内容",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "选中所有相同内容",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+ArrowUp",
+      "label": "向上移动行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Alt+ArrowDown",
+      "label": "向下移动行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Alt+ArrowUp",
+      "label": "向上复制行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+Alt+ArrowDown",
+      "label": "向下复制行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+K",
+      "label": "删除行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Enter",
+      "label": "在下方插入行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+Enter",
+      "label": "在上方插入行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "转到行",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+O",
+      "label": "转到符号",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Space",
+      "label": "触发建议",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Period",
+      "label": "快速修复",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+H",
+      "label": "替换",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+F",
+      "label": "在文件中查找",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+E",
+      "label": "资源管理器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "源代码管理",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+X",
+      "label": "扩展",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+D",
+      "label": "运行和调试",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F5",
+      "label": "开始调试",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Shift+F5",
+      "label": "停止调试",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F9",
+      "label": "切换断点",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F10",
+      "label": "单步跳过",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "F11",
+      "label": "单步进入",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Backslash",
+      "label": "拆分编辑器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+W",
+      "label": "关闭编辑器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+T",
+      "label": "重新打开已关闭的编辑器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Tab",
+      "label": "切换编辑器",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "action_id": null,
+      "tags": null
+    },
+    {
+      "keys": "Ctrl+Comma",
+      "label": "打开设置",
+      "action_id": null,
+      "tags": null
+    }
+  ]
+}

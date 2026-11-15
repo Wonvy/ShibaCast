@@ -32,8 +32,8 @@ data/
 sessions/
 exports/
 recordings/
-presets/*.json
-!presets/.gitkeep
+# presets/ 里是随软件附带的内置预设（scripts/make-presets.py 生成），需要提交。
+# 用户自己的预设保存在系统的应用数据目录里，不在这个文件夹。
 settings.json
 
 # FFmpeg binaries (large files, should not be committed)
