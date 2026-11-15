@@ -765,4 +765,11 @@ export default {
   "editor.keyMenu": "快捷键菜单",
   "editor.clickEffects": "点击效果",
   "editor.pointerGroup": "指针",
+  "status.ready": "就绪",
+  "status.resize": "调整状态栏高度",
+  "status.resizeTip": "上下拖动调整状态栏高度，双击展开或收起",
+  "status.expand": "展开提示记录",
+  "status.collapse": "收起提示记录",
+  "status.history": "之前的提示",
+  "status.noHistory": "没有更早的提示",
 } as Record<string, string>

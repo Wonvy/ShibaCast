@@ -20,8 +20,6 @@
     </header>
     <SetupGuide />
     <ToastHost />
-    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : recordingPaused ? t('main.recordingPaused') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
-    <div v-if="editorStatus" class="editor-status" role="status">{{ editorStatus }}<button v-if="lastRecordingPath" @click="ipc.openVideoPlayer(lastRecordingPath, null)">{{ t('main.openEditor') }}</button></div>
 
     <div class="tabs-container">
       <!-- “设置”里的两个子页面 -->
@@ -34,7 +32,7 @@
       <div class="tabs-content">
         <Transition name="fade" mode="out-in">
           <div :key="activeTab" class="tab-panel">
-            <RecordingPanel v-if="activeTab === 'recording'" @view-library="activeTab = 'playback'" />
+            <RecordingPanel v-if="activeTab === 'recording'" />
             <VideoList v-else-if="activeTab === 'playback'" />
             <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
             <PresetManager v-else-if="activeTab === 'presets'" />
@@ -43,6 +41,11 @@
         </Transition>
       </div>
     </div>
+    <StatusBar>
+      <template #live>
+    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : recordingPaused ? t('main.recordingPaused') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
+      </template>
+    </StatusBar>
   </div>
 </template>
 
@@ -63,6 +66,8 @@ import SetupGuide from '../components/SetupGuide.vue'
 import GeneralSettings from '../components/GeneralSettings.vue'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import ToastHost from '@/shared/components/ToastHost.vue'
+import StatusBar from '../components/StatusBar.vue'
+import { setStatus } from '@/shared/statusBar'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { showToast } from '@/shared/toast'
@@ -73,14 +78,13 @@ const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
 const settingsStore = useSettingsStore()
 const currentApp = ref<ActiveAppInfo | null>(null)
-const editorStatus = ref(''), lastRecordingPath = ref('')
 const recordingActive = ref(false), recordingPaused = ref(false), recordingStopping = ref(false)
 let recordingPoll: ReturnType<typeof setInterval> | undefined
 let unlistenRecordingStatus: (() => void) | null = null
 async function stopCurrentRecording() {
   if (recordingStopping.value) return
   recordingStopping.value = true
-  try { await ipc.stopRecording() } catch (error) { editorStatus.value = t('main.stopFailed', { error: String(error) }) }
+  try { await ipc.stopRecording() } catch (error) { setStatus(t('main.stopFailed', { error: String(error) }), 'error') }
   finally {
     recordingStopping.value = false
     const status = await ipc.getRecordingStatus().catch(() => null)
@@ -294,14 +298,13 @@ onMounted(async () => {
   await refreshRecording()
   recordingPoll = setInterval(refreshRecording, 1500)
   unlistenRecording = await ipc.onRecordingStopped(async ({ output_path }) => {
-    editorStatus.value = t('main.analyzing')
-    lastRecordingPath.value = output_path
+    setStatus(t('main.analyzing'), 'progress')
     try {
       const info = await loadSource(output_path)
       const project = createProject({ path: info.videoPath, width: info.width, height: info.height, duration: info.duration, fps: info.fps, cursorBaked: info.cursorBaked }, info.mouseEvents as RawMouseEvent[], info.keyboardEvents as RawKeyEvent[])
       await saveProjectFile(`${output_path}.shibacast.json`, project)
-      editorStatus.value = t('main.projectReady', { count: project.clicks.length })
-    } catch (error) { editorStatus.value = t('main.projectFailed', { error: String(error) }) }
+      setStatus(t('main.projectReady', { count: project.clicks.length }), 'success', { label: t('main.openEditor'), run: () => { void ipc.openVideoPlayer(output_path, null).catch(error => showToast(t('library.openEditorFailed', { error: String(error) }))) } })
+    } catch (error) { setStatus(t('main.projectFailed', { error: String(error) }), 'error') }
     // 录完之后的去向（工程文件已经建好，编辑器打开就能用）
     const after = storedAfterRecording()
     if (after === 'editor') await ipc.openVideoPlayer(output_path, null).catch(error => showToast(t('library.openEditorFailed', { error: String(error) })))
@@ -351,12 +354,11 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.recording-status { padding: 9px 16px; display: flex; align-items: center; gap: 9px; color: #ffc5c8; background: #3d2029; font-size: 12px; }
+/* 录制状态显示在底部状态栏的最左边 */
+.recording-status { flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--record); font-size: 12px; white-space: nowrap; }
 .recording-dot { width: 7px; height: 7px; background: #ff6776; border-radius: 50%; }
-.recording-status button { margin-left: auto; background: #b73e52; color: white; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+.recording-status button { background: #b73e52; color: white; border: 0; border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .recording-status button:disabled { opacity: .5; cursor: wait; }
-.editor-status { padding: 8px 16px; color: #bfb4f3; background: #211d32; font-size: 12px; }
-.editor-status button { margin-left: 12px; color: #e0d6ff; background: #3c315d; border: 1px solid #64508d; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
 .main-view {
   display: flex;
   flex-direction: column;

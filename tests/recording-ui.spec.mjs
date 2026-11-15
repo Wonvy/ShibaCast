@@ -211,3 +211,37 @@ test('camera window menu and Ctrl+wheel events change shape and size, and closin
   await expect(page.getByRole('radio', { name: '关闭', exact: true })).toHaveAttribute('aria-checked', 'true')
   expect(errors).toEqual([])
 })
+
+test('main window has a fixed status bar that can be dragged taller, and the recording tab no longer lists recent recordings', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 620, height: 840 })
+  await page.goto('/tests/harness/screenshots.html?view=recording')
+  const bar = page.locator('.status-bar')
+  await expect(bar).toBeVisible()
+  await expect(bar.getByRole('status')).toHaveText('就绪')
+  // 状态栏贴在窗口最底部
+  const collapsed = await bar.boundingBox()
+  expect(Math.round(collapsed.y + collapsed.height)).toBe(840)
+  expect(collapsed.height).toBeLessThan(40)
+  // 录制页底部不再有“最近录制”
+  await expect(page.getByText('最近录制')).toHaveCount(0)
+  // 向上拖动顶边：变高并显示提示记录，高度记在本机
+  const handle = await page.getByRole('separator', { name: '调整状态栏高度' }).boundingBox()
+  await page.mouse.move(handle.x + 200, handle.y + handle.height / 2)
+  await page.mouse.down(); await page.mouse.move(handle.x + 200, handle.y - 140, { steps: 5 }); await page.mouse.up()
+  const expanded = await bar.boundingBox()
+  expect(expanded.height).toBeGreaterThan(150)
+  expect(Math.round(expanded.y + expanded.height)).toBe(840)
+  await expect(page.getByRole('list', { name: '之前的提示' })).toBeVisible()
+  expect(Number(await page.evaluate(() => localStorage.getItem('main_statusbar_height')))).toBeGreaterThan(150)
+  // 最高不超过窗口的一半
+  await page.mouse.move(handle.x + 200, expanded.y + 1)
+  await page.mouse.down(); await page.mouse.move(handle.x + 200, 20, { steps: 5 }); await page.mouse.up()
+  expect((await bar.boundingBox()).height).toBeLessThanOrEqual(420)
+  // 双击顶边收起
+  const top = await bar.boundingBox()
+  await page.mouse.dblclick(top.x + 200, top.y + 1)
+  expect((await bar.boundingBox()).height).toBeLessThan(40)
+  expect(errors).toEqual([])
+})

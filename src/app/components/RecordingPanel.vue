@@ -310,12 +310,10 @@
       </div>
     </fieldset>
 
-    <RecentRecordings :folder="outputFolder" @view-all="emit('view-library')" />
   </div>
 </template>
 
 <script setup lang="ts">
-import RecentRecordings from './RecentRecordings.vue'
 import { showToast } from '@/shared/toast'
 import { t } from '@/shared/i18n'
 import { formatElapsed } from '@/shared/format'
@@ -435,7 +433,6 @@ const syncFullscreenRect = async (newScreenId: number | null = selectedScreenId.
 watch(selectedScreenId, syncFullscreenRect)
 
 // “最近录制”里的“查看全部”交给主窗口切换到视频库
-const emit = defineEmits<{ (event: 'view-library'): void }>()
 const outputFolder = ref('recordings')
 // 界面上显示保存位置的完整路径，让用户知道录屏实际存到了哪里。
 const resolvedOutputFolder = ref('')

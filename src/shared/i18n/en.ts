@@ -765,4 +765,11 @@ export default {
   "editor.keyMenu": "Shortcut menu",
   "editor.clickEffects": "Click effects",
   "editor.pointerGroup": "Pointer",
+  "status.ready": "Ready",
+  "status.resize": "Resize the status bar",
+  "status.resizeTip": "Drag up or down to resize the status bar; double-click to expand or collapse",
+  "status.expand": "Show earlier messages",
+  "status.collapse": "Hide earlier messages",
+  "status.history": "Earlier messages",
+  "status.noHistory": "No earlier messages",
 } as Record<string, string>
