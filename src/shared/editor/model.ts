@@ -55,6 +55,8 @@ export interface EditorProject {
   }
   clicks: ClickClip[]; motions: MotionClip[]; cameras: CameraClip[]; annotations: AnnotationClip[]
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
+  /** 裁剪开头和结尾：只保留源视频里 [start, end] 这一段（秒）。没有这个字段表示保留整段。 */
+  trim?: { start: number; end: number }
   originalEvents: MouseEvent[]; originalKeys: KeyEvent[]
 }
 export interface FrameState {
@@ -77,6 +79,7 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 
 // 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
 const VALIDATION_LABELS_EN: Record<string, string> = {
+  '裁剪范围': 'trim range',
   '颜色': 'color',
   '坐标': 'position',
   'X 坐标': 'X position',
@@ -191,6 +194,11 @@ export function validateProject(value: unknown): EditorProject {
   if (p.trackVisibility !== undefined) {
     if (!p.trackVisibility || typeof p.trackVisibility !== 'object' || Array.isArray(p.trackVisibility)) fail('轨道显示状态')
     for (const name of ['cameras', 'clicks', 'motions', 'annotations'] as const) if (p.trackVisibility[name] !== undefined) boolean(p.trackVisibility[name], '轨道显示状态')
+  }
+  if (p.trim !== undefined) {
+    if (!p.trim || typeof p.trim !== 'object') fail('裁剪范围')
+    finite(p.trim.start, 0, p.source.duration, '裁剪范围'); finite(p.trim.end, 0, p.source.duration, '裁剪范围')
+    if (p.trim.end <= p.trim.start) fail('裁剪范围')
   }
   if (p.source.captureRect) {
     finite(p.source.captureRect.x, -100000, 100000, '录制区域 X'); finite(p.source.captureRect.y, -100000, 100000, '录制区域 Y')

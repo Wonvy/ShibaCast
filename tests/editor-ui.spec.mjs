@@ -896,3 +896,32 @@ test('screen hover decodes a large frame without seeking or stopping the player'
   await expect(popup).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('trim start and end with I/O keys, drag handles, save and restore full length', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  await page.locator('.timeline-scroll').focus()
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('i')
+  await expect(page.locator('.transport-trim')).toContainText('保留')
+  let saved = await saveSnapshot(page)
+  expect(saved.trim.start).toBeCloseTo(1, 1)
+  const full = saved.source.duration
+  expect(saved.trim.end).toBeCloseTo(full, 3)
+  // 终点：回到末尾再退一秒
+  await page.keyboard.press('End'); await page.keyboard.press('Shift+ArrowLeft'); await page.keyboard.press('o')
+  saved = await saveSnapshot(page)
+  expect(saved.trim.end).toBeCloseTo(full - 1, 1)
+  // Home / End 落在保留范围的两端
+  await page.keyboard.press('Home')
+  await expect(page.locator('.transport-time span').first()).toHaveText('00:01.00')
+  // 每条轨道上都有被剪掉部分的阴影，标尺上有两个把手
+  expect(await page.locator('.trim-shade').count()).toBeGreaterThanOrEqual(4)
+  await expect(page.locator('.trim-handle')).toHaveCount(2)
+  await page.screenshot({ path: testInfo.outputPath('editor-trim.png'), fullPage: true })
+  // 撤销一步恢复终点，再点“恢复完整时长”
+  await page.getByRole('button', { name: '恢复完整时长' }).click()
+  await expect(page.locator('.transport-trim')).toHaveCount(0)
+  saved = await saveSnapshot(page)
+  expect(saved.trim).toBeUndefined()
+  expect(errors).toEqual([])
+})

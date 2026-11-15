@@ -37,6 +37,8 @@ export async function exportCanvasVideo(
   render: (ctx: CanvasRenderingContext2D, video: HTMLVideoElement, time: number) => void,
   progress: (fraction: number) => void,
   signal: AbortSignal,
+  /** 从源视频的这个时间点开始导出（裁剪掉开头时用）；duration 是要导出的时长。 */
+  startTime = 0,
 ): Promise<string> {
   const video = document.createElement('video')
   video.muted = true
@@ -57,7 +59,7 @@ export async function exportCanvasVideo(
     exportId = await startExport({ ...request, frameCount })
     for (let frame = 0; frame < frameCount; frame++) {
       if (signal.aborted) throw new DOMException(t('export.cancelled'), 'AbortError')
-      const time = Math.min(frame / request.fps, Math.max(0, video.duration - 0.0001))
+      const time = Math.min(startTime + frame / request.fps, Math.max(0, video.duration - 0.0001))
       if (Math.abs(video.currentTime - time) > 0.00001 || video.readyState < 2) {
         await waitForVideo(video, 'seeked', signal, () => { video.currentTime = time })
       }

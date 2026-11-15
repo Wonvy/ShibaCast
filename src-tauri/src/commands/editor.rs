@@ -78,6 +78,9 @@ pub struct ExportRequest {
     frame_count: u32,
     #[serde(default = "separate_audio")]
     audio_mode: String,
+    /// 音轨从源视频的这个时间点开始取（秒）。裁剪掉开头时，画面帧是从这里开始渲染的。
+    #[serde(default)]
+    audio_start: f64,
 }
 
 fn separate_audio() -> String {
@@ -463,6 +466,7 @@ fn create_export_using_tools(
         "pipe:0",
     ]);
     if request.audio_mode != "none" {
+        if request.audio_start.is_finite() && request.audio_start > 0.0 { command.args(["-ss", &format!("{:.6}", request.audio_start)]); }
         command.arg("-i").arg(&source);
     }
     command.args(["-map", "0:v:0"]);
@@ -796,6 +800,7 @@ mod tests {
             fps: 60,
             frame_count: 600,
             audio_mode: "separate".into(),
+            audio_start: 0.0,
         }
     }
 
@@ -962,6 +967,7 @@ mod tests {
             fps: 30,
             frame_count: 30,
             audio_mode: "separate".into(),
+            audio_start: 0.0,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         let frame = STANDARD.encode(vec![128u8; 160 * 90 * 4]);
@@ -1012,6 +1018,7 @@ mod tests {
             fps: 10,
             frame_count: 10,
             audio_mode: "mix".into(),
+            audio_start: 0.0,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         for index in 0..10 {
@@ -1033,6 +1040,7 @@ mod tests {
             fps: 30,
             frame_count: 30,
             audio_mode: "mix".into(),
+            audio_start: 0.0,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         write_frame(&job, 0, &frame).unwrap();
