@@ -14,7 +14,33 @@ for (const name of ['model', 'engine']) {
   await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'"))
 }
 const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
+
+test('kept segments subtract trim and overlapping cuts, and map output time back to source time', () => {
+  assert.deepEqual(keptSegments(10), [{ start: 0, end: 10 }])
+  assert.deepEqual(keptSegments(10, { start: 1, end: 9 }), [{ start: 1, end: 9 }])
+  // 重叠、乱序、超出裁剪范围的片段都能处理
+  const segments = keptSegments(10, { start: 1, end: 9 }, [{ start: 5, end: 6 }, { start: 2, end: 3 }, { start: 2.5, end: 3.5 }, { start: 8.5, end: 12 }, { start: 0, end: 1.5 }])
+  assert.deepEqual(segments, [{ start: 1.5, end: 2 }, { start: 3.5, end: 5 }, { start: 6, end: 8.5 }])
+  assert.equal(segmentsDuration(segments), 4.5)
+  assert.equal(outputToSourceTime(segments, 0), 1.5)
+  assert.equal(outputToSourceTime(segments, 0.25), 1.75)
+  assert.equal(outputToSourceTime(segments, 0.5), 3.5)
+  assert.equal(outputToSourceTime(segments, 2.5), 6.5)
+  assert.equal(outputToSourceTime(segments, 99), 8.5)
+  // 全部剪光时退回整个裁剪范围
+  assert.deepEqual(keptSegments(10, { start: 1, end: 9 }, [{ start: 0, end: 10 }]), [{ start: 1, end: 9 }])
+})
+
+test('audio volumes default to full, honour mute and reject bad project values', () => {
+  assert.deepEqual(audioVolumes(3, { 0: { volume: 0.5, muted: false }, 2: { volume: 1.5, muted: true } }), [0.5, 1, 0])
+  assert.deepEqual(audioVolumes(0), [])
+  const project = createProject(media, mouse, [])
+  assert.doesNotThrow(() => validateProject({ ...project, cuts: [{ id: 'a', start: 1, end: 2 }], audio: { 0: { volume: 1.2, muted: false } } }))
+  assert.throws(() => validateProject({ ...project, cuts: [{ id: 'a', start: 2, end: 1 }] }))
+  assert.throws(() => validateProject({ ...project, audio: { 0: { volume: 9, muted: false } } }))
+})
 
 const media = { path: 'D:/capture.mp4', width: 1920, height: 1080, duration: 10, fps: 60, cursorBaked: false }
 const mouse = [

@@ -47,7 +47,7 @@
             <div class="transport-center" :aria-label="t('editor.playbackControls')">
             <button class="transport-play" :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
             <button :title="t('editor.stop')" :aria-label="t('editor.stop')" :disabled="!videoReady || exporting" @click="stopPlayback"><Square :size="14" /></button>
-            <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span><span v-if="trimmed" class="transport-trim" :title="t('editor.trimKeptTitle')">{{ t('editor.trimKept', { time: clock(trimRange.end - trimRange.start) }) }}</span></output>
+            <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span><span v-if="hasRemoved" class="transport-trim" :title="t('editor.trimKeptTitle')">{{ t('editor.trimKept', { time: clock(keptDuration) }) }}</span></output>
             </div>
             <input class="transport-seek" :aria-label="t('editor.playbackPosition')" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
             <div class="transport-right" :aria-label="t('editor.previewOptions')">
@@ -129,6 +129,7 @@
             <button :title="t('editor.splitTheZoomClipAt')" :aria-label="t('editor.splitZoomClip')" :disabled="!splitCameraTarget || exporting" @click="splitSelectedCamera"><Scissors :size="15" /></button>
             <button :title="t('editor.trimStartHere')" :aria-label="t('editor.trimStartHere')" :disabled="exporting" @click="trimAtPlayhead('start')"><ArrowLeftToLine :size="15" /><span>{{ t('editor.trimStart') }}</span></button>
             <button :title="t('editor.trimEndHere')" :aria-label="t('editor.trimEndHere')" :disabled="exporting" @click="trimAtPlayhead('end')"><ArrowRightToLine :size="15" /><span>{{ t('editor.trimEnd') }}</span></button>
+            <button :title="t('editor.cutAdd')" :aria-label="t('editor.cutAdd')" :disabled="exporting" @click="addCut"><ScissorsLineDashed :size="15" /><span>{{ t('editor.cut') }}</span></button>
             <button v-if="trimmed" :title="t('editor.trimClear')" :aria-label="t('editor.trimClear')" :disabled="exporting" @click="clearTrim"><Undo2 :size="15" /></button>
             <button :title="t('editor.preview')" :aria-label="t('editor.preview')" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="15" /><span>{{ t('editor.preview') }}</span></button>
             <button :title="t('editor.zoomArea')" :aria-label="t('editor.zoomArea')" :class="{ active: tool === 'zoom' }" @click="setTool('zoom')"><Scan :size="15" /><span>{{ t('editor.zoomArea') }}</span></button>
@@ -141,17 +142,17 @@
         </div><div class="timeline-right-controls"><label :title="t('editor.timelineZoom')"><input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
         <div class="track-column-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrackNameColumn')" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" :title="t('editor.dragToResizeTheName')" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(112)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
         <div ref="timelineRuler" class="timeline-ruler-viewport" :style="{ width: timelineViewport ? `${timelineViewport}px` : '100%' }" @wheel.prevent="timelineWheel"><div :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
-          <div class="track ruler"><div class="track-label" aria-hidden="true"></div><div class="track-content" @pointerdown="scrub"><i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" /><span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span><div v-if="trimmed" class="trim-shade" :style="trimStartStyle" /><div v-if="trimmed" class="trim-shade end" :style="trimEndStyle" /><button class="trim-handle start" :style="{ left: `${trimRange.start / duration * 100}%` }" :title="t('editor.trimDragStart')" :aria-label="t('editor.trimDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'start')" /><button class="trim-handle end" :style="{ left: `${trimRange.end / duration * 100}%` }" :title="t('editor.trimDragEnd')" :aria-label="t('editor.trimDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'end')" /><div class="playhead" :style="playheadStyle" /></div></div>
+          <div class="track ruler"><div class="track-label" aria-hidden="true"></div><div class="track-content" @pointerdown="scrub"><i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" /><span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><button class="trim-handle start" :style="{ left: `${trimRange.start / duration * 100}%` }" :title="t('editor.trimDragStart')" :aria-label="t('editor.trimDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'start')" /><button class="trim-handle end" :style="{ left: `${trimRange.end / duration * 100}%` }" :title="t('editor.trimDragEnd')" :aria-label="t('editor.trimDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'end')" /><template v-for="cut in cuts" :key="cut.id"><button class="trim-handle cut" :style="{ left: `${cut.start / duration * 100}%` }" :title="t('editor.cutDragStart')" :aria-label="t('editor.cutDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'start')" /><button class="trim-handle cut" :style="{ left: `${cut.end / duration * 100}%` }" :title="t('editor.cutDragEnd')" :aria-label="t('editor.cutDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'end')" /><button class="cut-restore" :style="{ left: `${(cut.start + cut.end) / 2 / duration * 100}%` }" :title="t('editor.cutRestore')" :aria-label="t('editor.cutRestore')" :disabled="exporting" @pointerdown.stop @click.stop="removeCut(cut.id)"><X :size="11" /></button></template><div class="playhead" :style="playheadStyle" /></div></div>
         </div></div>
         <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" :title="t('editor.dragOnEmptySpaceTo')" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel"><div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
 
           <div v-for="row in rows" :key="row.kind" :data-track="row.kind" class="track" :class="[row.kind, { 'track-disabled': !trackEnabled(row.kind) }]" :style="{ height: `${trackHeight(row.kind)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="t('editor.toggleTrackEffect', { action: trackEnabled(row.kind) ? t('editor.hide') : t('editor.show'), name: row.name })" :title="`${row.name} · ${trackEnabled(row.kind) ? t('editor.onClickToTurnOff') : t('editor.offClickToTurnOn')}`" :aria-pressed="trackEnabled(row.kind)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleTrack(row.kind)"><component :is="trackIcons[row.kind]" :size="14" /><span>{{ row.name }}</span></button><div class="track-content">
             <button v-for="item in row.items" :key="item.id" class="timeline-clip" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
               <i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle left" @pointerdown.stop="clipDown($event, row.kind, item.id, 'start')" /><span><MoveRight v-if="row.kind === 'motions'" :size="14" /><template v-else>{{ item.label }}</template></span><i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle right" @pointerdown.stop="clipDown($event, row.kind, item.id, 'end')" />
-            </button><div v-if="trimmed" class="trim-shade" :style="trimStartStyle" /><div v-if="trimmed" class="trim-shade end" :style="trimEndStyle" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" :title="t('editor.dragResizeTrack', { name: row.name })" @pointerdown.stop="resizeTrack($event, row.kind)" @dblclick="resetTrackHeight(row.kind)" @keydown.up.prevent="setTrackHeight(row.kind, trackHeight(row.kind) - 4)" @keydown.down.prevent="setTrackHeight(row.kind, trackHeight(row.kind) + 4)" /></div>
-          <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><div class="track-label" :title="audio.label"><AudioLines :size="14" /><span>{{ audio.label }}</span></div><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :title="t('editor.audioTrackTip', { label: audio.label, duration: clock(duration), index: audio.index + 1 })"><AudioLines :size="13" /><span>{{ audio.label }}</span></div><div v-if="trimmed" class="trim-shade" :style="trimStartStyle" /><div v-if="trimmed" class="trim-shade end" :style="trimEndStyle" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: audio.label })" aria-orientation="horizontal" :title="t('editor.dragToResizeTheAudio')" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
+            </button><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" :title="t('editor.dragResizeTrack', { name: row.name })" @pointerdown.stop="resizeTrack($event, row.kind)" @dblclick="resetTrackHeight(row.kind)" @keydown.up.prevent="setTrackHeight(row.kind, trackHeight(row.kind) - 4)" @keydown.down.prevent="setTrackHeight(row.kind, trackHeight(row.kind) + 4)" /></div>
+          <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': '#67bba6' }" :aria-label="t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })" :title="`${t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })} · ${t('editor.audioPreviewNote')}`" :aria-pressed="!audioSetting(audio.index).muted" :disabled="exporting" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="setAudio(audio.index, { muted: !audioSetting(audio.index).muted })"><VolumeX v-if="audioSetting(audio.index).muted" :size="14" /><AudioLines v-else :size="14" /><span>{{ audio.label }}</span></button><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :class="{ muted: audioSetting(audio.index).muted }" :title="t('editor.audioTrackTip', { label: audio.label, duration: clock(duration), index: audio.index + 1 })"><AudioLines :size="13" /><span>{{ audio.label }}</span><label class="audio-volume" :title="t('editor.audioPreviewNote')" @pointerdown.stop><input type="range" v-range-style min="0" max="200" step="5" :aria-label="t('editor.audioVolume', { label: audio.label })" :value="Math.round(audioSetting(audio.index).volume * 100)" :disabled="exporting || audioSetting(audio.index).muted" @pointerdown="remember" @input="setAudio(audio.index, { volume: Number(($event.target as HTMLInputElement).value) / 100 }, false)"><output>{{ Math.round(audioSetting(audio.index).volume * 100) }}%</output></label></div><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: audio.label })" aria-orientation="horizontal" :title="t('editor.dragToResizeTheAudio')" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
           <div v-if="!audioTracks.length" class="track audio empty-audio" data-track="audio-empty" :style="{ height: `${trackHeight('audio-empty')}px` }"><div class="track-label"><AudioLines :size="14" /><span>{{ t('editor.audio') }}</span></div><div class="track-content"><span>{{ t('editor.noAudioRecorded') }}</span></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeAudioTrackHeight')" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, 'audio-empty')" @dblclick="resetTrackHeight('audio-empty')" @keydown.up.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') - 4)" @keydown.down.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') + 4)" /></div>
-          <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }"><div class="track-label"><Monitor :size="14" /><span>{{ t('editor.screen') }}</span></div><div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)"><div class="filmstrip"><img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false"><span v-if="!thumbnails.length">{{ project.name }} · {{ clock(duration) }}</span></div><div v-if="trimmed" class="trim-shade" :style="trimStartStyle" /><div v-if="trimmed" class="trim-shade end" :style="trimEndStyle" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeScreenTrackHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeTheScreen')" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" @keydown.up.prevent="setTrackHeight('footage', trackHeight('footage') - 4)" @keydown.down.prevent="setTrackHeight('footage', trackHeight('footage') + 4)" /></div>
+          <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }"><div class="track-label"><Monitor :size="14" /><span>{{ t('editor.screen') }}</span></div><div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)"><div class="filmstrip"><img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false"><span v-if="!thumbnails.length">{{ project.name }} · {{ clock(duration) }}</span></div><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeScreenTrackHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeTheScreen')" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" @keydown.up.prevent="setTrackHeight('footage', trackHeight('footage') - 4)" @keydown.down.prevent="setTrackHeight('footage', trackHeight('footage') + 4)" /></div>
         </div><div v-if="marqueeStyle" class="timeline-marquee" :style="marqueeStyle" /></div>
       </section>
     </template>
@@ -166,9 +167,14 @@
         <span class="status-camera" :title="t('editor.currentZoomLevel')"><ZoomIn :size="12" />{{ overviewZoom.toFixed(2) }}×</span>
       </div>
       <span v-if="project" class="status-save" :class="{ pending: dirty && !draftSaved }"><span class="save-dot" />{{ savingDraft ? t('editor.autosaving') : dirty ? draftSaved ? t('editor.autosaved') : t('editor.unsavedChanges') : t('editor.projectReady') }}</span>
-      <span class="status-shortcuts" :title="t('editor.ctrlScrollZoomsTheTimeline')"><Keyboard :size="13" />{{ t('editor.shortcuts') }}</span>
+      <button class="status-shortcuts" :title="t('editor.shortcutList')" :aria-label="t('editor.shortcutList')" aria-haspopup="dialog" @click="shortcutHelp = true"><Keyboard :size="13" />{{ t('editor.shortcuts') }}</button>
     </footer>
     <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" :aria-label="t('editor.screenTrackPreview')" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">{{ t('editor.loadingFrame') }}</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
+    <div v-if="shortcutHelp" class="editor-modal-backdrop" @click.self="shortcutHelp = false" @keydown.esc.stop="shortcutHelp = false"><div class="editor-modal shortcut-help" role="dialog" aria-modal="true" :aria-label="t('editor.shortcutList')">
+      <h2>{{ t('editor.shortcutList') }}</h2>
+      <dl><div v-for="row in shortcutRows" :key="row.label"><dt>{{ row.label }}</dt><dd><kbd v-for="key in row.keys" :key="key">{{ key }}</kbd></dd></div></dl>
+      <div class="modal-actions"><button ref="shortcutHelpClose" class="primary" @click="shortcutHelp = false">{{ t('editor.close') }}</button></div>
+    </div></div>
     <div v-if="exportDialog || exporting" class="editor-modal-backdrop"><div class="editor-modal">
       <h2>{{ exporting ? t('editor.exporting') : t('editor.exportTitle') }}</h2>
       <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
@@ -182,14 +188,14 @@
 import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeftToLine, ArrowRightToLine, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
+import { ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
 import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, type ShortcutStyle } from '@/shared/editor/engine'
-import { clamp, makeId, validateProject, setValidationLanguage, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
+import { clamp, makeId, validateProject, keptSegments, segmentsDuration, audioVolumes, setValidationLanguage, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
@@ -333,6 +339,79 @@ function dragTrim(e: PointerEvent, edge: 'start' | 'end') {
   }
   move(e); startPointerOperation(move)
 }
+// 从中间剪掉的片段：时间轴仍按源视频时间排布，剪掉的部分显示为阴影，预览和导出时跳过。
+const cuts = computed(() => project.value?.cuts || [])
+const segments = computed(() => keptSegments(duration.value, project.value?.trim, cuts.value))
+const keptDuration = computed(() => segmentsDuration(segments.value))
+const hasRemoved = computed(() => keptDuration.value < duration.value - 0.0005)
+/** 被剪掉的各段（含开头和结尾），用来画阴影。 */
+const removedRanges = computed(() => {
+  const gaps: Array<{ start: number; end: number }> = []
+  let cursor = 0
+  for (const segment of segments.value) { if (segment.start - cursor > 0.0005) gaps.push({ start: cursor, end: segment.start }); cursor = segment.end }
+  if (duration.value - cursor > 0.0005) gaps.push({ start: cursor, end: duration.value })
+  return gaps
+})
+function addCut() {
+  const p = project.value
+  if (!p || exporting.value) return
+  const range = trimRange.value, length = Math.min(1, (range.end - range.start) / 2)
+  if (length < MIN_TRIM) return
+  video.value?.pause(); remember()
+  const start = clamp(time.value, range.start, range.end - length)
+  ;(p.cuts ||= []).push({ id: makeId(), start, end: start + length })
+}
+function removeCut(id: string) {
+  const p = project.value
+  if (!p?.cuts || exporting.value) return
+  remember(); p.cuts = p.cuts.filter(cut => cut.id !== id)
+  if (!p.cuts.length) delete p.cuts
+}
+function dragCut(e: PointerEvent, id: string, edge: 'start' | 'end') {
+  const cut = project.value?.cuts?.find(item => item.id === id)
+  if (!cut || exporting.value) return
+  video.value?.pause(); remember()
+  const rect = ((e.currentTarget as HTMLElement).parentElement as HTMLElement).getBoundingClientRect()
+  const move = (event: PointerEvent) => {
+    const at = clamp((event.clientX - rect.left) / rect.width) * duration.value
+    if (edge === 'start') cut.start = clamp(at, 0, cut.end - MIN_TRIM); else cut.end = clamp(at, cut.start + MIN_TRIM, duration.value)
+    seek(edge === 'start' ? cut.start : cut.end)
+  }
+  move(e); startPointerOperation(move)
+}
+/** 播放头落在被剪掉的部分时，接下来应该从哪里播；后面没有保留的内容时返回 null。 */
+function nextKeptTime(at: number): number | null {
+  for (const segment of segments.value) { if (at < segment.end - 0.001) return Math.max(at, segment.start) }
+  return null
+}
+// 音轨的音量和静音：导出时生效。预览里网页播放器只能播第一条音轨，所以只把第一条的设置用在预览上。
+function audioSetting(index: number) { return project.value?.audio?.[index] ?? { volume: 1, muted: false } }
+function setAudio(index: number, patch: Partial<{ volume: number; muted: boolean }>, undoable = true) {
+  const p = project.value
+  if (!p || exporting.value) return
+  if (undoable) remember()
+  ;(p.audio ||= {})[index] = { ...audioSetting(index), ...patch }
+}
+watch([() => project.value?.audio, video], () => { const first = audioSetting(audioTracks.value[0]?.index ?? 0); if (video.value) { video.value.muted = first.muted; video.value.volume = clamp(first.volume) } }, { deep: true })
+// 快捷键列表
+const shortcutHelp = ref(false), shortcutHelpClose = ref<HTMLButtonElement | null>(null)
+watch(shortcutHelp, open => { if (open) void nextTick(() => shortcutHelpClose.value?.focus()) })
+const shortcutRows = computed(() => {
+  const mod = isMac ? '⌘' : 'Ctrl'
+  return [
+    { label: t('editor.keyPlay'), keys: ['Space'] },
+    { label: t('editor.keyStep'), keys: ['←', '→'] },
+    { label: t('editor.keyJump'), keys: ['Home', 'End'] },
+    { label: t('editor.keyTrim'), keys: ['I', 'O'] },
+    { label: t('editor.keyCut'), keys: ['X'] },
+    { label: t('editor.keyDelete'), keys: ['Delete', '⌫'] },
+    { label: t('editor.keyUndo'), keys: [`${mod}+Z`, `${mod}+Shift+Z`] },
+    { label: t('editor.keySave'), keys: [`${mod}+S`] },
+    { label: t('editor.keySelectAll'), keys: [`${mod}+A`] },
+    { label: t('editor.keyEscape'), keys: ['Esc'] },
+    { label: t('editor.keyTimelineZoom'), keys: [`${mod}+${t('editor.keyScroll')}`] },
+  ]
+})
 // 预览播放速度（只影响预览）
 const playbackRate = ref(1)
 watch([playbackRate, video], () => { if (video.value) video.value.playbackRate = playbackRate.value })
@@ -614,7 +693,7 @@ function seek(value: number) { time.value = clamp(value, 0, duration.value); if 
 function onTimeUpdate() { if (video.value && !playing.value && !video.value.seeking) time.value = video.value.currentTime }
 function onSeeked() { if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
 function stopPlayback() { video.value?.pause(); cropEditing.value = false; seek(trimRange.value.start) }
-async function togglePlay() { if (!video.value) return; cropEditing.value = false; if (video.value.paused) { if (time.value >= trimRange.value.end - 0.01 || time.value < trimRange.value.start) seek(trimRange.value.start); video.value.playbackRate = playbackRate.value; try { await video.value.play() } catch (e) { notify(String(e), true) } } else video.value.pause() }
+async function togglePlay() { if (!video.value) return; cropEditing.value = false; if (video.value.paused) { { const next = nextKeptTime(time.value); if (next === null || time.value >= trimRange.value.end - 0.01) seek(segments.value[0].start); else if (next > time.value + 0.0005) seek(next) } video.value.playbackRate = playbackRate.value; try { await video.value.play() } catch (e) { notify(String(e), true) } } else video.value.pause() }
 // Independent decoders keep timeline hover from seeking or interrupting playback.
 const footageHover = ref<{ x: number; y: number; width: number; time: number } | null>(null)
 const footageHoverCanvas = ref<HTMLCanvasElement | null>(null), footageHoverReady = ref(false)
@@ -1023,13 +1102,15 @@ async function runExport() {
   const width = Math.max(2, Math.floor(p.source.width * scale / 2) * 2), height = Math.max(2, Math.floor(p.source.height * scale / 2) * 2)
   try {
     await prepareCursorImages(p)
-    const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: gif ? 'none' : exportAudio.value, audioStart: trimRange.value.start }, trimRange.value.end - trimRange.value.start, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal, trimRange.value.start)
+    const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: gif ? 'none' : exportAudio.value, audioSegments: hasRemoved.value ? segments.value.map(segment => [segment.start, segment.end] as [number, number]) : [], audioVolumes: audioVolumes(audioTracks.value.length, p.audio) }, segments.value, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
     notify(t('editor.exportDone', { path: output }))
   } catch (e) { notify(exportController.signal.aborted ? t('editor.exportCancelledTheUnfinishedFile') : t('editor.exportFailed', { error: String(e) }), !exportController.signal.aborted) }
   finally { exporting.value = false; exportController = undefined; paint() }
 }
 function abortExport() { exportController?.abort() }
 function onKeydown(e: KeyboardEvent) {
+  // 快捷键列表打开时，只响应 Esc 关闭
+  if (shortcutHelp.value) { if (e.key === 'Escape') { e.preventDefault(); shortcutHelp.value = false } return }
   if ((e.target as HTMLElement).closest('input,textarea,select') || exporting.value || !project.value) return
   if (e.key === 'Escape' && marquee.value) { e.preventDefault(); cancelMarquee?.() }
   else if (e.key === 'Escape' && selectedItems.value.length > 1) { e.preventDefault(); clearSelection() }
@@ -1040,6 +1121,7 @@ function onKeydown(e: KeyboardEvent) {
   else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'o' || e.key === 'O')) { e.preventDefault(); trimAtPlayhead(e.key.toLowerCase() === 'i' ? 'start' : 'end') }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'x') { e.preventDefault(); addCut() }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); video.value?.pause(); seek(time.value + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / project.value.source.fps)) }
   else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); seek(e.key === 'Home' ? trimRange.value.start : trimRange.value.end) }
 }
@@ -1075,8 +1157,12 @@ watch(video, element => {
     presentedTime.value = mediaTime
     if (playing.value) {
       time.value = mediaTime
-      // 播到裁剪的终点就停下
-      if (trimmed.value && mediaTime >= trimRange.value.end) { element.pause(); seek(trimRange.value.end) }
+      // 遇到剪掉的部分就跳到下一段保留的内容；后面没有了就停在终点
+      if (hasRemoved.value) {
+        const next = nextKeptTime(mediaTime)
+        if (next === null) { element.pause(); seek(trimRange.value.end) }
+        else if (next > mediaTime + 0.0005) { element.currentTime = next; time.value = next }
+      }
     }
     paint()
   }, project.value?.source.fps || 30)
@@ -1199,6 +1285,22 @@ onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.remo
 .recording-editor .trim-handle::before { content: ''; position: absolute; top: 1px; bottom: 0; left: 3px; width: 3px; border-radius: 2px; background: #6fd08c; }
 .recording-editor .trim-handle:hover::before, .recording-editor .trim-handle:focus-visible::before { background: #a5f0bb; }
 .recording-editor .trim-handle:disabled { cursor: default; opacity: .5; }
+.recording-editor .trim-handle.cut::before { background: #e08a8a; }
+.recording-editor .trim-handle.cut:hover::before, .recording-editor .trim-handle.cut:focus-visible::before { background: #ffb3b3; }
+.recording-editor .cut-restore { position: absolute; top: 2px; width: 16px; height: 16px; min-height: 0; margin-left: -8px; padding: 0; display: grid; place-items: center; border: 1px solid #6a4a4a; border-radius: 50%; background: #3a2a2c; color: #f0b5b5; cursor: pointer; z-index: 5; box-shadow: none; }
+.recording-editor .cut-restore:hover { background: #5a3537; color: #fff; }
+.audio-source-clip.muted { opacity: .45; }
+.recording-editor .audio-source-clip .audio-volume { margin: 0 6px 0 auto; display: flex; flex-direction: row; align-items: center; gap: 6px; flex-shrink: 0; color: #8acdbb; font-size: 11px; }
+.recording-editor .audio-volume input[type=range] { width: 84px; height: 14px; margin: 0; flex-shrink: 0; }
+.audio-volume output { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.recording-editor button.status-shortcuts { background: transparent; border: 0; border-left: 1px solid #3a393e; border-radius: 0; min-height: 0; height: 100%; cursor: pointer; box-shadow: none; font: inherit; font-size: 12px; }
+.recording-editor button.status-shortcuts:hover { color: #c9d3e6; }
+.shortcut-help dl { margin: 0; display: grid; gap: 2px; }
+.shortcut-help dl>div { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 6px 0; border-bottom: 1px solid #333238; }
+.shortcut-help dt { color: #c8c8cc; font-size: 13px; }
+.shortcut-help dd { margin: 0; display: flex; gap: 6px; flex-shrink: 0; }
+.shortcut-help .modal-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
+.shortcut-help kbd { padding: 2px 7px; border: 1px solid #4a4950; border-radius: 4px; background: #2b2a30; color: #e6e6ea; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .transport-trim { margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: rgba(111, 208, 140, .16); color: #8fdca6; font-size: 12px; }
 .recording-editor .preview-speed select { width: 62px; }
 .playhead { position: absolute; top: -3px; bottom: -3px; width: 1px; background: #f7b15c; pointer-events: none; z-index: 3; }

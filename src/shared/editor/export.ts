@@ -1,5 +1,6 @@
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { t } from '../i18n'
+import { outputToSourceTime, segmentsDuration, type TimeSegment } from './model'
 import { cancelExport, finishExport, pushExportFrame, startExport, type ExportRequest } from './ipc'
 
 export function bytesToBase64(bytes: Uint8ClampedArray): string {
@@ -33,13 +34,13 @@ function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', s
 /** Frame-by-frame rendering deliberately uses the preview renderer: no CSS effects are lost. */
 export async function exportCanvasVideo(
   request: Omit<ExportRequest, 'frameCount'>,
-  duration: number,
+  /** 要导出的片段（源视频时间）：裁剪和剪掉中间片段之后保留下来的部分。 */
+  segments: TimeSegment[],
   render: (ctx: CanvasRenderingContext2D, video: HTMLVideoElement, time: number) => void,
   progress: (fraction: number) => void,
   signal: AbortSignal,
-  /** 从源视频的这个时间点开始导出（裁剪掉开头时用）；duration 是要导出的时长。 */
-  startTime = 0,
 ): Promise<string> {
+  const duration = segmentsDuration(segments)
   const video = document.createElement('video')
   video.muted = true
   video.crossOrigin = 'anonymous'
@@ -59,7 +60,7 @@ export async function exportCanvasVideo(
     exportId = await startExport({ ...request, frameCount })
     for (let frame = 0; frame < frameCount; frame++) {
       if (signal.aborted) throw new DOMException(t('export.cancelled'), 'AbortError')
-      const time = Math.min(startTime + frame / request.fps, Math.max(0, video.duration - 0.0001))
+      const time = Math.min(outputToSourceTime(segments, frame / request.fps), Math.max(0, video.duration - 0.0001))
       if (Math.abs(video.currentTime - time) > 0.00001 || video.readyState < 2) {
         await waitForVideo(video, 'seeked', signal, () => { video.currentTime = time })
       }

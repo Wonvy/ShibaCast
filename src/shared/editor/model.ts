@@ -57,6 +57,10 @@ export interface EditorProject {
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
   /** 裁剪开头和结尾：只保留源视频里 [start, end] 这一段（秒）。没有这个字段表示保留整段。 */
   trim?: { start: number; end: number }
+  /** 从中间剪掉的片段（源视频时间，秒）。时间轴仍按源视频的时间排布，被剪掉的部分在预览和导出时跳过。 */
+  cuts?: CutRange[]
+  /** 各音轨的音量与静音（键是音轨序号）。没有记录的音轨按原始音量、不静音处理。 */
+  audio?: Record<string, { volume: number; muted: boolean }>
   originalEvents: MouseEvent[]; originalKeys: KeyEvent[]
 }
 export interface FrameState {
@@ -65,6 +69,47 @@ export interface FrameState {
 }
 
 export const clamp = (n: number, min = 0, max = 1) => Math.min(max, Math.max(min, n))
+
+export interface CutRange { id: string; start: number; end: number }
+/** 源视频里的一段时间（秒）。 */
+export interface TimeSegment { start: number; end: number }
+
+/**
+ * 导出和预览时实际保留的片段：裁剪范围减去中间剪掉的部分，按时间顺序、互不重叠。
+ * 剪掉的片段互相重叠或超出范围都没关系；全部剪光时退回整个裁剪范围，保证至少有内容可看。
+ */
+export function keptSegments(duration: number, trim?: { start: number; end: number }, cuts: Array<{ start: number; end: number }> = []): TimeSegment[] {
+  const start = clamp(trim?.start ?? 0, 0, duration), end = clamp(trim?.end ?? duration, 0, duration)
+  const range = end > start ? { start, end } : { start: 0, end: duration }
+  const segments: TimeSegment[] = []
+  let cursor = range.start
+  for (const cut of [...cuts].sort((a, b) => a.start - b.start)) {
+    const from = clamp(cut.start, range.start, range.end), to = clamp(cut.end, range.start, range.end)
+    if (to <= cursor) continue
+    if (from - cursor > 1e-6) segments.push({ start: cursor, end: from })
+    cursor = Math.max(cursor, to)
+  }
+  if (range.end - cursor > 1e-6) segments.push({ start: cursor, end: range.end })
+  return segments.length ? segments : [range]
+}
+
+export const segmentsDuration = (segments: TimeSegment[]) => segments.reduce((sum, segment) => sum + segment.end - segment.start, 0)
+
+/** 成片里的时间点对应源视频的哪个时间点。 */
+export function outputToSourceTime(segments: TimeSegment[], time: number): number {
+  let remaining = Math.max(0, time)
+  for (const segment of segments) {
+    const length = segment.end - segment.start
+    if (remaining < length) return segment.start + remaining
+    remaining -= length
+  }
+  return segments.length ? segments[segments.length - 1].end : 0
+}
+
+/** 各音轨导出时的音量：静音为 0，没有记录的为 1。 */
+export function audioVolumes(trackCount: number, audio?: Record<string, { volume: number; muted: boolean }>): number[] {
+  return Array.from({ length: trackCount }, (_, index) => { const setting = audio?.[index]; return !setting ? 1 : setting.muted ? 0 : clamp(setting.volume, 0, 2) })
+}
 export const makeId = () => globalThis.crypto?.randomUUID?.() ?? `edit-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 /** Raw recordings use pixel coordinates and milliseconds; projects use normalized coordinates and seconds. */
@@ -80,6 +125,8 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 // 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
 const VALIDATION_LABELS_EN: Record<string, string> = {
   '裁剪范围': 'trim range',
+  '剪掉的片段': 'removed section',
+  '音量设置': 'volume setting',
   '颜色': 'color',
   '坐标': 'position',
   'X 坐标': 'X position',
@@ -199,6 +246,21 @@ export function validateProject(value: unknown): EditorProject {
     if (!p.trim || typeof p.trim !== 'object') fail('裁剪范围')
     finite(p.trim.start, 0, p.source.duration, '裁剪范围'); finite(p.trim.end, 0, p.source.duration, '裁剪范围')
     if (p.trim.end <= p.trim.start) fail('裁剪范围')
+  }
+  if (p.cuts !== undefined) {
+    if (!Array.isArray(p.cuts) || p.cuts.length > 1000) fail('剪掉的片段')
+    for (const cut of p.cuts) {
+      if (!cut) fail('剪掉的片段'); string(cut.id, '剪掉的片段', 128)
+      finite(cut.start, 0, p.source.duration, '剪掉的片段'); finite(cut.end, 0, p.source.duration, '剪掉的片段')
+      if (cut.end <= cut.start) fail('剪掉的片段')
+    }
+  }
+  if (p.audio !== undefined) {
+    if (!p.audio || typeof p.audio !== 'object' || Array.isArray(p.audio)) fail('音量设置')
+    for (const [index, setting] of Object.entries(p.audio)) {
+      if (!/^\d{1,2}$/.test(index) || !setting) fail('音量设置')
+      finite(setting.volume, 0, 2, '音量设置'); boolean(setting.muted, '音量设置')
+    }
   }
   if (p.source.captureRect) {
     finite(p.source.captureRect.x, -100000, 100000, '录制区域 X'); finite(p.source.captureRect.y, -100000, 100000, '录制区域 Y')

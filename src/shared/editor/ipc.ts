@@ -23,8 +23,10 @@ export interface ExportRequest {
   height: number
   fps: number
   frameCount: number
-  /** 音轨从源视频的这个时间点开始取（秒）；裁剪掉开头时与画面保持一致。 */
-  audioStart?: number
+  /** 导出保留的时间段（源视频时间，秒）；音轨按同样的段截取。空数组表示整段。 */
+  audioSegments?: Array<[number, number]>
+  /** 各音轨的音量（按音轨序号），0 为静音。 */
+  audioVolumes?: number[]
   audioMode: 'separate' | 'mix' | 'none'
 }
 export const startExport = (request: ExportRequest) => invoke<string>('start_editor_export', { request })

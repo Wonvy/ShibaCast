@@ -57,6 +57,9 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 ### Editing
 
 - **Trim the start and end**: drag the green handles at either end of the timeline, or press I / O to start or end at the playhead. Only the kept part is exported. Preview can play at 0.5×–2× speed.
+- **Cut sections from the middle**: press X to remove a section starting at the playhead, then drag either end to adjust. Click the × on a section to restore it.
+- **Volume and mute**: set the volume of each audio track (0–200%) or mute it. This applies on export.
+- **Shortcut list**: click "Shortcuts" in the bottom-right corner of the editor to see every shortcut.
 - **Automatic camera**: zooms, holds and smooth transitions are generated from where you clicked. Consecutive clicks in the same area are merged into one segment.
 - **Timeline**: zoom, mouse, shortcut, text and audio tracks. Drag a clip to move it, drag its ends to change its length.
 - **Cursor effects**: a uniform arrow, dot or crosshair cursor; click ripples with separate style, colour and size for left and right buttons.

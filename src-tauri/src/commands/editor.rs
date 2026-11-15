@@ -78,9 +78,52 @@ pub struct ExportRequest {
     frame_count: u32,
     #[serde(default = "separate_audio")]
     audio_mode: String,
-    /// 音轨从源视频的这个时间点开始取（秒）。裁剪掉开头时，画面帧是从这里开始渲染的。
+    /// 导出只保留源视频里的这些时间段（秒，按先后顺序、互不重叠）；画面帧就是按这些段渲染的，音轨要取同样的段。
+    /// 空表示保留整段。
     #[serde(default)]
-    audio_start: f64,
+    audio_segments: Vec<[f64; 2]>,
+    /// 各音轨的音量（按音轨序号）：1 为原始音量，0 为静音；没有列出的音轨按 1 处理。
+    #[serde(default)]
+    audio_volumes: Vec<f64>,
+}
+
+/// 导出时音轨怎么处理：可选的滤镜图，加上要映射到输出文件的音频流。
+#[derive(Debug, PartialEq)]
+struct AudioPlan { filter: Option<String>, maps: Vec<String> }
+
+/// 没有裁剪也没有调音量时，沿用最简单的映射；否则每条音轨先按保留的时间段截取、调音量，再混音或分别输出。
+fn audio_plan(mode: &str, tracks: usize, segments: &[[f64; 2]], volumes: &[f64]) -> AudioPlan {
+    let volume = |index: usize| volumes.get(index).copied().filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 4.0);
+    let adjusted = !segments.is_empty() || volumes.iter().any(|v| (*v - 1.0).abs() > 1e-6);
+    if !adjusted {
+        return if mode == "mix" && tracks > 1 {
+            let inputs: String = (0..tracks).map(|index| format!("[1:a:{index}]")).collect();
+            AudioPlan { filter: Some(format!("{inputs}amix=inputs={tracks}:duration=longest:dropout_transition=0[aout]")), maps: vec!["[aout]".into()] }
+        } else {
+            AudioPlan { filter: None, maps: vec!["1:a?".into()] }
+        };
+    }
+    // 静音的音轨直接不输出
+    let active: Vec<usize> = (0..tracks).filter(|index| volume(*index) > 0.0).collect();
+    if active.is_empty() { return AudioPlan { filter: None, maps: vec![] }; }
+    let select = if segments.is_empty() { None } else {
+        let ranges: Vec<String> = segments.iter().map(|[start, end]| format!("between(t,{start:.6},{end:.6})")).collect();
+        // 截取后把时间戳重新排成连续的
+        Some(format!("aselect='{}',asetpts=N/SR/TB", ranges.join("+")))
+    };
+    let mut chains: Vec<String> = active.iter().map(|index| {
+        let mut steps: Vec<String> = select.iter().cloned().collect();
+        if (volume(*index) - 1.0).abs() > 1e-6 { steps.push(format!("volume={:.3}", volume(*index))); }
+        if steps.is_empty() { steps.push("anull".into()); }
+        format!("[1:a:{index}]{}[a{index}]", steps.join(","))
+    }).collect();
+    if mode == "mix" && active.len() > 1 {
+        let inputs: String = active.iter().map(|index| format!("[a{index}]")).collect();
+        chains.push(format!("{inputs}amix=inputs={}:duration=longest:dropout_transition=0[aout]", active.len()));
+        AudioPlan { filter: Some(chains.join(";")), maps: vec!["[aout]".into()] }
+    } else {
+        AudioPlan { filter: Some(chains.join(";")), maps: active.iter().map(|index| format!("[a{index}]")).collect() }
+    }
 }
 
 fn separate_audio() -> String {
@@ -394,6 +437,16 @@ fn validate_export_request(request: &ExportRequest) -> Result<usize, String> {
     {
         return Err(crate::tr!("导出尺寸必须为偶数，最大像素数为 3840×2160（4K）", "Export dimensions must be even, up to 3840×2160 (4K)").into());
     }
+    let mut previous_end = 0.0;
+    for [start, end] in &request.audio_segments {
+        if !start.is_finite() || !end.is_finite() || *start < previous_end || end <= start || *end > 86400.0 {
+            return Err(crate::tr!("保留的时间段无效", "The kept time ranges are invalid").into());
+        }
+        previous_end = *end;
+    }
+    if request.audio_segments.len() > 2000 || request.audio_volumes.len() > 32 {
+        return Err(crate::tr!("保留的时间段无效", "The kept time ranges are invalid").into());
+    }
     if request.fps == 0 || request.fps > 60 {
         return Err(crate::tr!("导出帧率需要在 1–60 fps 之间", "The export frame rate must be between 1 and 60 fps").into());
     }
@@ -466,46 +519,25 @@ fn create_export_using_tools(
         "pipe:0",
     ]);
     if request.audio_mode != "none" {
-        if request.audio_start.is_finite() && request.audio_start > 0.0 { command.args(["-ss", &format!("{:.6}", request.audio_start)]); }
         command.arg("-i").arg(&source);
     }
     command.args(["-map", "0:v:0"]);
-    if request.audio_mode == "mix" {
-        let metadata = match probe_using_tool(ffprobe, &source) {
-            Ok(value) => value,
-            Err(error) => {
-                drop(log_file);
-                let _ = fs::remove_file(&log_path);
-                return Err(error);
+    if request.audio_mode != "none" {
+        let adjusted = !request.audio_segments.is_empty() || request.audio_volumes.iter().any(|volume| (*volume - 1.0).abs() > 1e-6);
+        // 需要知道有几条音轨的情况：混音，或者要对音轨做裁剪 / 调音量
+        let tracks = if adjusted || request.audio_mode == "mix" {
+            match probe_using_tool(ffprobe, &source) {
+                Ok(metadata) => metadata["streams"].as_array().map(|streams| streams.iter().filter(|s| s["codec_type"] == "audio").count()).unwrap_or(0),
+                Err(error) => {
+                    drop(log_file);
+                    let _ = fs::remove_file(&log_path);
+                    return Err(error);
+                }
             }
-        };
-        let tracks = metadata["streams"]
-            .as_array()
-            .map(|streams| {
-                streams
-                    .iter()
-                    .filter(|s| s["codec_type"] == "audio")
-                    .count()
-            })
-            .unwrap_or(0);
-        if tracks > 1 {
-            let inputs = (0..tracks)
-                .map(|index| format!("[1:a:{}]", index))
-                .collect::<String>();
-            command.args([
-                "-filter_complex",
-                &format!(
-                    "{}amix=inputs={}:duration=longest:dropout_transition=0[aout]",
-                    inputs, tracks
-                ),
-                "-map",
-                "[aout]",
-            ]);
-        } else {
-            command.args(["-map", "1:a?"]);
-        }
-    } else if request.audio_mode == "separate" {
-        command.args(["-map", "1:a?"]);
+        } else { 0 };
+        let plan = audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes);
+        if let Some(filter) = &plan.filter { command.args(["-filter_complex", filter]); }
+        for map in &plan.maps { command.args(["-map", map]); }
     }
     let duration = request.frame_count as f64 / request.fps as f64;
     command
@@ -800,7 +832,8 @@ mod tests {
             fps: 60,
             frame_count: 600,
             audio_mode: "separate".into(),
-            audio_start: 0.0,
+            audio_segments: vec![],
+            audio_volumes: vec![],
         }
     }
 
@@ -967,7 +1000,8 @@ mod tests {
             fps: 30,
             frame_count: 30,
             audio_mode: "separate".into(),
-            audio_start: 0.0,
+            audio_segments: vec![],
+            audio_volumes: vec![],
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         let frame = STANDARD.encode(vec![128u8; 160 * 90 * 4]);
@@ -1018,7 +1052,8 @@ mod tests {
             fps: 10,
             frame_count: 10,
             audio_mode: "mix".into(),
-            audio_start: 0.0,
+            audio_segments: vec![],
+            audio_volumes: vec![],
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         for index in 0..10 {
@@ -1040,7 +1075,8 @@ mod tests {
             fps: 30,
             frame_count: 30,
             audio_mode: "mix".into(),
-            audio_start: 0.0,
+            audio_segments: vec![],
+            audio_volumes: vec![],
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         write_frame(&job, 0, &frame).unwrap();
@@ -1061,5 +1097,27 @@ mod tests {
         fs::remove_file(mouse_sidecar).unwrap();
         fs::remove_file(key_sidecar).unwrap();
         fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn audio_plan_keeps_simple_mapping_until_tracks_are_cut_or_adjusted() {
+        assert_eq!(audio_plan("separate", 0, &[], &[]), AudioPlan { filter: None, maps: vec!["1:a?".into()] });
+        assert_eq!(audio_plan("mix", 1, &[], &[1.0]), AudioPlan { filter: None, maps: vec!["1:a?".into()] });
+        let mixed = audio_plan("mix", 2, &[], &[]);
+        assert_eq!(mixed.maps, vec!["[aout]".to_string()]);
+        assert!(mixed.filter.unwrap().starts_with("[1:a:0][1:a:1]amix=inputs=2"));
+    }
+
+    #[test]
+    fn audio_plan_cuts_segments_applies_volume_and_drops_muted_tracks() {
+        let cut = audio_plan("separate", 2, &[[1.0, 2.5], [4.0, 6.0]], &[1.0, 0.5]);
+        assert_eq!(cut.maps, vec!["[a0]".to_string(), "[a1]".to_string()]);
+        assert_eq!(cut.filter.unwrap(), "[1:a:0]aselect='between(t,1.000000,2.500000)+between(t,4.000000,6.000000)',asetpts=N/SR/TB[a0];[1:a:1]aselect='between(t,1.000000,2.500000)+between(t,4.000000,6.000000)',asetpts=N/SR/TB,volume=0.500[a1]");
+        // 静音的音轨不输出；只剩一条时混音模式也直接输出这一条
+        let muted = audio_plan("mix", 2, &[], &[0.0, 1.0]);
+        assert_eq!(muted, AudioPlan { filter: Some("[1:a:1]anull[a1]".into()), maps: vec!["[a1]".into()] });
+        assert_eq!(audio_plan("mix", 2, &[], &[0.0, 0.0]), AudioPlan { filter: None, maps: vec![] });
+        let mixed = audio_plan("mix", 2, &[[0.5, 3.0]], &[]);
+        assert!(mixed.filter.unwrap().ends_with("[a0][a1]amix=inputs=2:duration=longest:dropout_transition=0[aout]"));
     }
 }
