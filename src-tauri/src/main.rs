@@ -308,6 +308,7 @@ fn main() {
             commands::recording::get_windows,
             commands::recording::show_region_selector,
             commands::recording::detect_hardware_encoder,
+            commands::recording::set_region_selector_shape,
             commands::recording::close_region_selector,
             commands::recording::cancel_region_selection,
             commands::recording::set_region_selector_click_through,

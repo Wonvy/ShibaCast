@@ -133,6 +133,7 @@ import { invoke } from '@tauri-apps/api/core'
 import * as ipc from '../../shared/ipc'
 import { formatElapsed } from '../../shared/format'
 import { storedCountdownSeconds, useCountdown } from '../../shared/countdown'
+import { startWindowShape } from '../windowShape'
 
 // --- 响应式状态 ---
 const selectionRect = ref<ipc.RecordingRect | null>({ x: 100, y: 100, width: 800, height: 600 })
@@ -481,7 +482,10 @@ const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = use
 const elapsedSeconds = ref(0)
 let unlistenElapsed: (() => void) | null = null
 onMounted(async () => { unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 }) })
-onUnmounted(() => { unlistenElapsed?.(); cancelCountdown() })
+// Windows：把窗口裁剪成只剩边框和工具栏，透明失效时不会整屏变白（见 windowShape.ts）
+let stopWindowShape: (() => void) | null = null
+onMounted(() => { stopWindowShape = startWindowShape(() => isMouseDown.value || isMoving.value || isResizing.value) })
+onUnmounted(() => { unlistenElapsed?.(); stopWindowShape?.(); cancelCountdown() })
 
 const handleRecordOrPause = async () => {
   if (isStarting.value || isStopping.value) return

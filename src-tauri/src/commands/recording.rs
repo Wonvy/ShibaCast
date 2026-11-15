@@ -131,6 +131,50 @@ pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(
     Ok(())
 }
 
+/// 把选区窗口裁剪成只剩 `rects` 这些矩形（物理像素，相对窗口内容区左上角）；空列表表示恢复成完整的矩形窗口。
+///
+/// 仅 Windows 有效。选区窗口是一块铺满桌面的透明窗口，透明依赖显卡合成；显卡合成偶尔失效时，
+/// 整块窗口会变成不透明的白色，盖住整个桌面。裁剪之后窗口只占边框和工具栏这些地方，
+/// 即使透明失效，发白的也只有这一圈，桌面其它位置不受影响、也照常能点。
+#[tauri::command]
+pub fn set_region_selector_shape(app: AppHandle, rects: Vec<[i32; 4]>) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::Graphics::Gdi::{ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_OR};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
+        let hwnd = HWND(win.hwnd().map_err(|e| e.to_string())?.0 as _);
+        // 只接受合理的矩形；一个都没有时恢复完整窗口，宁可不裁剪也不能把窗口裁没了
+        let rects: Vec<[i32; 4]> = rects.into_iter().filter(|[_, _, w, h]| *w > 0 && *h > 0 && *w <= 100_000 && *h <= 100_000).take(64).collect();
+        unsafe {
+            if rects.is_empty() {
+                SetWindowRgn(hwnd, HRGN::default(), true);
+                return Ok(());
+            }
+            // 窗口区域的坐标相对整个窗口（含不可见边框），前端给的是相对内容区的：加上两者的差
+            let mut window_rect = RECT::default();
+            let mut client_origin = POINT::default();
+            if GetWindowRect(hwnd, &mut window_rect).is_err() || !ClientToScreen(hwnd, &mut client_origin).as_bool() {
+                SetWindowRgn(hwnd, HRGN::default(), true);
+                return Err("无法确定窗口坐标".into());
+            }
+            let (dx, dy) = (client_origin.x - window_rect.left, client_origin.y - window_rect.top);
+            let region = CreateRectRgn(0, 0, 0, 0);
+            for [x, y, w, h] in rects {
+                let part = CreateRectRgn(x + dx, y + dy, x + dx + w, y + dy + h);
+                CombineRgn(region, region, part, RGN_OR);
+                let _ = DeleteObject(part);
+            }
+            // 设置成功后区域归系统所有；失败时自己释放
+            if SetWindowRgn(hwnd, region, true) == 0 { let _ = DeleteObject(region); }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    { let _ = (app, rects); }
+    Ok(())
+}
+
 /// 选区窗口当前铺在哪台显示器上（CGGetActiveDisplayList 里的序号）；None 表示还没定过，用主显示器。
 #[cfg(target_os = "macos")]
 static MACOS_SELECTOR_DISPLAY: Mutex<Option<u32>> = Mutex::new(None);

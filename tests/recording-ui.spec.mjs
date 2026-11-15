@@ -142,3 +142,43 @@ test('selector toolbar is opaque and starts using the selected recording mode', 
   await page.locator('.record-btn').click()
   await expect.poll(() => page.evaluate(() => window.__selectorMock.requests[1]?.mode)).toBe('region')
 })
+
+test('selector window is shaped to the border ring and toolbar so a lost transparency cannot cover the desktop', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('region_selector_mode', 'region'); localStorage.setItem('recording_countdown', '0')
+    // 测试跑在 macOS 的浏览器里：强制打开这个只在 Windows 上默认启用的功能
+    localStorage.setItem('region_selector_shaped', '1')
+    const mock = window.__selectorMock = { shapes: [], rect: null }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
+      async invoke(command, args = {}) {
+        if (command === 'get_screens') return [{ id: 1, x: 0, y: 0, width: 1920, height: 1080, is_primary: true, name: 'Primary' }]
+        if (command === 'get_windows') return []
+        if (command === 'get_recording_status') return { recording: false, paused: false }
+        if (command === 'region_selected') { mock.rect = args.rect; return null }
+        if (command === 'set_region_selector_shape') { mock.shapes.push(args.rects); return null }
+        if (command.includes('scale_factor')) return 1
+        if (command.includes('position')) return { x: 0, y: 0 }
+        return null
+      }
+    }
+  })
+  await page.goto('/region-selector.html')
+  await expect(page.locator('.selection-toolbar')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.shapes.at(-1)?.length || 0)).toBeGreaterThanOrEqual(5)
+  const { rects, toolbar, selection, viewport } = await page.evaluate(() => {
+    const box = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
+    return { rects: window.__selectorMock.shapes.at(-1), toolbar: box('.selection-toolbar'), selection: box('.selection-rect'), viewport: { w: innerWidth, h: innerHeight } }
+  })
+  const scale = await page.evaluate(() => devicePixelRatio)
+  const covers = (px, py) => rects.some(([x, y, w, h]) => px * scale >= x && px * scale < x + w && py * scale >= y && py * scale < y + h)
+  // 工具栏四角和选区边框上的点都在窗口形状之内
+  expect(covers(toolbar.x + 1, toolbar.y + 1)).toBe(true)
+  expect(covers(toolbar.x + toolbar.w - 1, toolbar.y + toolbar.h - 1)).toBe(true)
+  expect(covers(selection.x, selection.y + selection.h / 2)).toBe(true)
+  expect(covers(selection.x + selection.w / 2, selection.y + selection.h)).toBe(true)
+  // 保留的面积只占窗口的一小部分：即使全部发白，也盖不住桌面
+  const area = rects.reduce((sum, [, , w, h]) => sum + w * h, 0)
+  expect(area).toBeLessThan(viewport.w * viewport.h * scale * scale * 0.25)
+})
