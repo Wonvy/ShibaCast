@@ -64,7 +64,7 @@ async function launchEditor(page, audioTrackCount = 2) {
       convertFileSrc: () => `${location.origin}/__editor_fixture.mp4`,
       transformCallback: () => nextCallback++,
       unregisterCallback() {},
-      async invoke(command, args = {}) {
+      async invoke(command, args = {}, options = {}) {
         mock.calls.push(command)
         if (command.startsWith('plugin:event|')) return 1
         if (command === 'load_editor_source') return { videoPath: sourcePath, width, height, duration, fps: 30, cursorBaked: false,
@@ -82,12 +82,14 @@ async function launchEditor(page, audioTrackCount = 2) {
         }
         if (command === 'start_editor_export') { mock.exportRequest = copy(args.request); mock.frames = []; mock.finished = false; return 'browser-test-export' }
         if (command === 'push_editor_export_frame') {
-          if (args.frameIndex !== mock.frames.length) throw new Error('帧顺序无效')
-          const bytes = atob(args.rgbaBase64)
+          // 画面是原始字节，直接作为请求体；任务 id 和帧序号在请求头里
+          const frameIndex = Number(options.headers?.['x-frame-index']), bytes = args
+          if (!(bytes instanceof Uint8Array) || options.headers?.['x-export-id'] !== 'browser-test-export') throw new Error('帧数据格式无效')
+          if (frameIndex !== mock.frames.length) throw new Error('帧顺序无效')
           if (bytes.length !== mock.exportRequest.width * mock.exportRequest.height * 4) throw new Error('帧尺寸无效')
           let hash = 2166136261
-          for (let i = 0; i < bytes.length; i += 97) hash = Math.imul(hash ^ bytes.charCodeAt(i), 16777619) >>> 0
-          mock.frames.push({ index: args.frameIndex, length: bytes.length, hash })
+          for (let i = 0; i < bytes.length; i += 97) hash = Math.imul(hash ^ bytes[i], 16777619) >>> 0
+          mock.frames.push({ index: frameIndex, length: bytes.length, hash })
           return null
         }
         if (command === 'finish_editor_export') { mock.finished = true; return mock.outputPath }

@@ -30,7 +30,8 @@ export interface ExportRequest {
   audioMode: 'separate' | 'mix' | 'none'
 }
 export const startExport = (request: ExportRequest) => invoke<string>('start_editor_export', { request })
-export const pushExportFrame = (exportId: string, frameIndex: number, rgbaBase64: string) =>
-  invoke<void>('push_editor_export_frame', { exportId, frameIndex, rgbaBase64 })
+/** 把一帧画面（原始 RGBA 字节）交给后端的编码器。字节直接作为请求体传，不经过 JSON 和 Base64；任务 id 和帧序号放在请求头里。 */
+export const pushExportFrame = (exportId: string, frameIndex: number, rgba: Uint8Array) =>
+  invoke<void>('push_editor_export_frame', rgba, { headers: { 'x-export-id': exportId, 'x-frame-index': String(frameIndex) } })
 export const finishExport = (exportId: string) => invoke<string>('finish_editor_export', { exportId })
 export const cancelExport = (exportId: string) => invoke<void>('cancel_editor_export', { exportId })

@@ -1,6 +1,5 @@
 //! Non-destructive editor persistence and a frame-accurate MP4 encoder.
 //! The frontend uses the same canvas renderer for preview and exported frames.
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -637,34 +636,48 @@ fn encoder_error(job: &ExportJob, prefix: &str) -> String {
     }
 }
 
+/// 接收一帧画面。画面是原始的 RGBA 字节，直接作为请求体传过来（不经过 JSON 和 Base64）；
+/// 导出任务的 id 和帧序号放在请求头里。以前每一帧都先编码成 Base64 文本，那一步比渲染本身慢好几倍。
 #[tauri::command]
 pub async fn push_editor_export_frame(
+    request: tauri::ipc::Request<'_>,
     state: State<'_, EditorExportState>,
-    export_id: String,
-    frame_index: u32,
-    rgba_base64: String,
 ) -> Result<(), String> {
+    let (export_id, frame_index, bytes) = parse_frame_request(request.headers(), request.body())?;
     let job = get_job(&state, &export_id)?;
-    tauri::async_runtime::spawn_blocking(move || write_frame(&job, frame_index, &rgba_base64))
+    // 写入编码器可能要等它腾出缓冲，放到阻塞线程里做
+    tauri::async_runtime::spawn_blocking(move || write_frame(&job, frame_index, &bytes))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn write_frame(job: &ExportJob, frame_index: u32, rgba_base64: &str) -> Result<(), String> {
+/// 从一次调用里取出导出任务编号、帧序号和画面字节。
+fn parse_frame_request(headers: &tauri::http::HeaderMap, body: &tauri::ipc::InvokeBody) -> Result<(String, u32, Vec<u8>), String> {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let export_id = header("x-export-id").ok_or_else(|| crate::tr!("导出帧缺少任务编号", "The export frame has no job id"))?.to_string();
+    let frame_index = header("x-frame-index").and_then(|value| value.parse::<u32>().ok())
+        .ok_or_else(|| crate::tr!("导出帧缺少序号", "The export frame has no index"))?;
+    let wrong_format = || crate::tr!("导出帧的数据格式不正确", "The export frame data has the wrong format");
+    // 正常情况下是原始字节；网页内核退回到消息通道时，字节会变成一个数字数组
+    let bytes = match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(values)) => values
+            .iter()
+            .map(|value| value.as_u64().and_then(|n| u8::try_from(n).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .ok_or_else(wrong_format)?,
+        _ => return Err(wrong_format()),
+    };
+    Ok((export_id, frame_index, bytes))
+}
+
+fn write_frame(job: &ExportJob, frame_index: u32, bytes: &[u8]) -> Result<(), String> {
     if job.cancelled.load(Ordering::Acquire) {
         return Err(crate::tr!("导出已取消", "Export cancelled").into());
     }
     if job.finishing.load(Ordering::Acquire) {
         return Err(crate::tr!("导出正在完成，不能再添加帧", "The export is finishing; no more frames can be added").into());
     }
-    // Reject oversized input before allocating the decoded frame.
-    let expected_base64 = ((job.frame_bytes + 2) / 3) * 4;
-    if rgba_base64.len() != expected_base64 {
-        return Err(crate::tr!("导出帧的数据长度不正确", "The export frame has the wrong data length").into());
-    }
-    let bytes = STANDARD
-        .decode(rgba_base64)
-        .map_err(|_| crate::tr!("导出帧的数据编码无效", "The export frame data is not valid"))?;
     if bytes.len() != job.frame_bytes {
         return Err(crate::tr!("导出帧的尺寸与任务不一致", "The export frame size does not match the job").into());
     }
@@ -676,7 +689,7 @@ fn write_frame(job: &ExportJob, frame_index: u32, rgba_base64: &str) -> Result<(
         .stdin
         .as_mut()
         .ok_or(crate::tr!("编码器输入已关闭", "The encoder input is closed"))?
-        .write_all(&bytes)
+        .write_all(bytes)
         .map_err(|_| encoder_error(&job, &crate::tr!("编码器无法接收画面", "The encoder could not accept the frame")))?;
     writer.next_frame += 1;
     Ok(())
@@ -820,6 +833,25 @@ fn cancel_job(job: &ExportJob) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn frames_arrive_as_raw_bytes_with_the_job_in_the_headers() {
+        let mut headers = tauri::http::HeaderMap::new();
+        let raw = tauri::ipc::InvokeBody::Raw(vec![7u8; 16]);
+        assert!(parse_frame_request(&headers, &raw).is_err(), "缺请求头要报错");
+        headers.insert("x-export-id", "job-1".parse().unwrap());
+        headers.insert("x-frame-index", "12".parse().unwrap());
+        assert_eq!(parse_frame_request(&headers, &raw).unwrap(), ("job-1".to_string(), 12, vec![7u8; 16]));
+        // 网页内核退回到消息通道时，字节会变成数字数组
+        let fallback = tauri::ipc::InvokeBody::Json(json!([0, 1, 255]));
+        assert_eq!(parse_frame_request(&headers, &fallback).unwrap().2, vec![0, 1, 255]);
+        for bad in [json!({"rgba": "AAAA"}), json!([0, 256]), json!([0, -1])] {
+            assert!(parse_frame_request(&headers, &tauri::ipc::InvokeBody::Json(bad)).is_err());
+        }
+        headers.insert("x-frame-index", "abc".parse().unwrap());
+        assert!(parse_frame_request(&headers, &raw).is_err());
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -1004,13 +1036,13 @@ mod tests {
             audio_volumes: vec![],
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
-        let frame = STANDARD.encode(vec![128u8; 160 * 90 * 4]);
+        let frame = vec![128u8; 160 * 90 * 4];
         assert!(
             write_frame(&job, 1, &frame).is_err(),
             "out-of-order frames must be rejected"
         );
         assert!(
-            write_frame(&job, 0, "AA==").is_err(),
+            write_frame(&job, 0, &[0u8]).is_err(),
             "wrong dimensions must be rejected"
         );
         assert!(

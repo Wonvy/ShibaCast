@@ -3,13 +3,6 @@ import { t } from '../i18n'
 import { outputToSourceTime, segmentsDuration, type TimeSegment } from './model'
 import { cancelExport, finishExport, pushExportFrame, startExport, type ExportRequest } from './ipc'
 
-export function bytesToBase64(bytes: Uint8ClampedArray): string {
-  // Chunking avoids the JavaScript argument limit on 4K frames.
-  const chunks: string[] = []
-  for (let i = 0; i < bytes.length; i += 32768) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)))
-  return btoa(chunks.join(''))
-}
-
 function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: AbortSignal, action: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const finish = (error?: unknown) => {
@@ -66,7 +59,8 @@ export async function exportCanvasVideo(
       }
       render(ctx, video, time)
       const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-      await pushExportFrame(exportId, frame, bytesToBase64(rgba))
+      // 直接传原始字节：以前先转成 Base64 文本，那一步比渲染一帧慢好几倍
+      await pushExportFrame(exportId, frame, new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength))
       progress((frame + 1) / frameCount)
       // Let Vue paint progress and process cancellation between frames.
       if (frame % 4 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0))
