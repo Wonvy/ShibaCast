@@ -953,12 +953,20 @@ pub fn rename_video(video_path: String, new_name: String) -> Result<String, Stri
 }
 
 #[tauri::command] 
-pub async fn get_video_list(folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
+pub async fn get_video_list(app: AppHandle, folder_path: Option<String>) -> Result<Vec<VideoInfo>, String> {
     use std::fs;
     use std::path::Path;
     
     // 确定要扫描的文件夹路径（未指定时使用默认的 recordings 文件夹）
     let base_dir = crate::platform::paths::resolve_user_path(folder_path.as_deref().unwrap_or("recordings"));
+
+    // 上次崩溃或断电时没录完的录像，先补上收尾工作再列出来
+    {
+        use crate::services::recording_service::{recover_unfinished, RECOVERY_IDLE};
+        let (ffmpeg, folder) = (crate::platform::ffmpeg::find_tool(&app, "ffmpeg"), base_dir.clone());
+        let recovered = tauri::async_runtime::spawn_blocking(move || recover_unfinished(&ffmpeg, &folder, RECOVERY_IDLE)).await.unwrap_or_default();
+        if !recovered.is_empty() { let _ = app.emit("recordings-recovered", &recovered); }
+    }
     
     log::info!("扫描视频文件夹: {}", base_dir.display());
     

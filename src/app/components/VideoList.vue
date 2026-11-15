@@ -256,6 +256,8 @@ import { t, locale } from '@/shared/i18n'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
+import { listen } from '@tauri-apps/api/event'
+import { setStatus } from '@/shared/statusBar'
 import { Scissors as ScissorsIcon, Search as MagnifyingGlassIcon, Video as VideoCameraIcon, RefreshCw as ArrowPathIcon, Play as PlayIcon, MousePointerClick as CursorArrowRaysIcon, LayoutGrid as Squares2X2Icon, List as ListBulletIcon, Clock as ClockIcon, File as DocumentIcon, Calendar as CalendarIcon, Folder as FolderIcon, Trash2 as TrashIcon, Pencil as PencilIcon, SquareCheck as CheckSquareIcon } from '@lucide/vue'
 
 export interface VideoInfo {
@@ -630,13 +632,18 @@ const confirmDelete = async () => {
   await refreshVideos()
 }
 
+let stopRecoveredListener: (() => void) | undefined
 onMounted(() => {
+  // 上次崩溃或断电时没录完的录像，在列出视频时会自动补上收尾工作
+  listen<string[]>('recordings-recovered', event => setStatus(t('library.recovered', { count: event.payload.length }), 'success'))
+    .then(stop => { stopRecoveredListener = stop }).catch(() => {})
   loadVideos()
   // 点击其他地方时隐藏右键菜单
   document.addEventListener('click', hideContextMenu)
 })
 
 onUnmounted(() => {
+  stopRecoveredListener?.()
   document.removeEventListener('click', hideContextMenu)
 })
 </script>

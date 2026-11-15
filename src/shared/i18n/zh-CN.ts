@@ -946,4 +946,5 @@ export default {
   "tool.draw": "绘制工具",
   "editor.keyDuplicate": "复制选中的图层片段",
   "editor.duplicated": "已复制 {count} 个片段",
+  "library.recovered": "已修复 {count} 个上次没有正常结束的录像，可以正常播放和剪辑了",
 } as Record<string, string>

@@ -946,4 +946,5 @@ export default {
   "tool.draw": "Drawing tools",
   "editor.keyDuplicate": "Duplicate the selected layer clips",
   "editor.duplicated": "Duplicated {count} clips",
+  "library.recovered": "Repaired {count} recording(s) that did not finish properly last time. They can now be played and edited",
 } as Record<string, string>
