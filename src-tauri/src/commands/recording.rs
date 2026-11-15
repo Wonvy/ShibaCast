@@ -65,7 +65,12 @@ pub async fn get_recording_status(app: AppHandle, state: State<'_, RecordingStat
             Err(std::sync::TryLockError::WouldBlock) => crate::services::recording_service::RecordingStatus { recording: true, paused: false, output_path: None, capture_rect: None, busy: true },
             Err(error) => return Err(error.to_string()),
         };
-        let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: status.paused });
+        // “忙”只表示这一瞬间拿不到录制服务（另一个窗口正好也在查询，或者正在开始 / 保存），并不代表真的在录制。
+        // 这种不确定的结果不能广播出去：主窗口收到“正在录制”会把自己收起来，
+        // 而窗口从任务栏恢复时几个定时查询会挤在一起，很容易撞上，表现就是点了任务栏窗口又立刻消失。
+        if !status.busy {
+            let _ = app.emit("recording-state-changed", RecordingUiStateEvent { recording: status.recording, paused: status.paused });
+        }
         Ok(status)
     }).await.map_err(|e| e.to_string())?
 }

@@ -769,6 +769,8 @@ const syncRecordingStatus = async () => {
   statusQueryPending = true
   try {
     const status = await ipc.getRecordingStatus()
+    // “忙”只表示这一瞬间拿不到录制服务，不代表真的在录制：这一次不更新，等下一次查询
+    if (status.busy) return
     isRecording.value = status.recording
     isPaused.value = status.recording && status.paused
   } catch (error) { console.error('同步录制状态失败:', error) }

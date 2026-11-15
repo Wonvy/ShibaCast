@@ -110,6 +110,16 @@ let unlistenDomKeydown: (() => void) | null = null
 let unlistenActiveApp: (() => void) | null = null
 let unlistenRecording: (() => void) | null = null
 let hiddenForRecording = false, wasRecording = false
+/** 录制开始时收起主窗口。收起之前再向后端确认一次真的在录制：宁可晚一点收，也不能在没录制的时候把窗口藏起来。 */
+async function hideForRecording() {
+  if (hiddenForRecording) return
+  hiddenForRecording = true
+  try {
+    const status = await ipc.getRecordingStatus()
+    if (!status.recording || status.busy) { hiddenForRecording = false; return }
+    await ipc.setMainWindowVisible(false)
+  } catch { hiddenForRecording = false }
+}
 
 const normalizeDomCode = (code: string): string => {
   // 将 DOM code 映射为后端统一的按键名
@@ -291,11 +301,12 @@ onMounted(async () => {
   unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => {
     recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused
     // 录制开始时把主窗口收起来（不把自己录进去），结束后恢复。只恢复自己收起来的那一次。
-    if (status.recording && !hiddenForRecording && !wasRecording && storedHideMain()) { hiddenForRecording = true; void ipc.setMainWindowVisible(false).catch(() => { hiddenForRecording = false }) }
+    if (status.recording && !hiddenForRecording && !wasRecording && storedHideMain()) void hideForRecording()
     if (!status.recording && hiddenForRecording) { hiddenForRecording = false; void ipc.setMainWindowVisible(true).catch(() => {}) }
     wasRecording = status.recording
   })
-  const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); if (status) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
+  const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); // “忙”的结果不确定（见后端 get_recording_status 的说明）：这一次不更新，等下一次查询
+    if (status && !status.busy) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
   await refreshRecording()
   recordingPoll = setInterval(refreshRecording, 1500)
   unlistenRecording = await ipc.onRecordingStopped(async ({ output_path }) => {

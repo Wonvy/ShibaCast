@@ -23,6 +23,8 @@ async function launchPanel(page, initiallyRecording = false) {
         if (command.startsWith('plugin:event|') || command.startsWith('plugin:window|')) return null
         if (command === 'get_recording_status') {
           mock.statusCalls++
+          // 模拟“忙”：几个窗口同时查询时后端拿不到录制服务，会回报 recording: true, busy: true
+          if (mock.busy) return { recording: true, paused: false, output_path: null, capture_rect: null, busy: true }
           return { recording: mock.recording, paused: false, output_path: mock.recording ? 'demo.mp4' : null,
             capture_rect: mock.recording ? { x: 0, y: 0, width: 1920, height: 1080 } : null, busy: false }
         }
@@ -243,5 +245,18 @@ test('main window has a fixed status bar that can be dragged taller, and the rec
   const top = await bar.boundingBox()
   await page.mouse.dblclick(top.x + 200, top.y + 1)
   expect((await bar.boundingBox()).height).toBeLessThan(40)
+  expect(errors).toEqual([])
+})
+
+test('a busy status answer is not mistaken for a real recording', async ({ page }) => {
+  const { errors } = await launchPanel(page)
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeVisible()
+  // 接下来几次状态查询都回答“忙”（窗口从任务栏恢复时，几个定时查询挤在一起就会这样）
+  const before = await page.evaluate(() => { window.__recordingMock.busy = true; return window.__recordingMock.statusCalls })
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.statusCalls)).toBeGreaterThan(before + 1)
+  // 界面不能因此变成“正在录制”
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeVisible()
+  await expect(page.locator('.stop-btn')).toHaveCount(0)
+  await page.evaluate(() => { window.__recordingMock.busy = false })
   expect(errors).toEqual([])
 })
