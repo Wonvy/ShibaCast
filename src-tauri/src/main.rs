@@ -47,6 +47,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("media", |_app, request| {
             use std::fs::File;
             use std::io::{Read, Seek, SeekFrom};
@@ -281,6 +282,9 @@ fn main() {
             commands::camera::camera_window_show,
             commands::camera::camera_window_hide,
             commands::camera::camera_window_menu,
+            commands::update::update_supported,
+            commands::update::update_check,
+            commands::update::update_install,
             commands::system::set_main_window_visible,
             commands::countdown::countdown_window_show,
             commands::countdown::countdown_window_hide,

@@ -82,16 +82,29 @@
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: asset: media: http://asset.localhost https://asset.localhost; media-src 'self' asset: media: http://asset.localhost https://asset.localhost; connect-src 'self' asset: media: http://asset.localhost https://asset.localhost",
-      "capabilities": ["default"],
+      "capabilities": [
+        "default"
+      ],
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": [
+          "**"
+        ]
       }
     }
   },
   "plugins": {
     "shell": {
       "open": true
+    },
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/Wonvy/ShibaCast/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {
@@ -109,13 +122,24 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": "",
       "nsis": {
-        "languages": ["SimpChinese"],
-        "displayLanguageSelector": false
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/nsis-header.bmp",
+        "sidebarImage": "installer/nsis-sidebar.bmp"
       },
       "wix": {
         "language": "zh-CN",
-        "template": null
+        "template": null,
+        "bannerPath": "installer/msi-banner.bmp",
+        "dialogImagePath": "installer/msi-dialog.bmp"
       }
-    }
+    },
+    "publisher": "ShibaCast",
+    "shortDescription": "录屏、自动镜头与剪辑",
+    "copyright": "© ShibaCast"
   }
 }

@@ -168,6 +168,17 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - 推送以 `v` 开头的标签（例如 `v0.2.0`）：自动构建 Windows 和 macOS 安装包，并发布一个附带安装包的 Release。
 - 在 Actions 页面手动运行 “Build installers”：只构建，安装包可在该次运行的 Artifacts 里下载。
 
+### 在线更新
+
+软件可以在“设置 > 通用 > 关于”里检查更新、下载并自动安装。它需要先配置好，没有配置时界面只提供“打开下载页面”。启用步骤：
+
+1. 生成更新签名密钥（会让你设一个密码）：`npm run tauri signer generate -- -w ~/.tauri/shibacast.key`
+2. 把生成的公钥（`~/.tauri/shibacast.key.pub` 的内容）填到 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。
+3. 在 GitHub 仓库的 Settings > Secrets and variables > Actions 里添加两个 Secret：`TAURI_SIGNING_PRIVATE_KEY`（私钥文件 `~/.tauri/shibacast.key` 的内容）和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（第 1 步设的密码）。
+4. 发布页必须能被公开访问：软件是从 `https://github.com/<仓库>/releases/latest/download/latest.json` 读取更新信息的，私有仓库读不到。
+
+之后每次推送标签，构建流程会同时生成带签名的更新包和 `latest.json`。私钥要妥善保管：丢了之后，已安装的旧版本就无法再在线更新到新版本。
+
 ## 技术栈
 
 Tauri 2 · Rust · Vue 3 · TypeScript · Vite · FFmpeg

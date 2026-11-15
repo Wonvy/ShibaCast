@@ -68,6 +68,7 @@ import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import ToastHost from '@/shared/components/ToastHost.vue'
 import StatusBar from '../components/StatusBar.vue'
 import { setStatus } from '@/shared/statusBar'
+import { autoCheckForUpdate } from '@/shared/updater'
 import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { showToast } from '@/shared/toast'
@@ -311,6 +312,12 @@ onMounted(async () => {
     else if (after === 'folder') await ipc.openFolderAndSelectFile(output_path).catch(() => {})
   })
   await presetStore.loadPresets()
+  // 启动后过一会儿自动检查更新：有新版本就在状态栏提示，点一下去“设置 > 通用”里安装
+  setTimeout(() => {
+    void autoCheckForUpdate().then(found => {
+      if (found) setStatus(t('update.statusAvailable', { version: found.version }), 'info', { label: t('update.statusAction'), run: () => { activeTab.value = 'general' } })
+    })
+  }, 4000)
 
   // 当前激活应用（用于在快捷键测试页匹配对应应用的预设）
   currentApp.value = await ipc.getActiveApp().catch(() => null)

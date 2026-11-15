@@ -48,29 +48,60 @@
     <section class="card">
       <h3 class="card-title"><Info :size="16" /> {{ t('settings.about') }}</h3>
       <p class="card-hint">ShibaCast · {{ t('settings.version', { version: appVersion || '…' }) }}</p>
-      <div class="row">
-        <button type="button" class="btn" @click="openReleases"><ExternalLink :size="15" /> {{ t('settings.checkUpdates') }}</button>
-      </div>
-      <p class="card-hint">{{ t('settings.checkUpdatesHint') }}</p>
+      <template v-if="updateState.supported">
+        <div class="row">
+          <button type="button" class="btn" :disabled="updateState.checking || updateState.installing" @click="checkForUpdate()"><RefreshCw :size="15" :class="{ spinning: updateState.checking }" /> {{ updateState.checking ? t('update.checking') : t('update.check') }}</button>
+          <button type="button" class="btn subtle" @click="openReleases"><ExternalLink :size="15" /> {{ t('update.openPage') }}</button>
+        </div>
+        <p v-if="updateState.upToDate" class="message" role="status">{{ t('update.upToDate') }}</p>
+        <div v-if="updateState.available" class="update-box" role="status">
+          <strong>{{ t('update.available', { version: updateState.available.version }) }}</strong>
+          <template v-if="updateState.available.notes"><span class="update-notes-title">{{ t('update.notes') }}</span><pre class="update-notes">{{ updateState.available.notes }}</pre></template>
+          <template v-if="updateState.installing">
+            <progress class="update-progress" :value="updateState.total ? updateState.downloaded / updateState.total : undefined" max="1" :aria-label="updatePercent"></progress>
+            <span>{{ t('update.installing', { percent: updatePercent }) }}</span>
+            <span class="update-note">{{ t('update.installingHint') }}</span>
+          </template>
+          <template v-else>
+            <div class="row"><button type="button" class="btn primary" @click="installUpdate()"><Download :size="15" /> {{ t('update.install') }}</button></div>
+            <span v-if="isMac" class="update-note">{{ t('update.macNote') }}</span>
+          </template>
+        </div>
+        <p v-if="updateState.error" class="message error" role="alert">{{ updateState.error }}</p>
+        <label class="update-auto"><input type="checkbox" v-model="autoCheck"> {{ t('update.auto') }}</label>
+      </template>
+      <template v-else>
+        <div class="row">
+          <button type="button" class="btn" @click="openReleases"><ExternalLink :size="15" /> {{ t('settings.checkUpdates') }}</button>
+        </div>
+        <p class="card-hint">{{ t('update.unsupported') }}</p>
+      </template>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { showToast } from '@/shared/toast'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { Download, ExternalLink, FileText, Info, FolderOpen, Languages, LifeBuoy, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
+import { RefreshCw, Download, ExternalLink, FileText, Info, FolderOpen, Languages, LifeBuoy, Monitor, Moon, Palette, Sun, Upload } from '@lucide/vue'
 import { t, locale, languages, setLocale, exportLanguageXml, importLanguageXml, removeLanguage } from '@/shared/i18n'
 import { themeMode, setThemeMode, type ThemeMode } from '@/shared/theme'
 import * as ipc from '@/shared/ipc'
 import { collectFrontendInfo } from '@/shared/diagnostics'
+import { AUTO_CHECK_KEY, autoCheckEnabled, checkForUpdate, initUpdater, installUpdate, updateState } from '@/shared/updater'
+import { isMac } from '@/shared/platform'
 
 // 关于：当前版本，以及打开下载页面查看新版本
 const appVersion = ref('')
 onMounted(async () => { appVersion.value = await getVersion().catch(() => '') })
 const openReleases = () => ipc.openReleasesPage().catch(error => showToast(String(error)))
+// 在线更新：检查、下载并安装。没有启用时只显示下载页面的入口。
+const autoCheck = ref(autoCheckEnabled())
+watch(autoCheck, value => localStorage.setItem(AUTO_CHECK_KEY, value ? '1' : '0'))
+const updatePercent = computed(() => updateState.total ? `${Math.floor(updateState.downloaded / updateState.total * 100)}%` : `${(updateState.downloaded / 1048576).toFixed(1)} MB`)
+onMounted(() => { void initUpdater() })
 
 const themeOptions: Array<{ value: ThemeMode; label: string; icon: unknown }> = [
   { value: 'system', label: 'general.themeSystem', icon: Monitor },
@@ -152,6 +183,17 @@ function removeCurrent() {
 .btn.subtle { color: var(--text-secondary); font-weight: 500; }
 .message { margin: 0.75rem 0 0; font-size: 0.78rem; line-height: 1.6; color: var(--text-secondary); word-break: break-all; }
 .message.error { color: var(--record); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); }
+.spinning { animation: update-spin 1s linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinning { animation: none; } }
+.update-box { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; padding: 0.875rem; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 0.8125rem; color: var(--text-primary); }
+.update-notes-title { color: var(--text-secondary); font-size: 0.78rem; }
+.update-notes { margin: 0; max-height: 9rem; overflow-y: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.78rem; line-height: 1.6; color: var(--text-secondary); }
+.update-note { color: var(--text-secondary); font-size: 0.78rem; line-height: 1.6; }
+.update-progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.update-auto { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.875rem; font-size: 0.8125rem; color: var(--text-secondary); cursor: pointer; }
 .segmented { display: flex; gap: 0.25rem; padding: 0.25rem; max-width: 420px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .segment { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.5rem 0.25rem; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .segment:hover { color: var(--text-primary); }

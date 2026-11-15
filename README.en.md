@@ -170,6 +170,17 @@ The repository includes a GitHub Actions workflow (`.github/workflows/build.yml`
 - Push a tag starting with `v` (for example `v0.2.0`): builds the Windows and macOS installers and publishes a release with the installers attached.
 - Run "Build installers" manually from the Actions page: builds only; download the installers from that run's Artifacts.
 
+### Online updates
+
+The app can check for updates, download and install them from Settings > General > About. This has to be set up first; until then the app only offers "Open the download page". To enable it:
+
+1. Generate an update signing key (you will be asked to set a password): `npm run tauri signer generate -- -w ~/.tauri/shibacast.key`
+2. Put the public key (the contents of `~/.tauri/shibacast.key.pub`) into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+3. In the GitHub repository, under Settings > Secrets and variables > Actions, add two secrets: `TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/shibacast.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password from step 1).
+4. The releases page must be publicly reachable: the app reads update information from `https://github.com/<repo>/releases/latest/download/latest.json`, which a private repository does not serve.
+
+After that, every tag push also produces signed update packages and `latest.json`. Keep the private key safe: if it is lost, installed copies can no longer update to new versions online.
+
 ## Tech stack
 
 Tauri 2 · Rust · Vue 3 · TypeScript · Vite · FFmpeg

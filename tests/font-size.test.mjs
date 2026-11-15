@@ -33,3 +33,16 @@ test('no font size in the interface source is below 12px', async () => {
   }
   assert.deepEqual(small, [])
 })
+
+test('update manifest lists each platform with its signature and download address', async () => {
+  const { buildManifest } = await import('../scripts/make-update-manifest.mjs')
+  assert.equal(buildManifest({ tag: 'v0.3.5', repo: 'Wonvy/ShibaCast', signatures: {} }), null)
+  const manifest = buildManifest({ tag: 'v0.3.5', repo: 'Wonvy/ShibaCast', notes: '修复', date: '2026-01-01T00:00:00Z', signatures: {
+    'ShibaCast.app.tar.gz.sig': 'MAC\n', 'ShibaCast_0.3.5_x64-setup.exe.sig': 'NSIS', 'ShibaCast_0.3.5_x64_zh-CN.msi.sig': 'MSI',
+  } })
+  assert.equal(manifest.version, '0.3.5'); assert.equal(manifest.notes, '修复')
+  assert.deepEqual(manifest.platforms['darwin-aarch64'], { signature: 'MAC', url: 'https://github.com/Wonvy/ShibaCast/releases/download/v0.3.5/ShibaCast.app.tar.gz' })
+  assert.equal(manifest.platforms['windows-x86_64'].url, 'https://github.com/Wonvy/ShibaCast/releases/download/v0.3.5/ShibaCast_0.3.5_x64-setup.exe')
+  assert.equal(manifest.platforms['windows-x86_64-nsis'].signature, 'NSIS')
+  assert.equal(manifest.platforms['windows-x86_64-msi'].signature, 'MSI')
+})
