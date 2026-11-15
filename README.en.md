@@ -52,6 +52,7 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Audio**: system audio and microphone, each saved as its own track. On macOS, system audio needs macOS 13 or later.
 - **Countdown, pause and timer**: count down 3, 5 or 10 seconds before recording starts; pause and resume while recording. The elapsed time is shown in the main window, and in the menu bar on macOS. On Windows there is a floating control bar that is kept out of the recording.
 - **Safer recording**: the countdown appears in the middle of the screen; test the microphone level before you record; the main window is tucked away while recording; recording will not start when disk space is short, and stops and saves by itself when the disk is nearly full; footage recorded so far stays playable if the app quits unexpectedly.
+- **Survives a crash**: the picture is written to disk as you record, and mouse and keyboard data is saved every few seconds. After a crash or power cut, unfinished recordings are repaired automatically the next time the video list opens (audio and duration restored); at most the last few seconds are lost.
 - **Camera picture-in-picture**: show a small camera window on screen while recording (round, rounded or square, draggable). It is recorded together with the screen. Right-click it to change shape, size, mirroring and camera, or hold Ctrl and scroll to resize smoothly.
 
 ### Editing
@@ -63,6 +64,10 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
   - Media: import images and place them on any layer track.
 - **Edit directly on the picture**: select a layer, then drag to move it, drag a corner to resize, drag the dot to rotate. Above the preview are rectangle, ellipse, arrow, highlight, mosaic and pen tools. The pen adds an anchor per click and a curve when you drag; anchors can be dragged afterwards.
 - **Layer properties**: font, outline, background, gradient and shadow; stroke and fill for shapes; in and out animations (fade, pop, slide, typewriter, draw); and whether a layer follows the recorded content or stays fixed on the final picture.
+- **Edit text in place**: double-click text on the picture and type. Click elsewhere or press Ctrl+Enter to finish, Esc to cancel.
+- **Refine pen paths**: with a path selected, drag its anchors and curve handles. Hold Alt and drag an anchor to pull out handles, Alt+click for a sharp corner, double-click to delete an anchor.
+- **Copy, align, presets**: Ctrl+C / X / V copy, cut and paste layer clips. The properties panel aligns a clip to the frame, aligns several clips to each other or spaces them evenly. "Save as preset" stores the look under My presets in the media panel.
+- **Background music**: add a track on the Media tab and set its volume, fades, start position and looping. The music runs under the whole video, is not cut with the footage, and is mixed with the recording into one audio track on export.
 - **Trim the start and end**: drag the green handles at either end of the timeline, or press I / O to start or end at the playhead. Only the kept part is exported. Preview can play at 0.5×–2× speed.
 - **Cut sections from the middle**: press X to remove a section starting at the playhead, then drag either end to adjust. Click the × on a section to restore it.
 - **Volume and mute**: set the volume of each audio track (0–200%) or mute it. This applies on export.

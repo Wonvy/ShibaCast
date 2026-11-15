@@ -1196,3 +1196,54 @@ test('layer text is edited in place; pen anchors get handles; clips copy, paste,
   await nodes.nth(1).dblclick(); await expect(nodes).toHaveCount(2)
   expect(errors).toEqual([])
 })
+
+test('background music: add, adjust, shown on the timeline, sent with the export, removed and undone', async ({ page }) => {
+  const errors = await launchEditor(page)
+  await page.getByRole('tab', { name: '素材', exact: true }).click()
+  const panel = page.locator('.media-panel')
+  await panel.getByRole('button', { name: '添加背景音乐', exact: true }).click()
+  await expect(panel.locator('.music-card')).toBeVisible()
+  let saved = await saveSnapshot(page)
+  expect(saved.music).toMatchObject({ volume: 0.5, offset: 0, fadeIn: 1, fadeOut: 2, loop: true })
+  expect(saved.music.duration).toBeGreaterThan(1)
+  // 时间轴上多了一条音乐，铺满整个成片
+  const bar = page.locator('.music-lane .music-bar')
+  await expect(bar).toBeVisible()
+  const lane = await page.locator('.music-lane .track-content').boundingBox(), full = await bar.boundingBox()
+  expect(full.width).toBeGreaterThan(lane.width * 0.95)
+  // 调音量、关掉循环
+  await panel.getByRole('spinbutton', { name: '背景音乐音量' }).fill('80')
+  await panel.getByRole('checkbox', { name: '循环播放' }).click()
+  saved = await saveSnapshot(page)
+  expect(saved.music).toMatchObject({ volume: 0.8, loop: false })
+  // 预览播放时音乐跟着放，暂停时停下
+  await page.evaluate(() => {
+    window.__music = { plays: 0, pauses: 0, volume: -1, rate: 0 }
+    const play = HTMLMediaElement.prototype.play, pause = HTMLMediaElement.prototype.pause
+    HTMLMediaElement.prototype.play = function () { if (this.tagName === 'AUDIO') { window.__music.plays++; window.__music.volume = this.volume; window.__music.rate = this.playbackRate } return play.call(this) }
+    HTMLMediaElement.prototype.pause = function () { if (this.tagName === 'AUDIO') window.__music.pauses++; return pause.call(this) }
+  })
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__music.plays)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__music.pauses)).toBeGreaterThan(0)
+  const heard = await page.evaluate(() => window.__music)
+  expect(heard.volume).toBeGreaterThanOrEqual(0); expect(heard.volume).toBeLessThanOrEqual(0.8); expect(heard.rate).toBe(1)
+  // 导出：请求里带上音乐；对话框里说明会混成一条音轨
+  await page.getByRole('button', { name: '导出 MP4', exact: true }).click()
+  await expect(page.getByText('有背景音乐时，所有声音会混成一条音轨。')).toBeVisible()
+  await page.getByRole('button', { name: '选择位置并导出', exact: true }).click()
+  await expect(page.getByText(/导出完成：/)).toBeVisible({ timeout: 60000 })
+  const request = await page.evaluate(() => window.__editorMock.exportRequest)
+  expect(request.music).toMatchObject({ path: saved.music.path, volume: 0.8, offset: 0, fadeIn: 1, fadeOut: 2, loop: false })
+  expect(request.music.duration).toBeGreaterThan(1)
+  expect(request.music.duration).toBeLessThanOrEqual(request.frameCount / request.fps + 0.05)
+  // 移除；撤销恢复
+  await panel.getByRole('button', { name: '移除背景音乐', exact: true }).click()
+  await expect(page.locator('.music-lane')).toHaveCount(0)
+  expect((await saveSnapshot(page)).music).toBeUndefined()
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.locator('.music-lane')).toHaveCount(1)
+  expect((await saveSnapshot(page)).music.volume).toBe(0.8)
+  expect(errors).toEqual([])
+})

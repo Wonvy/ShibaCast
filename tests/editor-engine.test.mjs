@@ -14,7 +14,7 @@ for (const name of ['model', 'layers', 'engine']) {
   await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'").replaceAll("'./layers'", "'./layers.mjs'"))
 }
 const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint } = await import(pathToFileURL(join(dir, 'engine.mjs')))
-const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation } = await import(pathToFileURL(join(dir, 'model.mjs')))
+const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
 test('kept segments subtract trim and overlapping cuts, and map output time back to source time', () => {
@@ -31,6 +31,37 @@ test('kept segments subtract trim and overlapping cuts, and map output time back
   assert.equal(outputToSourceTime(segments, 99), 8.5)
   // 全部剪光时退回整个裁剪范围
   assert.deepEqual(keptSegments(10, { start: 1, end: 9 }, [{ start: 0, end: 10 }]), [{ start: 1, end: 9 }])
+})
+
+test('background music follows output time, loops or stops, fades at both ends and is validated', () => {
+  const segments = [{ start: 1.5, end: 2 }, { start: 3.5, end: 5 }, { start: 6, end: 8.5 }]
+  // 源时间 → 成片时间；落在剪掉的部分时停在前一段的结尾
+  assert.equal(sourceToOutputTime(segments, 0), 0)
+  assert.equal(sourceToOutputTime(segments, 1.75), 0.25)
+  assert.equal(sourceToOutputTime(segments, 3), 0.5)
+  assert.equal(sourceToOutputTime(segments, 6.5), 2.5)
+  assert.equal(sourceToOutputTime(segments, 99), 4.5)
+  for (const time of [0, 0.3, 1.2, 4.4]) assert.ok(Math.abs(sourceToOutputTime(segments, outputToSourceTime(segments, time)) - time) < 1e-9)
+  const music = { path: '/m.mp3', name: 'm.mp3', duration: 6, volume: 0.5, offset: 1, fadeIn: 1, fadeOut: 2, loop: true }
+  // 循环：铺满成片；不循环：放到音乐结束（从 offset 算起）
+  assert.equal(musicPlayLength(music, 20), 20)
+  assert.equal(musicPlayLength({ ...music, loop: false }, 20), 5)
+  assert.equal(musicPlayLength({ ...music, loop: false }, 3), 3)
+  // 淡入、平稳、淡出、范围之外
+  assert.equal(musicGain(music, 0, 20), 0)
+  assert.equal(musicGain(music, 0.5, 20), 0.25)
+  assert.equal(musicGain(music, 10, 20), 0.5)
+  assert.equal(musicGain(music, 19, 20), 0.25)
+  assert.equal(musicGain(music, 20, 20), 0)
+  assert.equal(musicGain({ ...music, loop: false }, 5.5, 20), 0)
+  assert.equal(musicGain({ ...music, fadeIn: 0, fadeOut: 0 }, 0, 20), 0.5)
+  const project = createProject(media, mouse, [])
+  project.music = music
+  assert.doesNotThrow(() => validateProject(project))
+  for (const bad of [{ volume: 3 }, { duration: 0 }, { offset: -1 }, { loop: 'yes' }, { path: 5 }, { fadeIn: Number.NaN }]) {
+    project.music = { ...music, ...bad }
+    assert.throws(() => validateProject(project), JSON.stringify(bad))
+  }
 })
 
 test('audio volumes default to full, honour mute and reject bad project values', () => {

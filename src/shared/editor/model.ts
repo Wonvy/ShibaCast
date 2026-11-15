@@ -69,6 +69,11 @@ export interface ClipAnimation { in?: ClipAnimationName; out?: ClipAnimationName
 export interface PathNode { x: number; y: number; inX?: number; inY?: number; outX?: number; outY?: number }
 /** 项目里导入的素材。 */
 export interface ProjectAsset { id: string; kind: 'image'; name: string; path: string; width: number; height: number }
+/**
+ * 背景音乐。铺在整个成片上（按成片的时间，不跟着画面一起被剪）：从音乐文件的 offset 秒开始放，
+ * 比成片短时可以循环；开头淡入、结尾淡出。
+ */
+export interface ProjectMusic { path: string; name: string; duration: number; volume: number; offset: number; fadeIn: number; fadeOut: number; loop: boolean }
 
 /**
  * 图层片段。历史原因叫 AnnotationClip：最早只有文字标注，现在还包括形状、钢笔路径和图片。
@@ -135,6 +140,7 @@ export interface EditorProject {
   trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
   /** 项目里导入的素材（图片）。 */
   assets?: ProjectAsset[]
+  music?: ProjectMusic
   /** 用户添加的图层轨道（从下到上）。没有这个字段表示只有内置轨道。 */
   overlayTracks?: OverlayTrack[]
   /** 个别快捷键的单独位置、大小和样式（键是这次按键的按下事件 id）。 */
@@ -205,6 +211,28 @@ export function outputToSourceTime(segments: TimeSegment[], time: number): numbe
     remaining -= length
   }
   return segments.length ? segments[segments.length - 1].end : 0
+}
+
+/** 源视频的时间点对应成片里的哪个时间点（落在被剪掉的部分时，算到它前面那一段的结尾）。 */
+export function sourceToOutputTime(segments: TimeSegment[], time: number): number {
+  let output = 0
+  for (const segment of segments) {
+    if (time < segment.start) break
+    output += Math.min(time, segment.end) - segment.start
+  }
+  return output
+}
+/** 背景音乐在成片里一共放多长：循环时铺满成片，不循环时放到音乐结束。 */
+export function musicPlayLength(music: ProjectMusic, outputDuration: number): number {
+  return Math.max(0, music.loop ? outputDuration : Math.min(outputDuration, music.duration - music.offset))
+}
+/** 成片的某个时间点上，背景音乐的音量（已经算上淡入淡出；不在播放范围内为 0）。 */
+export function musicGain(music: ProjectMusic, outputTime: number, outputDuration: number): number {
+  const length = musicPlayLength(music, outputDuration)
+  if (outputTime < 0 || outputTime >= length) return 0
+  const fadeIn = Math.min(music.fadeIn, length), fadeOut = Math.min(music.fadeOut, length)
+  const rise = fadeIn > 0 ? Math.min(1, outputTime / fadeIn) : 1, fall = fadeOut > 0 ? Math.min(1, (length - outputTime) / fadeOut) : 1
+  return music.volume * rise * fall
 }
 
 /** 各音轨导出时的音量：静音为 0，没有记录的为 1。 */
@@ -468,6 +496,13 @@ export function validateProject(value: unknown): EditorProject {
       string(asset.id, '素材', 128); string(asset.name, '素材', 512); string(asset.path, '素材', 32768); oneOf(asset.kind, ['image'], '素材')
       finite(asset.width, 1, 32768, '素材'); finite(asset.height, 1, 32768, '素材')
     }
+  }
+  if (p.music !== undefined) {
+    const music = p.music
+    if (!music || typeof music.loop !== 'boolean') fail('背景音乐')
+    string(music.path, '背景音乐', 32768); string(music.name, '背景音乐', 512)
+    finite(music.duration, 0.05, 86400, '背景音乐'); finite(music.volume, 0, 2, '背景音乐'); finite(music.offset, 0, 86400, '背景音乐')
+    finite(music.fadeIn, 0, 60, '背景音乐'); finite(music.fadeOut, 0, 60, '背景音乐')
   }
   if (p.overlayTracks !== undefined) {
     if (!Array.isArray(p.overlayTracks) || p.overlayTracks.length > MAX_OVERLAY_TRACKS) fail('图层轨道')

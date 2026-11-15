@@ -84,6 +84,57 @@ pub struct ExportRequest {
     /// 各音轨的音量（按音轨序号）：1 为原始音量，0 为静音；没有列出的音轨按 1 处理。
     #[serde(default)]
     audio_volumes: Vec<f64>,
+    /// 背景音乐：铺在整个成片上（不跟着画面一起被剪），和录屏的声音混成一条音轨。
+    #[serde(default)]
+    music: Option<ExportMusic>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportMusic {
+    path: String,
+    /// 1 为原始音量
+    volume: f64,
+    /// 从音乐文件的第几秒开始放
+    #[serde(default)]
+    offset: f64,
+    #[serde(default)]
+    fade_in: f64,
+    #[serde(default)]
+    fade_out: f64,
+    /// 音乐比成片短时是否循环
+    #[serde(default, rename = "loop")]
+    repeat: bool,
+    /// 音乐在成片里一共放多长（秒）
+    duration: f64,
+}
+
+/// 背景音乐在滤镜图里的那一段：截到要放的长度、调音量、淡入淡出，输出到 [music]。`input` 是它是第几个输入文件。
+fn music_chain(input: usize, music: &ExportMusic) -> String {
+    let length = music.duration.max(0.05);
+    let mut steps = vec![format!("atrim=0:{length:.6}"), "asetpts=N/SR/TB".to_string()];
+    if (music.volume - 1.0).abs() > 1e-6 { steps.push(format!("volume={:.3}", music.volume.clamp(0.0, 4.0))); }
+    let fade_in = music.fade_in.clamp(0.0, length);
+    if fade_in > 0.0 { steps.push(format!("afade=t=in:st=0:d={fade_in:.3}")); }
+    let fade_out = music.fade_out.clamp(0.0, length);
+    if fade_out > 0.0 { steps.push(format!("afade=t=out:st={:.3}:d={fade_out:.3}", length - fade_out)); }
+    format!("[{input}:a:0]{}[music]", steps.join(","))
+}
+
+/// 有背景音乐时：录屏的各条音轨先混成一条，再和音乐混在一起（各自保持设定的音量，不再自动压低）。
+fn audio_plan_with_music(tracks: usize, segments: &[[f64; 2]], volumes: &[f64], music_input: usize, music: &ExportMusic) -> AudioPlan {
+    let chain = music_chain(music_input, music);
+    let base = if tracks == 0 { AudioPlan { filter: None, maps: vec![] } } else { audio_plan("mix", tracks, segments, volumes) };
+    // 录屏没有声音（或全部静音）：只有音乐
+    if base.maps.is_empty() { return AudioPlan { filter: Some(chain), maps: vec!["[music]".into()] }; }
+    let (prefix, voice) = match &base.filter {
+        Some(filter) => (format!("{filter};"), base.maps[0].clone()),
+        None => (String::new(), "[1:a:0]".to_string()),
+    };
+    AudioPlan {
+        filter: Some(format!("{prefix}{chain};{voice}[music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final]")),
+        maps: vec!["[final]".into()],
+    }
 }
 
 /// 导出时音轨怎么处理：可选的滤镜图，加上要映射到输出文件的音频流。
@@ -446,6 +497,15 @@ fn validate_export_request(request: &ExportRequest) -> Result<usize, String> {
     if request.audio_segments.len() > 2000 || request.audio_volumes.len() > 32 {
         return Err(crate::tr!("保留的时间段无效", "The kept time ranges are invalid").into());
     }
+    if let Some(music) = &request.music {
+        let numbers = [music.volume, music.offset, music.fade_in, music.fade_out, music.duration];
+        if numbers.iter().any(|value| !value.is_finite() || *value < 0.0) || music.volume > 4.0 || music.offset > 86400.0 || music.duration > 86400.0 {
+            return Err(crate::tr!("背景音乐的设置无效", "The background music settings are invalid").into());
+        }
+        if !Path::new(&music.path).is_file() {
+            return Err(crate::tr!("找不到背景音乐文件：{}", "The background music file was not found: {}", music.path));
+        }
+    }
     if request.fps == 0 || request.fps > 60 {
         return Err(crate::tr!("导出帧率需要在 1–60 fps 之间", "The export frame rate must be between 1 and 60 fps").into());
     }
@@ -520,11 +580,18 @@ fn create_export_using_tools(
     if request.audio_mode != "none" {
         command.arg("-i").arg(&source);
     }
+    // 背景音乐是第三个输入；音量为 0 等于没有
+    let music = request.music.as_ref().filter(|music| request.audio_mode != "none" && music.volume > 0.0 && music.duration > 0.0);
+    if let Some(music) = music {
+        if music.repeat { command.args(["-stream_loop", "-1"]); }
+        if music.offset > 0.0 { command.args(["-ss", &format!("{:.3}", music.offset)]); }
+        command.arg("-i").arg(&music.path);
+    }
     command.args(["-map", "0:v:0"]);
     if request.audio_mode != "none" {
         let adjusted = !request.audio_segments.is_empty() || request.audio_volumes.iter().any(|volume| (*volume - 1.0).abs() > 1e-6);
         // 需要知道有几条音轨的情况：混音，或者要对音轨做裁剪 / 调音量
-        let tracks = if adjusted || request.audio_mode == "mix" {
+        let tracks = if adjusted || request.audio_mode == "mix" || music.is_some() {
             match probe_using_tool(ffprobe, &source) {
                 Ok(metadata) => metadata["streams"].as_array().map(|streams| streams.iter().filter(|s| s["codec_type"] == "audio").count()).unwrap_or(0),
                 Err(error) => {
@@ -534,7 +601,10 @@ fn create_export_using_tools(
                 }
             }
         } else { 0 };
-        let plan = audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes);
+        let plan = match music {
+            Some(music) => audio_plan_with_music(tracks, &request.audio_segments, &request.audio_volumes, 2, music),
+            None => audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes),
+        };
         if let Some(filter) = &plan.filter { command.args(["-filter_complex", filter]); }
         for map in &plan.maps { command.args(["-map", map]); }
     }
@@ -866,6 +936,7 @@ mod tests {
             audio_mode: "separate".into(),
             audio_segments: vec![],
             audio_volumes: vec![],
+            music: None,
         }
     }
 
@@ -1034,6 +1105,7 @@ mod tests {
             audio_mode: "separate".into(),
             audio_segments: vec![],
             audio_volumes: vec![],
+            music: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         let frame = vec![128u8; 160 * 90 * 4];
@@ -1074,6 +1146,45 @@ mod tests {
             .unwrap();
         assert!((duration - 1.0).abs() < 0.08);
         drop(job);
+        // 背景音乐：比成片短的音乐循环铺满，和录屏的两条音轨混成一条；录屏静音时只剩音乐
+        let music_file = directory.join("music.wav");
+        assert!(hidden_command(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=880:duration=0.4"]).arg(&music_file).status().unwrap().success());
+        for (name, volumes) in [("with-music.mp4", vec![]), ("music-only.mp4", vec![0.0, 0.0])] {
+            let output = directory.join(name);
+            let request = ExportRequest {
+                source_path: source.to_string_lossy().to_string(),
+                output_path: output.to_string_lossy().to_string(),
+                width: 160,
+                height: 90,
+                fps: 30,
+                frame_count: 30,
+                audio_mode: "separate".into(),
+                audio_segments: vec![],
+                audio_volumes: volumes,
+                music: Some(ExportMusic { path: music_file.to_string_lossy().to_string(), volume: 0.8, offset: 0.1, fade_in: 0.2, fade_out: 0.2, repeat: true, duration: 1.0 }),
+            };
+            let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+            for index in 0..30 { write_frame(&job, index, &frame).unwrap(); }
+            finish_job(&job).unwrap();
+            let metadata = probe_using_tool(&ffprobe, &output).unwrap();
+            let audio: Vec<_> = metadata["streams"].as_array().unwrap().iter().filter(|s| s["codec_type"] == "audio").collect();
+            assert_eq!(audio.len(), 1, "{name}: 有背景音乐时只输出一条混好的音轨");
+            // 0.4 秒的音乐循环之后，声音要一直持续到成片结尾附近
+            let length: f64 = audio[0]["duration"].as_str().unwrap().parse().unwrap();
+            assert!((length - 1.0).abs() < 0.12, "{name}: 音轨长度 {length}");
+            let detect = hidden_command(&ffmpeg).args(["-hide_banner", "-ss", "0.6", "-i"]).arg(&output).args(["-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
+            let report = String::from_utf8_lossy(&detect.stderr).to_string();
+            let mean: f64 = report.split("mean_volume:").nth(1).and_then(|rest| rest.trim().split(' ').next()).and_then(|value| value.parse().ok()).unwrap_or(f64::NEG_INFINITY);
+            assert!(mean > -60.0, "{name}: 后半段应该还有声音，实际 {mean} dB\n{report}");
+        }
+        // 音乐文件不存在：直接报错，不开始导出
+        let request = ExportRequest {
+            source_path: source.to_string_lossy().to_string(),
+            output_path: directory.join("missing-music.mp4").to_string_lossy().to_string(),
+            width: 160, height: 90, fps: 30, frame_count: 30, audio_mode: "mix".into(), audio_segments: vec![], audio_volumes: vec![],
+            music: Some(ExportMusic { path: directory.join("nope.mp3").to_string_lossy().to_string(), volume: 1.0, offset: 0.0, fade_in: 0.0, fade_out: 0.0, repeat: false, duration: 1.0 }),
+        };
+        assert!(create_export_using_tools(&ffmpeg, &ffprobe, request).is_err());
         // GIF：同一条流程，结束时转成 GIF，不留下临时文件
         let gif_output = directory.join("edited.gif");
         let request = ExportRequest {
@@ -1086,6 +1197,7 @@ mod tests {
             audio_mode: "mix".into(),
             audio_segments: vec![],
             audio_volumes: vec![],
+            music: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         for index in 0..10 {
@@ -1109,6 +1221,7 @@ mod tests {
             audio_mode: "mix".into(),
             audio_segments: vec![],
             audio_volumes: vec![],
+            music: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
         write_frame(&job, 0, &frame).unwrap();
@@ -1128,7 +1241,31 @@ mod tests {
         fs::remove_file(capture_sidecar).unwrap();
         fs::remove_file(mouse_sidecar).unwrap();
         fs::remove_file(key_sidecar).unwrap();
+        for name in ["music.wav", "with-music.mp4", "music-only.mp4"] { fs::remove_file(directory.join(name)).unwrap(); }
+        // 除了上面这些，导出不应该留下任何别的文件
         fs::remove_dir(directory).unwrap();
+    }
+
+    #[test]
+    fn background_music_is_trimmed_faded_and_mixed_with_the_recording() {
+        let music = ExportMusic { path: "m.mp3".into(), volume: 0.5, offset: 0.0, fade_in: 1.0, fade_out: 2.0, repeat: true, duration: 10.0 };
+        assert_eq!(music_chain(2, &music), "[2:a:0]atrim=0:10.000000,asetpts=N/SR/TB,volume=0.500,afade=t=in:st=0:d=1.000,afade=t=out:st=8.000:d=2.000[music]");
+        // 录屏没有声音：只输出音乐
+        let alone = audio_plan_with_music(0, &[], &[], 2, &music);
+        assert_eq!(alone.maps, ["[music]"]);
+        assert!(!alone.filter.unwrap().contains("amix"));
+        // 一条没动过的音轨：直接和音乐混
+        let one = audio_plan_with_music(1, &[], &[], 2, &music);
+        assert_eq!(one.maps, ["[final]"]);
+        assert!(one.filter.unwrap().ends_with("[1:a:0][music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final]"));
+        // 两条音轨、剪过一段：先各自截取再混成一条，最后加上音乐
+        let two = audio_plan_with_music(2, &[[1.0, 3.0]], &[1.0, 0.5], 2, &music).filter.unwrap();
+        assert!(two.contains("[a0][a1]amix=inputs=2") && two.contains("[aout][music]amix=inputs=2") && two.contains("aselect="), "{two}");
+        // 录屏的音轨全部静音：只剩音乐
+        assert_eq!(audio_plan_with_music(2, &[], &[0.0, 0.0], 2, &music).maps, ["[music]"]);
+        // 淡入淡出不会超过音乐本身的长度；音量为 1 时不加音量滤镜
+        let short = ExportMusic { volume: 1.0, fade_in: 9.0, fade_out: 9.0, duration: 2.0, ..music };
+        assert_eq!(music_chain(1, &short), "[1:a:0]atrim=0:2.000000,asetpts=N/SR/TB,afade=t=in:st=0:d=2.000,afade=t=out:st=0.000:d=2.000[music]");
     }
 
     #[test]

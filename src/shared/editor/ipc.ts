@@ -28,6 +28,8 @@ export interface ExportRequest {
   /** 各音轨的音量（按音轨序号），0 为静音。 */
   audioVolumes?: number[]
   audioMode: 'separate' | 'mix' | 'none'
+  /** 背景音乐：duration 是它在成片里一共放多长（秒）。有音乐时所有声音混成一条音轨。 */
+  music?: { path: string; volume: number; offset: number; fadeIn: number; fadeOut: number; loop: boolean; duration: number }
 }
 export const startExport = (request: ExportRequest) => invoke<string>('start_editor_export', { request })
 /** 把一帧画面（原始 RGBA 字节）交给后端的编码器。字节直接作为请求体传，不经过 JSON 和 Base64；任务 id 和帧序号放在请求头里。 */

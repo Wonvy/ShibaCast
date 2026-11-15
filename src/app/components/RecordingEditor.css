@@ -663,6 +663,9 @@
 .layer-rotate { position: absolute; left: 50%; top: -24px; width: 12px; height: 12px; margin-left: -6px; box-sizing: border-box; border: 1px solid #172233; border-radius: 50%; background: #ffd9a8; cursor: grab; }
 .layer-rotate::after { content: ''; position: absolute; left: 50%; top: 11px; width: 1px; height: 12px; background: #7ee0ff; }
 .path-node { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box; border: 1px solid #172233; border-radius: 50%; background: #ffd9a8; cursor: move; touch-action: none; z-index: 4; }
+.music-lane .track-content { overflow: hidden; }
+.music-bar { position: absolute; top: 3px; bottom: 3px; display: flex; align-items: center; min-width: 2px; padding: 0 8px; box-sizing: border-box; background: #2c4a44; border-left: 2px solid #67bba6; color: #cfeee6; font-size: 12px; overflow: hidden; pointer-events: none; }
+.music-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-handle { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; border: 1px solid #172233; background: #7ee0ff; transform: rotate(45deg); cursor: crosshair; touch-action: none; z-index: 4; }
 .pen-overlay.handle-lines line { stroke: #7ee0ff; stroke-width: 1; vector-effect: non-scaling-stroke; }
 /* 直接在画面上改文字：输入框盖在文字上，字体和大小跟画出来的一样 */
