@@ -732,4 +732,5 @@ export default {
   "editor.keyEscape": "Clear selection / finish framing",
   "editor.keyTimelineZoom": "Zoom the timeline",
   "editor.keyScroll": "Scroll",
+  "mouse.closeWindow": "Close this window",
 } as Record<string, string>

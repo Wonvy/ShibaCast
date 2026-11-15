@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { KeyDisplayStyle, KeyDisplaySettings, CustomStyle } from '../types'
 import * as ipc from '../ipc'
+import { listen } from '@tauri-apps/api/event'
 
 export const useSettingsStore = defineStore('settings', () => {
   const keyDisplayStyle = ref<KeyDisplayStyle>(
@@ -98,6 +99,9 @@ export const useSettingsStore = defineStore('settings', () => {
     // 窗口的显示/隐藏由 watch 统一管理，这里只更新值
     // watch 会自动响应变化并调用相应的 IPC 方法
   }
+
+  // 小窗口自己的右键菜单可以把它关掉：这里跟着把开关关上，界面上的状态才和实际一致。
+  void listen<boolean>('screencast-keys-visibility', event => { showScreencastKeys.value = !!event.payload }).catch(() => {})
 
   const setShowOverlayWindow = (show: boolean) => {
     showOverlayWindow.value = show

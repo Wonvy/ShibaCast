@@ -93,6 +93,10 @@
             <span>{{ t('mouse.showShortcuts') }}</span>
           </label>
         </div>
+        <div class="context-menu-separator" role="separator"></div>
+        <div class="context-menu-item">
+          <button type="button" class="context-menu-action" @click="closeWindow">{{ t('mouse.closeWindow') }}</button>
+        </div>
       </div>
     </Teleport>
   </div>
@@ -106,6 +110,7 @@ import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import * as ipc from '@/shared/ipc'
+import { emit as emitGlobal } from '@tauri-apps/api/event'
 import type { TimelineEvent } from '@/shared/types'
 
 interface Props {
@@ -839,6 +844,16 @@ const formatKeyCombination = (keys: string[]): string => {
   }).join(' + ')
 }
 
+// 右键菜单里的“关闭小窗口”：收起窗口，并把设置里的开关一起关掉（否则下次启动又会出现）。
+// 之后可以在“设置”里重新打开。
+const closeWindow = async () => {
+  showContextMenu.value = false
+  localStorage.setItem('showScreencastKeys', 'false')
+  // 通知主窗口同步开关状态；主窗口收到后也会隐藏这个窗口
+  await emitGlobal('screencast-keys-visibility', false).catch(() => {})
+  await ipc.screencastKeysHide().catch(error => console.error('Failed to hide screencast-keys window:', error))
+}
+
 // 右键菜单处理
 const handleContextMenu = (e: MouseEvent) => {
   e.preventDefault()
@@ -850,7 +865,7 @@ const handleContextMenu = (e: MouseEvent) => {
   
   // 菜单尺寸估算（包含 padding 和边框）
   const menuWidth = 160
-  const menuHeight = 100 // 两个项目 + padding
+  const menuHeight = 140 // 三个项目 + 分隔线 + padding
   
   let x = e.clientX
   let y = e.clientY
@@ -1522,6 +1537,30 @@ defineExpose({
 
 .context-menu-item {
   padding: 0;
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.context-menu-action {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #ff8f8f;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu-action:hover,
+.context-menu-action:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .context-menu-checkbox {

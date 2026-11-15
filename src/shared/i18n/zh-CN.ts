@@ -732,4 +732,5 @@ export default {
   "editor.keyEscape": "取消选择 / 结束取景",
   "editor.keyTimelineZoom": "缩放时间轴",
   "editor.keyScroll": "滚轮",
+  "mouse.closeWindow": "关闭小窗口",
 } as Record<string, string>
