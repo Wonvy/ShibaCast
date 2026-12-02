@@ -1,15 +1,16 @@
 // 生成 Windows 安装程序用的图片（NSIS 安装程序和 MSI 安装包各两张）。
 // 图片是 24 位 BMP，直接提交在 src-tauri/installer/ 里；只有改了图标或想换设计时才需要重新运行：
 //   node scripts/make-installer-images.mjs
-// 需要本机有 Edge 或 Chrome（用来把网页排版画成图片）和 ffmpeg/bin/ffmpeg（转成 BMP）。
+// 需要本机有 Edge 或 Chrome（用来把网页排版画成图片）和 ffmpeg（转成 BMP）。
 import { chromium } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const out = resolve('src-tauri/installer')
-const logo = `data:image/svg+xml;base64,${readFileSync('src-tauri/icons/icon.svg').toString('base64')}`
+const logo = `data:image/png;base64,${readFileSync('src-tauri/icons/icon.png').toString('base64')}`
+const ffmpeg = ['ffmpeg/bin/ffmpeg', 'ffmpeg/bin/ffmpeg.exe', 'ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe'].find(p => existsSync(p)) ?? 'ffmpeg'
 // 字体名用单引号：这段文字会放进双引号的 style 属性里
 const font = `-apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif`
 
@@ -52,7 +53,7 @@ try {
     await page.screenshot({ path: png, clip: { x: 0, y: 0, width, height } })
     await page.close()
     // 安装程序只认 24 位、不带透明通道的 BMP
-    const result = spawnSync('ffmpeg/bin/ffmpeg', ['-y', '-loglevel', 'error', '-i', png, '-pix_fmt', 'bgr24', join(out, `${name}.bmp`)], { stdio: 'inherit' })
+    const result = spawnSync(ffmpeg, ['-y', '-loglevel', 'error', '-i', png, '-pix_fmt', 'bgr24', join(out, `${name}.bmp`)], { stdio: 'inherit' })
     if (result.status !== 0) throw new Error(`无法生成 ${name}.bmp`)
     console.log(`已生成 src-tauri/installer/${name}.bmp（${width}×${height}）`)
   }
