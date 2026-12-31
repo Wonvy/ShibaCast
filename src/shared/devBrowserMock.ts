@@ -117,7 +117,7 @@ export function installDevBrowserMock(): void {
         return null
       }
       if (command.startsWith('plugin:event|')) return 1
-      if (command === 'plugin:app|version') return '0.4.5'
+      if (command === 'plugin:app|version') return '0.4.6'
       if (command === 'plugin:window|is_maximized' || command.startsWith('plugin:window|')) return false
       if (command === 'plugin:updater|check') return null
       if (command === 'update_supported') return true
