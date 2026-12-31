@@ -99,26 +99,15 @@
           <div class="video-duration" v-if="video.duration">
             {{ formatDuration(video.duration) }}
           </div>
+          <div v-if="video.hasMouseData" class="mouse-indicator" role="img" :aria-label="t('library.hasMouseData')" :title="t('library.hasMouseData')">
+            <CursorArrowRaysIcon class="mouse-icon" />
+          </div>
         </div>
         <div class="video-info">
           <h3 class="video-title" :title="video.name">{{ video.name }}</h3>
           <div class="video-meta">
-            <span class="video-duration-meta" v-if="video.duration">
-              <ClockIcon class="meta-icon-small" />
-              {{ formatDuration(video.duration) }}
-            </span>
-            <span class="video-size">
-              <DocumentIcon class="meta-icon-small" />
-              {{ formatSize(video.size) }}
-            </span>
-            <span class="video-date">
-              <CalendarIcon class="meta-icon-small" />
-              {{ formatDate(video.modified) }}
-            </span>
-          </div>
-          <div v-if="video.hasMouseData" class="mouse-indicator">
-            <CursorArrowRaysIcon class="mouse-icon" />
-            <span>{{ t('library.hasMouseData') }}</span>
+            <span class="video-date">{{ formatDate(video.modified) }}</span>
+            <span class="video-size">{{ formatSize(video.size) }}</span>
           </div>
         </div>
       </div>
@@ -1042,14 +1031,14 @@ onUnmounted(() => {
 }
 
 .video-info {
-  padding: 1rem;
+  padding: 0.625rem 0.75rem 0.7rem;
 }
 
 .video-title {
-  font-size: 0.9375rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text-primary);
-  margin: 0 0 0.5rem 0;
+  margin: 0 0 0.25rem 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1057,36 +1046,27 @@ onUnmounted(() => {
 
 .video-meta {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  font-size: 0.8125rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
-  margin-bottom: 0.5rem;
+  white-space: nowrap;
 }
 
-.video-meta span {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.video-duration-meta {
-  color: var(--accent);
-  font-weight: 500;
-}
-
-.meta-icon-small {
-  width: 14px;
-  height: 14px;
+.video-date {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mouse-indicator {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
   display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.75rem;
-  color: var(--accent);
-  margin-top: 0.5rem;
+  padding: 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #ffb454;
 }
 
 .mouse-icon {
@@ -1387,7 +1367,7 @@ onUnmounted(() => {
 .view-icon { width: 15px; height: 15px; }
 .refresh-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; background: var(--bg-secondary); }
 .refresh-icon { width: 15px; height: 15px; }
-.video-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; grid-auto-rows: max-content; align-content: start; }
+.video-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; grid-auto-rows: max-content; align-content: start; }
 .editor-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; flex-shrink: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .editor-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* 日期分组标题：在网格里独占一行 */

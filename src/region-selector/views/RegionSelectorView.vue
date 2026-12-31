@@ -15,35 +15,43 @@
         <i class="corner-tick se" aria-hidden="true" />
       </template>
 
-      <!-- 全边框感应热区（仅区域选框模式启用；全屏模式下不拦截屏幕边缘与右上角关闭按钮） -->
-      <div
-        v-if="!isRecording && !isStarting && !isFullscreenMode"
-        class="selection-resize-border"
-        :title="t('region.resetTip')"
-        @mousedown.stop="handleBorderMouseDown"
-        @mousemove="handleBorderMouseMove"
-        @dblclick.stop="handleResetSelection"
-      />
-
-      <!-- 中心轻量拖拽圆柄（正圆，仅区域选框模式显示，避免全屏模式下悬浮在主窗口正中央） -->
-      <div
-        v-if="!isRecording && !isStarting && !isFullscreenMode"
-        class="move-icon"
-        :title="t('region.resetTip')"
-        @mousedown.stop.prevent="startMove"
-        @dblclick.stop="handleResetSelection"
-      >
-        <Move :size="15" />
-      </div>
+      <!-- 只有这 8 个小手柄接收鼠标；边框其余部分和选区内部全部穿透，不挡住底下的软件 -->
+      <template v-if="!isRecording && !isStarting && !isFullscreenMode">
+        <div
+          v-for="handle in handles"
+          :key="handle.dir"
+          class="resize-handle"
+          :class="handle.dir"
+          :style="{ left: `${handle.x - SELECTION_BORDER}px`, top: `${handle.y - SELECTION_BORDER}px`, width: `${handle.width}px`, height: `${handle.height}px`, cursor: `${handle.dir}-resize` }"
+          :title="t('region.resizeTip')"
+          @mousedown.left.stop.prevent="startResize($event, handle.dir)"
+          @dblclick.stop="handleResetSelection"
+        />
+      </template>
 
       <!-- 极简胶囊工具栏 -->
       <div
         ref="toolbarEl"
         class="selection-toolbar"
+        :class="{ collapsed: toolbarCollapsed }"
         :style="toolbarStyle"
-        @mousedown="handleToolbarMouseDown"
-        @dblclick.stop="handleResetSelection"
+        :title="toolbarCollapsed ? undefined : t('region.toolbarTip')"
+        @mousedown.left="handleToolbarMouseDown"
+        @mouseenter="expandToolbar"
+        @mousemove="toolbarCollapsed && expandToolbar()"
       >
+        <!-- 移动选区的圆形手柄：放在工具条里，不再悬浮在选区正中央挡住内容 -->
+        <button
+          v-if="!isRecording && !isStarting && !isFullscreenMode && !toolbarCollapsed"
+          type="button"
+          class="move-icon"
+          :title="t('region.moveTip')"
+          :aria-label="t('region.moveTip')"
+          @mousedown.left.stop.prevent="startMove"
+          @dblclick.stop="handleResetSelection"
+        >
+          <Move :size="14" />
+        </button>
         <template v-if="isRecording">
           <span class="rec-live-dot" :class="{ paused: isPaused }" aria-hidden="true" />
           <output class="toolbar-time">{{ formatElapsed(elapsedSeconds) }}</output>
@@ -52,11 +60,13 @@
           <span v-if="isStarting || isStopping" class="toolbar-phase" role="status">
             {{ isStarting ? t('rec.startingState') : t('rec.savingState') }}
           </span>
-          <div v-else class="toolbar-coords" :title="t('region.moveTip')">
+          <span v-else-if="toolbarCollapsed" class="rec-dot-icon" aria-hidden="true" />
+          <div v-else class="toolbar-coords">
             <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} × {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
           </div>
         </template>
 
+        <template v-if="!toolbarCollapsed">
         <span class="toolbar-divider" aria-hidden="true" />
 
         <button
@@ -147,6 +157,7 @@
         >
           <X :size="14" />
         </button>
+        </template>
       </div>
     </div>
   </div>
@@ -163,6 +174,9 @@ import * as ipc from '../../shared/ipc'
 import { formatElapsed } from '../../shared/format'
 import { storedCountdownSeconds, useCountdown } from '../../shared/countdown'
 import { startWindowShape } from '../windowShape'
+import { clampBar, intersects, placeBar, resizeHandles, screenFor, type Box, type PlacementScreen } from '../../shared/barPlacement'
+import { useIdleCollapse } from '../../shared/idleCollapse'
+import { isMac } from '../../shared/platform'
 
 // --- 响应式状态 ---
 const selectionRect = ref<ipc.RecordingRect | null>({ x: 100, y: 100, width: 800, height: 600 })
@@ -177,7 +191,14 @@ const showAppDropdown = ref(false)
 const selectorMode = ref<'fullscreen' | 'region'>(localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region')
 const isFullscreenMode = computed(() => selectorMode.value === 'fullscreen')
 const toolbarEl = ref<HTMLElement | null>(null)
-const measuredToolbarWidth = ref(0)
+// 摆放位置始终按展开时的宽度算：否则收起后变窄会被当成“放得下”，来回展开收起
+const measuredToolbarWidth = ref(0), collapsedToolbarWidth = ref(0)
+/** 选区边框宽度：绝对定位的子元素从边框内侧算起，换算位置时要扣掉。与样式里的 border 保持一致。 */
+const SELECTION_BORDER = 2.5
+const TOOLBAR_HEIGHT = 36
+/** 用户把工具条拖到的位置（窗口内 CSS 像素）；为 null 时自动摆放。 */
+const manualToolbar = ref<{ x: number; y: number } | null>(null)
+const isDraggingToolbar = ref(false)
 let toolbarResizeObserver: ResizeObserver | null = null
 const refreshSelectorMode = () => {
   selectorMode.value = localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region'
@@ -249,58 +270,66 @@ const refreshApps = async () => {
 // --- 计算属性 ---
 const rectStyle = computed(() => selectionRect.value ? { left: `${selectionRect.value.x}px`, top: `${selectionRect.value.y}px`, width: `${selectionRect.value.width}px`, height: `${selectionRect.value.height}px` } : {})
 
-// 判定下拉菜单方向：如果工具栏距离屏幕顶部太近，则向下弹出
-const dropdownDirection = computed(() => {
-  if (!selectionRect.value) return 'up'
-  const sf = windowScaleFactor.value || 1
-  const origin = getOriginPhysical()
-  const screens = allScreens.value
-  const minY = Math.min(...screens.map(s => s.y))
-  
-  // 计算工具栏在屏幕上的绝对 Y 物理坐标
-  const style = toolbarStyle.value as any
-  const ty = parseFloat(style.top || '0')
-  const toolbarGlobalY = origin.y + (selectionRect.value.y + ty) * sf
-  
-  // 如果上方空间不足 320px (菜单高度)，则向下弹出
-  return (toolbarGlobalY - minY < 320 * sf) ? 'down' : 'up'
+/** 各块屏幕换算到窗口内的 CSS 像素。macOS 拿不到程序坞的位置，底部按常见高度让开。 */
+const placementScreens = computed<PlacementScreen[]>(() => {
+  const sf = windowScaleFactor.value || 1, origin = getOriginPhysical()
+  const toLocal = (box: Box): Box => ({ x: (box.x - origin.x) / sf, y: (box.y - origin.y) / sf, width: box.width / sf, height: box.height / sf })
+  if (!allScreens.value.length) {
+    const whole = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
+    return [{ bounds: whole, work: whole }]
+  }
+  return allScreens.value.map(screen => {
+    const bounds = toLocal(screen)
+    const work = screen.work_area ? toLocal(screen.work_area) : { ...bounds, height: bounds.height - (isMac ? 80 : 0) }
+    return { bounds, work }
+  })
 })
+const selectionScreen = computed(() => selectionRect.value ? screenFor(selectionRect.value, placementScreens.value) : null)
+const handles = computed(() => selectionRect.value ? resizeHandles(selectionRect.value, selectionScreen.value?.bounds ?? null) : [])
 
+const toolbarSize = computed(() => ({
+  width: measuredToolbarWidth.value > 20 ? measuredToolbarWidth.value : isRecording.value ? 152 : 290,
+  height: TOOLBAR_HEIGHT,
+}))
+const toolbarPlacement = computed(() => {
+  const selection = selectionRect.value
+  if (!selection) return { x: 0, y: 0, overlaps: false }
+  if (manualToolbar.value) {
+    const box = { ...manualToolbar.value, ...toolbarSize.value }
+    const area = screenFor(box, placementScreens.value)?.bounds
+    const position = area ? clampBar(manualToolbar.value, toolbarSize.value, area, 4) : manualToolbar.value
+    return { ...position, overlaps: intersects({ ...position, ...toolbarSize.value }, selection) }
+  }
+  // 全屏录制没有“选区外面”可放，直接按压住画面处理
+  return placeBar(selection, toolbarSize.value, placementScreens.value)
+})
 const toolbarStyle = computed(() => {
   if (!selectionRect.value) return {}
-  const r = selectionRect.value
-  const toolbarHeight = 36
-  const fallbackWidth = isRecording.value ? 152 : 206
-  const toolbarWidth = measuredToolbarWidth.value > 40 ? measuredToolbarWidth.value : fallbackWidth
-  const margin = 12
-  const screens = allScreens.value
-  const minX = screens.length ? Math.min(...screens.map(s => s.x)) : 0
-  const minY = screens.length ? Math.min(...screens.map(s => s.y)) : 0
-  const maxX = screens.length ? Math.max(...screens.map(s => s.x + s.width)) : window.innerWidth
-  const maxY = screens.length ? Math.max(...screens.map(s => s.y + s.height)) : window.innerHeight
-  const sf = windowScaleFactor.value || 1
-  const virtualWidth = (maxX - minX) / sf
-  const virtualHeight = (maxY - minY) / sf
-  // 水平严格居中于当前选区（或全屏显示器），优先置于选框正上方，全屏时吸附屏幕顶部居中
-  let left = Math.round((r.width - toolbarWidth) / 2)
-  const style: Record<string, string> = {}
-  const aboveTop = r.y - (toolbarHeight + margin)
-  const belowTop = r.y + r.height + margin
-  if (aboveTop >= margin) {
-    style.top = `-${toolbarHeight + margin}px`
-  } else if (belowTop + toolbarHeight <= virtualHeight - margin) {
-    style.top = `${r.height + margin}px`
-  } else {
-    style.top = `${Math.max(margin, Math.round(margin - r.y))}px`
+  const inset = toolbarCollapsed.value && collapsedToolbarWidth.value ? (toolbarSize.value.width - collapsedToolbarWidth.value) / 2 : 0
+  return {
+    left: `${Math.round(toolbarPlacement.value.x + inset - selectionRect.value.x - SELECTION_BORDER)}px`,
+    top: `${Math.round(toolbarPlacement.value.y - selectionRect.value.y - SELECTION_BORDER)}px`,
   }
-  if (r.x + left + toolbarWidth > virtualWidth - margin) {
-    left = Math.round(virtualWidth - margin - toolbarWidth - r.x)
-  }
-  if (r.x + left < margin) {
-    left = Math.round(margin - r.x)
-  }
-  style.left = `${left}px`
-  return style
+})
+
+// 下拉菜单朝空间够的一侧弹出（菜单最高约 280px）
+const dropdownDirection = computed(() => {
+  const { x, y } = toolbarPlacement.value
+  const work = screenFor({ x, y, ...toolbarSize.value }, placementScreens.value)?.work
+  return work && y - work.y >= 290 ? 'up' : 'down'
+})
+
+const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = useCountdown()
+// 工具条压在录制画面上时，闲置几秒就缩成小标签
+const canCollapseToolbar = computed(() =>
+  toolbarPlacement.value.overlaps && !showAppDropdown.value && !isDraggingToolbar.value && !isMouseDown.value
+  && !isStarting.value && !isStopping.value && countdown.value === 0)
+const { collapsed: toolbarCollapsed, expand: expandToolbar, dispose: disposeCollapse } = useIdleCollapse(canCollapseToolbar, async () => {
+  const box = toolbarEl.value?.getBoundingClientRect()
+  if (!box) return false
+  const cursor = await ipc.getGlobalMousePosition(), sf = windowScaleFactor.value || 1, origin = getOriginPhysical()
+  const x = (cursor.x - origin.x) / sf, y = (cursor.y - origin.y) / sf
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
 })
 
 const magnifierStyle = computed(() => {
@@ -339,46 +368,43 @@ const handleGlobalMouseMove = (e: MouseEvent) => {
   syncRegion(); updateMagnifierContent()
 }
 
-const handleBorderMouseDown = (e: MouseEvent) => {
-  const h = getBorderResizeHandle(e)
-  if (h) {
-    isMouseDown.value = true
-    isResizing.value = true; resizeHandle.value = h; 
-    startPos.value = { x: e.clientX, y: e.clientY }; 
-    startRect.value = { ...selectionRect.value! }
-    window.addEventListener('mousemove', handleGlobalMouseMove)
-    window.addEventListener('mouseup', endSelection)
-  }
-}
-
-const getBorderResizeHandle = (e: MouseEvent) => {
-  if (!selectionRect.value) return null
-  const r = selectionRect.value, mx = e.clientX, my = e.clientY, t = 8
-  const n = Math.abs(my - r.y) <= t, s = Math.abs(my - (r.y + r.height)) <= t, w = Math.abs(mx - r.x) <= t, e_side = Math.abs(mx - (r.x + r.width)) <= t
-  let h = ''; if (n) h += 'n'; else if (s) h += 's'; if (w) h += 'w'; else if (e_side) h += 'e'; return h || null
+const startResize = (e: MouseEvent, dir: string) => {
+  isMouseDown.value = true
+  isResizing.value = true; resizeHandle.value = dir
+  manualToolbar.value = null
+  startPos.value = { x: e.clientX, y: e.clientY }
+  startRect.value = { ...selectionRect.value! }
+  window.addEventListener('mousemove', handleGlobalMouseMove)
+  window.addEventListener('mouseup', endSelection)
 }
 
 const startMove = (e: MouseEvent) => {
   isMouseDown.value = true
   isMoving.value = true; 
+  manualToolbar.value = null
   startPos.value = { x: e.clientX, y: e.clientY }; 
   startRect.value = { ...selectionRect.value! }
   window.addEventListener('mousemove', handleGlobalMouseMove); window.addEventListener('mouseup', endSelection)
 }
 
+// 按住工具条空白处拖动：只移开工具条本身，不动选区。
+let toolbarDragOffset = { x: 0, y: 0 }
 const handleToolbarMouseDown = (e: MouseEvent) => {
-  // 阻止冒泡，避免触发底层的交互
-  e.stopPropagation();
-  // 只有点击非按钮区域才触发整体移动
-  const target = e.target as HTMLElement;
-  if (!target.closest('.toolbar-btn') && !target.closest('.custom-app-selector')) {
-    startMove(e);
-  }
+  e.stopPropagation()
+  const target = e.target as HTMLElement
+  if (target.closest('button') || target.closest('.custom-app-selector')) return
+  e.preventDefault()
+  showAppDropdown.value = false
+  toolbarDragOffset = { x: e.clientX - toolbarPlacement.value.x, y: e.clientY - toolbarPlacement.value.y }
+  isDraggingToolbar.value = true
+  window.addEventListener('mousemove', dragToolbar)
+  window.addEventListener('mouseup', endToolbarDrag)
 }
-
-const handleBorderMouseMove = (e: MouseEvent) => {
-  if (isResizing.value || isMoving.value) return
-  const h = getBorderResizeHandle(e); (e.currentTarget as HTMLElement).style.cursor = h ? `${h}-resize` : 'crosshair'
+const dragToolbar = (e: MouseEvent) => { manualToolbar.value = { x: e.clientX - toolbarDragOffset.x, y: e.clientY - toolbarDragOffset.y } }
+const endToolbarDrag = () => {
+  isDraggingToolbar.value = false
+  window.removeEventListener('mousemove', dragToolbar)
+  window.removeEventListener('mouseup', endToolbarDrag)
 }
 
 const endSelection = () => {
@@ -527,15 +553,16 @@ const handleKeyDown = (e: KeyboardEvent) => {
   }
 }
 
-const { remaining: countdown, run: runCountdown, cancel: cancelCountdown } = useCountdown()
 // 已录制的时长（不含暂停），由后端每秒报告
 const elapsedSeconds = ref(0)
-let unlistenElapsed: (() => void) | null = null
+let unlistenElapsed: (() => void) | null = null, unlistenHotkey: (() => void) | null = null
+// 从选区工具条开始的倒计时，也能用全局快捷键取消
+onMounted(async () => { unlistenHotkey = await ipc.onRecordingHotkey(action => { if (action === 'cancel') cancelCountdown() }) })
 onMounted(async () => { unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 }) })
 // Windows：把窗口裁剪成只剩边框和工具栏，透明失效时不会整屏变白（见 windowShape.ts）
 let stopWindowShape: (() => void) | null = null
-onMounted(() => { stopWindowShape = startWindowShape(() => isMouseDown.value || isMoving.value || isResizing.value) })
-onUnmounted(() => { unlistenElapsed?.(); stopWindowShape?.(); cancelCountdown() })
+onMounted(() => { stopWindowShape = startWindowShape(() => isMouseDown.value || isMoving.value || isResizing.value || isDraggingToolbar.value) })
+onUnmounted(() => { unlistenElapsed?.(); unlistenHotkey?.(); stopWindowShape?.(); disposeCollapse(); endToolbarDrag(); cancelCountdown() })
 
 const handleRecordOrPause = async () => {
   if (isStarting.value || isStopping.value) return
@@ -617,6 +644,7 @@ const handleCloseSelector = () => ipc.closeRegionSelector().catch(() => {})
 const handleResetSelection = () => {
   const screens = allScreens.value
   if (screens.length === 0) return
+  manualToolbar.value = null
   const primary = screens.find(s => s.is_primary) || screens[0], 
         sf = windowScaleFactor.value || 1, 
         origin = getOriginPhysical()
@@ -632,6 +660,7 @@ const handleResetSelection = () => {
 }
 
 const selectApp = async (app: ipc.AppInfo) => {
+  manualToolbar.value = null
   selectedApp.value = app.name; showAppDropdown.value = false
   localStorage.setItem('region_selector_mode', 'region')
   refreshSelectorMode()
@@ -670,7 +699,9 @@ onMounted(async () => {
   if (typeof ResizeObserver !== 'undefined') {
     toolbarResizeObserver = new ResizeObserver(entries => {
       const w = entries[0]?.borderBoxSize?.[0]?.inlineSize ?? entries[0]?.contentRect?.width ?? toolbarEl.value?.offsetWidth ?? 0
-      if (w > 0) measuredToolbarWidth.value = Math.round(w)
+      if (w <= 0) return
+      if (toolbarCollapsed.value) collapsedToolbarWidth.value = Math.round(w)
+      else measuredToolbarWidth.value = Math.round(w)
     })
     if (toolbarEl.value) toolbarResizeObserver.observe(toolbarEl.value)
   }
@@ -701,6 +732,8 @@ onMounted(async () => {
     // 重要：不要在这里调用 updateWindowOrigin，因为它会去读取带有 -8px 偏移的真实窗口位置。
     // 我们应该直接使用 getOriginPhysical()，它现在会优先使用屏幕列表计算出的逻辑原点。
     const origin = getOriginPhysical()
+    // 任务栏可能刚移动过或显示器有变化：换录制范围时顺便更新一次
+    void ipc.getScreens().then(screens => { if (screens?.length) allScreens.value = screens }).catch(() => {})
     selectionRect.value = { 
       x: (e.payload.x - origin.x) / sf, 
       y: (e.payload.y - origin.y) / sf, 
@@ -789,43 +822,50 @@ onUnmounted(() => {
 .corner-tick.sw { bottom: -3px; left: -3px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 2px; }
 .corner-tick.se { bottom: -3px; right: -3px; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 2px; }
 
-.selection-resize-border {
+.resize-handle {
   position: absolute;
-  inset: -8px;
   z-index: 11;
   pointer-events: auto;
 }
-
-/* 中心正圆轻量拖拽手柄 */
-.move-icon {
+/* 边中点手柄画一小段加粗的线，提示这里可以拖 */
+.resize-handle.n::after, .resize-handle.s::after, .resize-handle.w::after, .resize-handle.e::after {
+  content: '';
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
+  border-radius: 2px;
+  background: #4ade80;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.68);
+}
+.resize-handle.n::after, .resize-handle.s::after { left: 6px; right: 6px; height: 4px; }
+.resize-handle.w::after, .resize-handle.e::after { top: 6px; bottom: 6px; width: 4px; }
+.resize-handle.n::after { bottom: 0; }
+.resize-handle.s::after { top: 0; }
+.resize-handle.w::after { right: 0; }
+.resize-handle.e::after { left: 0; }
+
+/* 工具条里的移动手柄（正圆） */
+.move-icon {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  margin-left: -5px;
   padding: 0;
+  border: 1px solid rgba(34, 197, 94, 0.5);
   border-radius: 50%;
-  background: #202024;
-  border: 1.5px solid rgba(34, 197, 94, 0.72);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.52), 0 0 8px rgba(34, 197, 94, 0.25);
+  background: rgba(34, 197, 94, 0.14);
   color: #4ade80;
-  opacity: 0.88;
   cursor: move;
   pointer-events: auto;
-  z-index: 12;
   box-sizing: border-box;
   line-height: 0;
-  transition: opacity 0.14s, transform 0.14s, border-color 0.14s, color 0.14s;
+  transition: border-color 0.14s, background-color 0.14s, color 0.14s;
 }
 .move-icon:hover {
-  opacity: 1;
-  color: #86efac;
+  color: #dcfce7;
   border-color: #4ade80;
-  transform: translate(-50%, -50%) scale(1.06);
+  background: rgba(34, 197, 94, 0.28);
 }
 
 .magnifier {
@@ -865,8 +905,18 @@ onUnmounted(() => {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
   z-index: 99999;
-  cursor: move;
+  cursor: grab;
   white-space: nowrap;
+  box-sizing: border-box;
+}
+.selection-toolbar:active { cursor: grabbing; }
+/* 压在录制画面上又没人用时：缩成小标签 */
+.selection-toolbar.collapsed {
+  gap: 6px;
+  height: 24px;
+  margin-top: 12px;
+  padding: 0 9px;
+  opacity: 0.86;
 }
 
 .toolbar-coords {
@@ -954,10 +1004,6 @@ onUnmounted(() => {
 .stop-btn:hover:not(:disabled) {
   background: #ef4444;
   color: #ffffff;
-}
-.snap-win-btn.active {
-  background: rgba(242, 154, 56, 0.2);
-  color: #f7b963;
 }
 .close-btn:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.22);

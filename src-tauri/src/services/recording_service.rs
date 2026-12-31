@@ -26,6 +26,7 @@ struct CaptureMetadata {
 struct AudioTrack { label: String, path: String }
 #[derive(Debug, Clone, Serialize)]
 struct KeyboardEventJson { key: String, is_down: bool, timestamp_ms: u64 }
+impl crate::commands::hotkeys::KeyRecord for KeyboardEventJson { fn key(&self) -> &str { &self.key } fn is_down(&self) -> bool { self.is_down } }
 struct ActiveRecording {
     process: Child, output: PathBuf, origin: Instant, startup_ms: u64, running: Arc<AtomicBool>,
     workers: Vec<JoinHandle<Result<(), String>>>, mouse_events: Arc<Mutex<Vec<MouseEvent>>>,
@@ -521,7 +522,7 @@ fn trimmed_events(all_mouse: &[MouseEvent], all_keyboard: &[KeyboardEventJson], 
         initial.timestamp = 0; mouse.insert(0, initial);
     }
     mouse.sort_by_key(|e| e.timestamp);
-    let keyboard = all_keyboard.iter().filter(|e| e.timestamp_ms >= startup_ms).cloned().map(|mut e| { e.timestamp_ms -= startup_ms; e }).collect();
+    let keyboard = crate::commands::hotkeys::strip_recording_hotkeys(all_keyboard).into_iter().filter(|e| e.timestamp_ms >= startup_ms).map(|mut e| { e.timestamp_ms -= startup_ms; e }).collect();
     (mouse, keyboard)
 }
 

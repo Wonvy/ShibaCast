@@ -37,6 +37,16 @@ test.beforeAll(() => {
   fixtureBytes = fs.readFileSync(fixtureVideo)
 })
 
+// 胶片条要从头到尾铺满：缩略图一张接一张，不留空档，也不随点击次数变多变少
+async function expectFilledFilmstrip(page) {
+  await expect.poll(() => page.locator('.filmstrip').evaluate(strip => {
+    const box = strip.getBoundingClientRect(), tiles = [...strip.querySelectorAll('img')].map(img => img.getBoundingClientRect())
+    if (!tiles.length) return 'empty'
+    const gap = tiles.reduce((worst, tile, i) => Math.max(worst, Math.abs(tile.left - (i ? tiles[i - 1].right : tiles[0].left))), 0)
+    return gap <= 1 && Math.abs(tiles[0].left - box.left) <= 3 && Math.abs(tiles.at(-1).right - box.right) <= 3 ? 'filled' : JSON.stringify({ gap, left: tiles[0].left - box.left, right: tiles.at(-1).right - box.right })
+  })).toBe('filled')
+}
+
 async function launchEditor(page, audioTrackCount = 2) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -106,7 +116,7 @@ async function launchEditor(page, audioTrackCount = 2) {
   await page.goto(`/video-player.html?video=${encodeURIComponent(fixtureVideo)}`)
   await expect(page.locator('.timeline-toolbar')).toBeVisible()
   await expect(page.locator('.preview-loading')).toHaveCount(0)
-  await expect(page.locator('.filmstrip img')).toHaveCount(clicks.length)
+  await expectFilledFilmstrip(page)
   await expect(page.locator('.filmstrip img').first()).toHaveJSProperty('naturalWidth', 160)
   return errors
 }
@@ -191,7 +201,7 @@ test('source import, timeline selection/drag, manual zoom, save/reopen and compo
   await openSavedProject(page)
   await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBe(0)
   await expect(page.locator('.transport-time')).toContainText('0:00')
-  await expect(page.locator('.filmstrip img')).toHaveCount(clicks.length)
+  await expectFilledFilmstrip(page)
   await page.screenshot({ path: testInfo.outputPath('editor-preview.png'), fullPage: true })
 
   await page.getByRole('button', { name: '导出 MP4', exact: true }).click()

@@ -53,6 +53,56 @@
         <div v-show="showOverview" class="navigation-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorWidth')" aria-orientation="vertical" :title="t('editor.dragToResizeTheNavigator')" @pointerdown="resizeNavigation" @dblclick="setNavigationWidth(200)" @keydown.right.prevent="setNavigationWidth(navigationWidth + 8)" @keydown.left.prevent="setNavigationWidth(navigationWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
 
         <main class="preview-panel">
+          <!-- 画面工具条：固定在预览区上方，不压住正在编辑的画面 -->
+          <div class="stage-bar" role="toolbar" :aria-label="t('editor.stageBar')">
+            <div class="stage-mode-switch" role="group">
+              <button
+                type="button"
+                :class="{ active: stageDragMode === 'orbit' }"
+                :aria-label="t('editor.stageDragOrbitTip')"
+                :title="t('editor.stageDragOrbitTip')"
+                :disabled="exporting || tool !== 'select'"
+                @click="stageDragMode = 'orbit'"
+              ><Rotate3d :size="14" /></button>
+              <button
+                type="button"
+                :class="{ active: stageDragMode === 'move', offset: hasStageOffset }"
+                :aria-label="t('editor.stageDragMoveTip')"
+                :title="t('editor.stageDragMoveTip')"
+                :disabled="exporting || tool !== 'select'"
+                @click="stageDragMode = 'move'"
+                @dblclick.stop="resetStageOffset"
+              ><Move :size="14" /></button>
+            </div>
+            <button
+              v-if="project"
+              ref="canvasMenuBtn"
+              type="button"
+              class="stage-canvas-trigger"
+              :class="{ active: canvasMenuOpen || canvasPresetId !== 'source' }"
+              :aria-expanded="canvasMenuOpen"
+              aria-haspopup="dialog"
+              :aria-label="t('editor.canvasSize')"
+              :title="t('editor.canvasSizeTip')"
+              :disabled="exporting"
+              @click="toggleCanvasMenu"
+            >
+              <span class="stage-canvas-glyph" :style="stageCanvasGlyphStyle" aria-hidden="true" />
+              <span>{{ canvasTriggerLabel }}</span>
+              <ChevronDown :size="12" class="stage-canvas-chevron" :class="{ open: canvasMenuOpen }" />
+            </button>
+            <button
+              v-if="isViewportTransformed"
+              type="button"
+              class="view-zoom-badge"
+              :title="t('editor.resetViewZoomTip')"
+              @click="resetViewZoom"
+            >{{ Math.round(viewZoom * 100) }}%</button>
+            <template v-if="cameraEditing && cropBoxStyle">
+              <span class="stage-bar-hint">{{ t('editor.cropHint') }}</span>
+              <button class="crop-done" :title="t('editor.finishFramingEsc')" :aria-label="t('editor.finishFraming')" @click="finishCropEditing"><Check :size="14" />{{ t('editor.done') }}</button>
+            </template>
+          </div>
           <div ref="previewStage" class="preview-stage" :class="{ panning: isPanningView }" @wheel.prevent="onPreviewWheel" @pointerdown="onPreviewStagePointerDown">
             <div class="preview-frame" :style="previewFrameStyle">
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
@@ -76,56 +126,8 @@
                   <button v-for="corner in cropCorners" :key="corner.handle" class="crop-handle" :class="corner.handle" :aria-label="t('editor.resizeCropCorner', { corner: corner.label })" :title="t('editor.dragCropCorner', { corner: corner.label })" @pointerdown.stop.prevent="cropDown($event, corner.handle)" @keydown="cropKey($event, corner.handle)" />
                   <output>{{ cameraEditing.zoom.toFixed(2) }}×</output>
                 </div>
-                <button class="crop-done" :title="t('editor.finishFramingEsc')" :aria-label="t('editor.finishFraming')" @click="finishCropEditing"><Check :size="14" />{{ t('editor.done') }}</button>
               </div>
               <div v-if="!videoReady" class="preview-loading">{{ t('editor.decodingVideo') }}</div>
-            </div>
-
-            <!-- 左上角极简舞台交互胶囊：支持“旋转视角 / 移动录屏位置”、一键切换画布比例（横屏/竖屏/方形等）及检视倍率复位 -->
-            <div v-if="(project && tool === 'select') || isViewportTransformed" class="stage-top-left-bar" @pointerdown.stop>
-              <div v-if="project && tool === 'select'" class="stage-mode-switch" role="group">
-                <button
-                  type="button"
-                  :class="{ active: stageDragMode === 'orbit' }"
-                  :aria-label="t('editor.stageDragOrbitTip')"
-                  :title="t('editor.stageDragOrbitTip')"
-                  :disabled="exporting"
-                  @click="stageDragMode = 'orbit'"
-                ><Rotate3d :size="14" /></button>
-                <button
-                  type="button"
-                  :class="{ active: stageDragMode === 'move', offset: hasStageOffset }"
-                  :aria-label="t('editor.stageDragMoveTip')"
-                  :title="t('editor.stageDragMoveTip')"
-                  :disabled="exporting"
-                  @click="stageDragMode = 'move'"
-                  @dblclick.stop="resetStageOffset"
-                ><Move :size="14" /></button>
-              </div>
-              <button
-                v-if="project"
-                ref="canvasMenuBtn"
-                type="button"
-                class="stage-canvas-trigger"
-                :class="{ active: canvasMenuOpen || canvasPresetId !== 'source' }"
-                :aria-expanded="canvasMenuOpen"
-                aria-haspopup="dialog"
-                :aria-label="t('editor.canvasSize')"
-                :title="t('editor.canvasSizeTip')"
-                :disabled="exporting"
-                @click="toggleCanvasMenu"
-              >
-                <span class="stage-canvas-glyph" :style="stageCanvasGlyphStyle" aria-hidden="true" />
-                <span>{{ canvasTriggerLabel }}</span>
-                <ChevronDown :size="12" class="stage-canvas-chevron" :class="{ open: canvasMenuOpen }" />
-              </button>
-              <button
-                v-if="isViewportTransformed"
-                type="button"
-                class="view-zoom-badge"
-                :title="t('editor.resetViewZoomTip')"
-                @click="resetViewZoom"
-              >{{ Math.round(viewZoom * 100) }}%</button>
             </div>
 
             <!-- 右上角三维交互导航立方体（支持拖拽旋转、点击朝向面回正、点击三维顶点切换正交等轴测） -->
@@ -229,6 +231,10 @@
                 </label>
               </div>
 
+              <div v-if="selectedCameraIds.length" class="key-hint-target-bar">
+                <span class="key-hint-target">{{ t('editor.cameraTargetSelected', { count: selectedCameraIds.length }) }}</span>
+                <button type="button" class="micro-clear-btn" @click="clearSelection">{{ t('editor.clearSelection') }}</button>
+              </div>
               <section class="inspector-card">
                 <div class="inspector-card-title">{{ t('editor.cameraSectionBasic') }}</div>
                 <div class="pill-segments" role="radiogroup" :aria-label="t('editor.zoomPreset')">
@@ -406,7 +412,7 @@
             <button type="button" class="tool-pill" :title="`${t('editor.zoomArea')} (Z)`" :class="{ active: tool === 'zoom' }" @click="setTool(tool === 'zoom' ? 'select' : 'zoom')"><Scan :size="14" /><span>{{ t('editor.zoomArea') }}</span></button>
             <button type="button" class="tool-pill" :title="`${t('editor.addText')} (T)`" :class="{ active: tool === 'text' }" @click="setTool(tool === 'text' ? 'select' : 'text')"><Type :size="14" /><span>{{ t('editor.text') }}</span></button>
 
-            <button ref="drawMenuBtn" type="button" class="tool-pill" :class="{ active: isDrawToolActive || drawMenuOpen }" :aria-expanded="drawMenuOpen" aria-haspopup="menu" :disabled="exporting" @click="toggleDrawMenu">
+            <button ref="drawMenuBtn" type="button" class="tool-pill" :title="t('editor.annotateMenu')" :class="{ active: isDrawToolActive || drawMenuOpen }" :aria-expanded="drawMenuOpen" aria-haspopup="menu" :disabled="exporting" @click="toggleDrawMenu">
               <component :is="activeDrawToolIcon" :size="14" /><span>{{ t('editor.annotateMenu') }}</span><ChevronDown :size="12" />
             </button>
 
@@ -419,9 +425,11 @@
           </div>
 
           <div class="toolbar-center" :aria-label="t('editor.playbackControls')">
+            <button type="button" class="icon-tool frame-step" :title="t('editor.previousFrame')" :aria-label="t('editor.previousFrame')" :disabled="!videoReady || exporting" @click="stepFrames(-1)"><StepBack :size="14" /></button>
             <button type="button" class="play-pill" :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay">
               <Pause v-if="playing" :size="15" /><Play v-else :size="15" />
             </button>
+            <button type="button" class="icon-tool frame-step" :title="t('editor.nextFrame')" :aria-label="t('editor.nextFrame')" :disabled="!videoReady || exporting" @click="stepFrames(1)"><StepForward :size="14" /></button>
             <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')">
               <span>{{ shortClock(time) }}</span><span class="transport-total"> / {{ shortClock(duration) }}</span>
               <span v-if="hasRemoved" class="transport-trim" :title="t('editor.trimKeptTitle')">{{ t('editor.trimKept', { time: shortClock(keptDuration) }) }}</span>
@@ -475,7 +483,7 @@
               <div class="track-label"><Monitor :size="13" /><span>{{ t('editor.screen') }}</span></div>
               <div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)">
                 <div class="filmstrip">
-                  <img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false">
+                  <img v-for="tile in filmTiles" :key="tile.index" :src="tile.src" :style="{ left: `${tile.left}%`, width: `${tile.width}%` }" :alt="t('editor.thumbnailAlt', { time: clock(tile.time) })" draggable="false">
                   <span v-if="!thumbnails.length">{{ project.name }} · {{ shortClock(duration) }}</span>
                 </div>
                 <div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" />
@@ -631,7 +639,7 @@
     </div></div>
     <div v-if="exportDialog || exporting" class="editor-modal-backdrop"><div class="editor-modal">
       <h2>{{ exporting ? t('editor.exporting') : t('editor.exportTitle') }}</h2>
-      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
+      <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><div class="header-actions"><button @click="abortExport">{{ t('editor.cancelExport') }}</button></div></template>
       <template v-else><div class="export-presets" role="group" :aria-label="t('editor.exportPresets')"><button v-for="preset in exportPresets" :key="preset.id" type="button" :class="{ active: activePreset === preset.id }" @click="applyExportPreset(preset)"><strong>{{ t(preset.label) }}</strong><small>{{ preset.resolution === 'source' ? t('editor.sourceSize') : preset.resolution + 'p' }} · {{ preset.fps }} fps</small></button></div>
       <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p v-if="project?.music && exportFormat !== 'gif' && exportAudio !== 'none'" class="muted">{{ t('editor.musicMixNote') }}</p><p class="muted">{{ t('editor.exportCanvasNote', { width: exportOutputDims.width, height: exportOutputDims.height }) }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
     </div></div>
@@ -642,7 +650,7 @@
 import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Box, ChevronDown, PanelLeft, Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, FastForward, Focus, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, Move, Rotate3d, RefreshCw, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3, Trash2 } from '@lucide/vue'
+import { Box, StepBack, StepForward, ChevronDown, PanelLeft, Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, FastForward, Focus, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, Move, Rotate3d, RefreshCw, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3, Trash2 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
@@ -1714,6 +1722,19 @@ const previewFrameStyle = computed(() => {
 })
 const videoUrl = computed(() => project.value ? convertFileSrc(project.value.source.path) : '')
 const timelineWidth = computed(() => Math.max(20, (timelineViewport.value - trackLabelWidth.value - 10) * timelineZoom.value / 100))
+/** 胶片轨铺满缩略图：按当前宽度排满一格一格的画面，每格取时间上最近的一张。 */
+const filmTiles = computed(() => {
+  const p = project.value, images = thumbnails.value
+  if (!p || !images.length) return []
+  const height = Math.max(12, trackHeight('footage') - 8)
+  const count = Math.min(400, Math.max(1, Math.round(timelineWidth.value / Math.max(16, height * p.source.width / p.source.height))))
+  const width = 100 / count
+  return Array.from({ length: count }, (_, index) => {
+    const at = (index + 0.5) / count * duration.value
+    const nearest = images.reduce((best, item) => Math.abs(item.time - at) < Math.abs(best.time - at) ? item : best)
+    return { index, left: index * width, width, src: nearest.src, time: nearest.time }
+  })
+})
 const playheadStyle = computed(() => ({ left: `${time.value / duration.value * 100}%` }))
 const rulerStep = computed(() => { const raw = 110 * duration.value / timelineWidth.value, unit = 10 ** Math.floor(Math.log10(Math.max(.0001, raw))); return ([1, 2, 5, 10].find(n => n * unit >= raw) || 10) * unit })
 const ticks = computed(() => Array.from({ length: Math.floor(duration.value / rulerStep.value) + 1 }, (_, i) => i * rulerStep.value))
@@ -2303,6 +2324,11 @@ function seek(value: number) {
 function onTimeUpdate() { if (video.value && !playing.value && !video.value.seeking) time.value = video.value.currentTime }
 function onSeeked() { if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
 function stopPlayback() { video.value?.pause(); cropEditing.value = false; seek(trimRange.value.start) }
+function stepFrames(count: number) {
+  if (!project.value) return
+  video.value?.pause()
+  seek(time.value + count / project.value.source.fps)
+}
 async function togglePlay() { if (!video.value) return; cropEditing.value = false; if (video.value.paused) { { const next = nextKeptTime(time.value); if (next === null || time.value >= trimRange.value.end - 0.01) seek(segments.value[0].start); else if (next > time.value + 0.0005) seek(next) } video.value.playbackRate = playbackRate.value; try { await video.value.play() } catch (e) { notify(String(e), true) } } else video.value.pause() }
 // Independent decoders keep timeline hover from seeking or interrupting playback.
 const footageHover = ref<{ x: number; y: number; width: number; time: number } | null>(null)
@@ -2807,13 +2833,14 @@ async function generateThumbnails() {
   })
   try {
     await wait('loadeddata', () => { v.src = convertFileSrc(p.source.path); v.load() })
-    const clicks = [...p.clicks].sort((a, b) => a.time - b.time), images: { id: string; time: number; src: string }[] = []
+    // 均匀取样，张数固定：长视频和点击很多的录屏也不会解码太久
+    const samples = Math.min(16, Math.max(4, Math.ceil(p.source.duration * 2))), images: { id: string; time: number; src: string }[] = []
     const c = document.createElement('canvas'); c.width = 160; c.height = Math.round(160 * p.source.height / p.source.width); const ctx = c.getContext('2d')!
-    for (let i = 0; i < clicks.length; i++) {
+    for (let i = 0; i < samples; i++) {
       if (generation !== loadGeneration || unmounted || thumbnailVideo !== v) return
-      const t = Math.min(p.source.duration - 0.001, Math.max(0, clicks[i].time))
+      const t = Math.min(p.source.duration - 0.001, Math.max(0, (i + 0.5) / samples * p.source.duration))
       if (Math.abs(v.currentTime - t) > 0.0001) await wait('seeked', () => { v.currentTime = t })
-      ctx.drawImage(v, 0, 0, c.width, c.height); images.push({ id: clicks[i].id, time: clicks[i].time, src: c.toDataURL('image/jpeg', 0.65) }); thumbnails.value = [...images]
+      ctx.drawImage(v, 0, 0, c.width, c.height); images.push({ id: `film-${i}`, time: t, src: c.toDataURL('image/jpeg', 0.65) }); thumbnails.value = [...images]
     }
   } catch { /* Preview/export remain usable if thumbnail decoding is unavailable. */ }
   finally { v.removeAttribute('src'); v.load() }
@@ -2901,7 +2928,7 @@ function onKeydown(e: KeyboardEvent) {
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'o' || e.key === 'O')) { e.preventDefault(); trimAtPlayhead(e.key.toLowerCase() === 'i' ? 'start' : 'end') }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'x') { e.preventDefault(); addCut() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); addSpeedClipAtPlayhead() }
-  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); video.value?.pause(); seek(time.value + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / project.value.source.fps)) }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); if (e.shiftKey) { video.value?.pause(); seek(time.value + (e.key === 'ArrowRight' ? 1 : -1)) } else stepFrames(e.key === 'ArrowRight' ? 1 : -1) }
   else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); seek(e.key === 'Home' ? trimRange.value.start : trimRange.value.end) }
 }
 watch(selection, item => {

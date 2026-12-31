@@ -15,6 +15,8 @@ export function installDevBrowserMock(): void {
       callbacks.get(id)?.({ event, payload, id })
     }
   }
+  // 供界面测试模拟后端主动发来的事件（例如全局快捷键）
+  win.__shibacastMockEmit = emitMockEvent
 
   let mockRecording = false
   let mockPaused = false

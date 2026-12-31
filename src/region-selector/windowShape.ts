@@ -1,6 +1,6 @@
 // 把选区窗口裁剪成只剩“看得见的东西”（Windows），并把真实 DOM 交互热区实时同步给后端鼠标穿透控制器：
 // 1. Windows 窗口裁剪：防止显卡透明合成偶尔失效时整屏发白盖住桌面。
-// 2. 跨平台点击穿透精准命中：直接上报 .selection-toolbar、.app-dropdown-list、.move-icon 与选框边框的真实物理矩形，
+// 2. 跨平台点击穿透精准命中：直接上报工具条、下拉菜单与 8 个缩放手柄的真实物理矩形，边框其余部分全部穿透，
 //    彻底避免工具栏居中/缩放/文字变化后与后端命中区域错位导致“看得见点不到”。
 import { setRegionSelectorShape } from '../shared/ipc'
 import { isMac } from '../shared/platform'
@@ -8,12 +8,12 @@ import { isMac } from '../shared/platform'
 type Box = { left: number; top: number; right: number; bottom: number }
 export type ShapeRect = [number, number, number, number]
 
-/** 边框向内、向外各留这么宽（CSS 像素）：盖住细线边框和它外面 8px 的拖拽感应区。 */
+/** 边框向内、向外各留这么宽（CSS 像素）：盖住细线边框、光晕和缩放手柄。 */
 const RING = 10
 /** 工具栏等元素四周多留的边距，给阴影和鼠标容差留一点位置。 */
 const PAD = 6
 
-function toPhysicalRects(boxes: Box[], scale: number, pad = PAD): ShapeRect[] {
+function toPhysicalRects(boxes: Box[], scale: number, pad: number): ShapeRect[] {
   return boxes
     .map(({ left, top, right, bottom }): ShapeRect => {
       const x = Math.floor((left - pad) * scale)
@@ -77,22 +77,15 @@ export function startWindowShape(dragging: () => boolean): () => void {
     const isDragging = dragging()
     const shaped = shapeEnabled()
     const selection = isDragging ? null : box('.selection-rect')
-    const toolbarBoxes = ['.selection-toolbar', '.app-dropdown-list'].map(box).filter((item): item is Box => !!item)
-    const allExtraBoxes = selection
-      ? ['.move-icon', '.selection-toolbar', '.app-dropdown-list', '.magnifier'].map(box).filter((item): item is Box => !!item)
-      : []
-
-    const rects = shaped ? shapeRects(selection, allExtraBoxes, scale) : []
-    // 只有存在可拖拽边框 (.selection-resize-border) 时才把四周选框边纳入鼠标点击热区；
-    // 全屏模式下四周边缘完全穿透，避免挡住浏览器标签页或最大化窗口右上角关闭按钮。
-    const hasInteractiveBorder = !isDragging && Boolean(document.querySelector('.selection-resize-border'))
-    const interactiveExtra = ['.move-icon', '.selection-toolbar', '.app-dropdown-list'].map(box).filter((item): item is Box => !!item)
-    const hitRects = isDragging
-      ? []
-      : hasInteractiveBorder && selection
-        ? shapeRects(selection, interactiveExtra, scale)
-        : toPhysicalRects(interactiveExtra, scale, PAD)
-    const toolbarRects = isDragging ? [] : toPhysicalRects(toolbarBoxes, scale, PAD)
+    const boxes = (selector: string) => Array.from(document.querySelectorAll(selector), element => element.getBoundingClientRect())
+      .filter(({ width, height }) => width > 0 && height > 0)
+      .map(({ left, top, right, bottom }): Box => ({ left, top, right, bottom }))
+    const toolbarBoxes = boxes('.selection-toolbar, .app-dropdown-list')
+    const rects = shaped && selection ? shapeRects(selection, [...toolbarBoxes, ...boxes('.magnifier')], scale) : []
+    // 拖动过程中整个窗口都要接收鼠标，否则光标一离开手柄就会断掉。
+    const whole: Box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    const toolbarRects = isDragging ? toPhysicalRects([whole], scale, 0) : toPhysicalRects(toolbarBoxes, scale, 0)
+    const hitRects = isDragging ? [] : toPhysicalRects(boxes('.resize-handle'), scale, 0)
 
     const key = JSON.stringify([shaped, rects, toolbarRects, hitRects])
     if (key === last) return

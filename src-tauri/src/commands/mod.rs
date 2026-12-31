@@ -5,6 +5,7 @@ pub mod overlay;
 pub mod camera;
 pub mod update;
 pub mod countdown;
+pub mod hotkeys;
 pub mod screencast_keys;
 pub mod debug;
 pub mod recording;

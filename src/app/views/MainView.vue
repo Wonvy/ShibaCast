@@ -99,6 +99,7 @@ import { autoCheckForUpdate } from '@/shared/updater'
 import { createProject, applyScene3DPreset, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { showToast } from '@/shared/toast'
+import { applyHotkeys, hotkeyErrors, hotkeyStartPending } from '@/shared/recordingHotkeys'
 import { storedAfterRecording, storedDefault3DPreset, storedHideMain } from '@/shared/recordingWorkflow'
 import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
 
@@ -109,6 +110,7 @@ const currentApp = ref<ActiveAppInfo | null>(null)
 const recordingActive = ref(false), recordingPaused = ref(false), recordingStopping = ref(false)
 let recordingPoll: ReturnType<typeof setInterval> | undefined
 let unlistenRecordingStatus: (() => void) | null = null
+let unlistenHotkey: (() => void) | null = null
 async function stopCurrentRecording() {
   if (recordingStopping.value) return
   recordingStopping.value = true
@@ -368,6 +370,15 @@ onMounted(async () => {
     if (!status.recording && hiddenForRecording) { hiddenForRecording = false; void ipc.setMainWindowVisible(true).catch(() => {}) }
     wasRecording = status.recording
   })
+  // 全局快捷键：录制页负责开始，不在录制页时先切过去
+  unlistenHotkey = await ipc.onRecordingHotkey(action => {
+    if (action !== 'start') return
+    activeTab.value = 'recording'
+    hotkeyStartPending.value = true
+  })
+  void applyHotkeys().then(() => {
+    if (hotkeyErrors.toggle || hotkeyErrors.pause) setStatus(t('hotkey.statusTaken'), 'info', { label: t('hotkey.statusAction'), run: () => { activeTab.value = 'general' } })
+  }).catch(() => {})
   const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); // “忙”的结果不确定（见后端 get_recording_status 的说明）：这一次不更新，等下一次查询
     if (status && !status.busy) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
   await refreshRecording()
@@ -434,6 +445,7 @@ onUnmounted(() => {
   if (unlistenActiveApp) unlistenActiveApp()
   if (unlistenRecording) unlistenRecording()
   if (unlistenRecordingStatus) unlistenRecordingStatus()
+  if (unlistenHotkey) unlistenHotkey()
   clearInterval(recordingPoll)
   
   // 组件卸载时隐藏区域选择器

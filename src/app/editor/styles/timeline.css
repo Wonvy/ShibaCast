@@ -89,7 +89,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
 }
 .recording-editor .play-pill {
   width: 32px;
@@ -600,11 +600,9 @@
   position: absolute;
   top: 2px;
   height: calc(100% - 4px);
-  object-fit: contain;
-  object-position: left center;
-  border-radius: 3px;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
-  opacity: 0.94;
+  object-fit: cover;
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.4);
+  opacity: 0.8;
 }
 .filmstrip span { color: var(--ed-muted); padding: 10px 12px; font-size: 12px; }
 
@@ -629,12 +627,16 @@
 }
 .footage-hover-preview .hover-loading { position: absolute; top: 40%; left: 0; right: 0; text-align: center; color: #9093a2; }
 
+/* 工具按钮只留图标（悬停仍有名称），避免和播放区挤在一起 */
+@media (max-width: 1120px) {
+  .recording-editor .toolbar-left .tool-pill > span { display: none; }
+}
 @media (max-width: 940px) {
   .recording-editor .tool-pill { padding: 0 7px; }
   .zoom-slider-wrap input[type=range] { width: 58px; }
 }
 @media (max-width: 720px) {
-  .tool-pill span, .chip-toggle span { display: none; }
+  .tool-pill span, .chip-toggle span, .recording-editor .frame-step { display: none; }
   .zoom-slider-wrap input[type=range] { width: 52px; }
   .timeline { margin: 0 6px 6px; }
 }

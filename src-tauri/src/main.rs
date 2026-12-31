@@ -311,6 +311,8 @@ fn main() {
             commands::system::resolve_output_folder,
             commands::system::save_text_file,
             set_tray_labels,
+            record_bar_place,
+            commands::hotkeys::set_recording_hotkeys,
             commands::diagnostics::log_frontend,
             commands::diagnostics::open_log_folder,
             commands::diagnostics::export_diagnostics,
@@ -734,37 +736,80 @@ fn record_bar_enabled() -> bool {
     cfg!(target_os = "windows") || std::env::var("SHIBACAST_RECORD_BAR").map(|value| value == "1").unwrap_or(false)
 }
 
-fn sync_record_bar(app: &tauri::AppHandle, recording: bool) {
-    const LABEL: &str = "record-bar";
-    if !recording {
-        if let Some(window) = app.get_webview_window(LABEL) { let _ = window.hide(); }
+const RECORD_BAR_LABEL: &str = "record-bar";
+/// 悬浮控制条现在应不应该显示。前端算好位置后才真正显示，这期间录制可能已经停了，所以要再看一眼。
+static RECORD_BAR_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 由前端把悬浮控制条放到算好的位置（物理像素），第一次放好之后才显示，避免先在别处闪一下。
+/// 摆放规则在 src/shared/barPlacement.ts，和选区工具条共用。
+#[tauri::command]
+fn record_bar_place(app: tauri::AppHandle, x: i32, y: i32, width: u32, height: u32) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(RECORD_BAR_LABEL) else { return Ok(()) };
+    let position = tauri::PhysicalPosition::new(x, y);
+    // 先移过去再设尺寸：跨到缩放比例不同的显示器时系统会自动改一次大小，之后再对一次位置。
+    window.set_position(position).map_err(|e| e.to_string())?;
+    window.set_size(tauri::PhysicalSize::new(width.clamp(24, 2000), height.clamp(16, 800))).map_err(|e| e.to_string())?;
+    window.set_position(position).map_err(|e| e.to_string())?;
+    if RECORD_BAR_WANTED.load(std::sync::atomic::Ordering::SeqCst) && !window.is_visible().unwrap_or(false) {
+        window.show().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 没有系统阴影的窗口默认是直角，单独请 Windows 11 画成圆角；旧系统不支持时保持直角。
+fn round_corners(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::{Foundation::HWND, Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND}};
+        let corner = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(HWND(hwnd.0 as isize), DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as *const std::ffi::c_void, std::mem::size_of_val(&corner) as u32);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
+pub(crate) fn sync_record_bar(app: &tauri::AppHandle, recording: bool) {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    // 选区窗口还开着时，它自己的工具条就能暂停和停止，不再叠一条悬浮控制条。
+    let selector_visible = app.get_webview_window("region-selector").and_then(|window| window.is_visible().ok()).unwrap_or(false);
+    let wanted = recording && record_bar_enabled() && !selector_visible;
+    RECORD_BAR_WANTED.store(wanted, Ordering::SeqCst);
+    if !wanted {
+        if let Some(window) = app.get_webview_window(RECORD_BAR_LABEL) { let _ = window.hide(); }
         return;
     }
-    if !record_bar_enabled() { return; }
-    let window = match app.get_webview_window(LABEL) {
-        Some(window) => window,
+    match app.get_webview_window(RECORD_BAR_LABEL) {
+        Some(window) if window.is_visible().unwrap_or(false) => return,
+        Some(_) => { let _ = app.emit_to(RECORD_BAR_LABEL, "record-bar-show", ()); }
         None => {
-            let built = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("record-bar.html".into()))
+            // 新建的窗口加载完后会自己查询录制状态并摆好位置。
+            let built = tauri::WebviewWindowBuilder::new(app, RECORD_BAR_LABEL, tauri::WebviewUrl::App("record-bar.html".into()))
                 .title("ShibaCast")
-                .inner_size(232.0, 44.0)
+                .inner_size(172.0, 40.0)
+                .min_inner_size(24.0, 16.0)
+                // 系统阴影会在四周多出约 8px 看不见的边，既让位置偏移，又会挡住旁边的控件
+                .shadow(false)
                 .decorations(false).resizable(false).maximizable(false).minimizable(false)
                 .always_on_top(true).skip_taskbar(true).content_protected(true).focused(false).visible(false)
                 .build();
             match built {
-                Ok(window) => {
-                    // 默认放在主屏幕顶部居中；之后用户可以拖到别处，位置在本次运行期间保留。
-                    if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
-                        let x = monitor.position().x + (monitor.size().width as i32 - size.width as i32) / 2;
-                        let y = monitor.position().y + (12.0 * monitor.scale_factor()) as i32;
-                        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-                    }
-                    window
-                }
+                Ok(window) => round_corners(&window),
                 Err(error) => { log::error!("无法创建悬浮控制条: {error}"); return; }
             }
         }
-    };
-    let _ = window.show();
+    }
+    // 兜底：界面没能及时摆好位置时也要显示出来，否则录制中找不到停止按钮。
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        if !RECORD_BAR_WANTED.load(Ordering::SeqCst) { return; }
+        if let Some(window) = app.get_webview_window(RECORD_BAR_LABEL) {
+            if !window.is_visible().unwrap_or(true) { let _ = window.show(); }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -96,11 +96,19 @@ export const setRegionSelectorShape = (
   hitRects?: Array<[number, number, number, number]>,
   shaped?: boolean,
 ): Promise<void> => invoke('set_region_selector_shape', { rects, toolbarRects, hitRects, shaped })
+/** 把录制悬浮条放到指定位置（物理像素）并显示。 */
+export const recordBarPlace = (bounds: { x: number; y: number; width: number; height: number }): Promise<void> => invoke('record_bar_place', bounds)
 /** 这台电脑上可用的硬件编码器名称；没有时为空字符串。 */
 export const detectHardwareEncoder = (): Promise<string> => invoke('detect_hardware_encoder')
 /** 后端主动发来的提示（例如磁盘快满时自动停止了录制）。 */
 export const onRecordingNotice = (callback: (message: string) => void) =>
   listen<{ message: string }>('recording-notice', event => callback(event.payload.message))
+/** 注册录制用的全局快捷键，传 null 表示不使用。返回每一个没注册上的原因。 */
+export const setRecordingHotkeys = (toggle: string | null, pause: string | null) =>
+  invoke<{ toggle: 'taken' | 'invalid' | null; pause: 'taken' | 'invalid' | null } | null>('set_recording_hotkeys', { toggle, pause })
+/** 全局快捷键要求开始录制，或取消正在进行的倒计时。停止和暂停由后端直接完成。 */
+export const onRecordingHotkey = (callback: (action: 'start' | 'cancel') => void) =>
+  listen<'start' | 'cancel'>('recording-hotkey', event => callback(event.payload))
 export const getRecordingStatus = (): Promise<RecordingStatus> => invoke('get_recording_status')
 
 export const openFolder = (path: string): Promise<void> => invoke('open_folder', { path })
@@ -138,6 +146,10 @@ export interface ScreenInfo {
   width: number
   height: number
   is_primary: boolean
+  /** 去掉任务栏后的可用区域（物理像素）；部分系统拿不到。 */
+  work_area?: { x: number; y: number; width: number; height: number } | null
+  /** 这块屏幕的缩放比例（1 = 100%）；部分系统拿不到。 */
+  scale?: number | null
 }
 
 export const getScreens = (): Promise<ScreenInfo[]> => invoke('get_screens')

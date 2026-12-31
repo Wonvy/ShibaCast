@@ -535,11 +535,11 @@
           </span>
 
           <div class="live-btn-row">
-            <button v-if="isRecording && !isStarting" type="button" class="action-btn pause-btn" :disabled="isStopping || isSwitchingPause" @click="handleTogglePause">
+            <button v-if="isRecording && !isStarting" type="button" class="action-btn pause-btn" :disabled="isStopping || isSwitchingPause" :title="activeHotkeyLabel('pause') || undefined" @click="handleTogglePause">
               <component :is="isPaused ? PlayIcon : PauseIcon" :size="15" />
               <span>{{ isPaused ? t('rec.resume') : t('rec.pause') }}</span>
             </button>
-            <button type="button" class="action-btn stop-btn" :disabled="isStopping || isSwitchingPause" @click="handleStopRecording">
+            <button type="button" class="action-btn stop-btn" :disabled="isStopping || isSwitchingPause" :title="activeHotkeyLabel('toggle') || undefined" @click="handleStopRecording">
               <StopIcon :size="15" />
               <span>{{ countdown > 0 ? t('rec.countdownCancel') : isStopping ? t('rec.savingState') : isStarting ? t('rec.cancelStarting') : t('rec.stopAndSave') }}</span>
             </button>
@@ -570,11 +570,15 @@
           </div>
         </template>
 
-        <!-- 录屏模式主按钮 -->
-        <button v-else type="button" class="action-btn start-btn" :disabled="busyState" @click="handleStartRecording">
-          <span class="record-dot" aria-hidden="true"></span>
-          <span>{{ t('rec.start') }}</span>
-        </button>
+        <!-- 录屏模式主按钮；上方一行说清楚按下去会录到什么 -->
+        <template v-else>
+          <p class="capture-summary" :title="captureSummary">{{ captureSummary }}</p>
+          <button type="button" class="action-btn start-btn" :disabled="busyState" @click="handleStartRecording">
+            <span class="record-dot" aria-hidden="true"></span>
+            <span>{{ t('rec.start') }}</span>
+            <kbd v-if="activeHotkeyLabel('toggle')" class="hotkey-chip" aria-hidden="true">{{ activeHotkeyLabel('toggle') }}</kbd>
+          </button>
+        </template>
       </div>
     </div>
   </div>
@@ -588,6 +592,7 @@ import { storedCountdownSeconds, useCountdown } from '@/shared/countdown'
 import { useMicMeter } from '@/shared/micMeter'
 import { AFTER_RECORDING_KEY, DEFAULT_3D_PRESET_KEY, HIDE_MAIN_KEY, storedAfterRecording, storedDefault3DPreset, storedHideMain, type Default3DPreset } from '@/shared/recordingWorkflow'
 import { useWorkMode } from '@/shared/workMode'
+import { activeHotkeyLabel, hotkeyStartPending } from '@/shared/recordingHotkeys'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import {
@@ -970,6 +975,18 @@ const audioSupport = ref<{ system: boolean; microphone: boolean; microphoneMissi
 const micDisabledReason = computed(() => audioSupport.value.microphoneMissing ? 'rec.noMicrophone' : 'rec.audioUnsupported')
 const systemAudioOn = computed(() => recordingOptions.value.audio === 'system' || recordingOptions.value.audio === 'both')
 const micAudioOn = computed(() => recordingOptions.value.audio === 'microphone' || recordingOptions.value.audio === 'both')
+const captureSummary = computed(() => {
+  const size = (box: { width: number; height: number }) => `${box.width}×${box.height}`
+  let target: string
+  if (recordingMode.value === 'window') target = `${t('rec.window')} ${selectedWindow.value?.title ?? t('rec.summaryUnset')}`
+  else if (recordingMode.value === 'region') target = `${t('rec.region')} ${selectedRegion.value ? size(selectedRegion.value) : t('rec.summaryUnset')}`
+  else {
+    const screen = screens.value.find(item => item.id === selectedScreenId.value)
+    target = screen ? `${t('rec.fullscreen')} ${size(screen)}` : t('rec.allScreens')
+  }
+  const sources = [systemAudioOn.value && t('rec.audioSystem'), micAudioOn.value && t('rec.audioMicrophone'), cameraMode.value !== 'off' && t('rec.camera')].filter(Boolean)
+  return [target, ...(sources.length ? sources : [t('rec.summaryPictureOnly')])].join(' · ')
+})
 
 function setAudioFlags(sys: boolean, mic: boolean) {
   const s = sys && audioSupport.value.system
@@ -1113,7 +1130,7 @@ const handleStartRecording = async () => {
       await stopLiveModeSession().catch(() => {})
     }
     const ready = recordingMode.value === 'window' ? !!selectedWindowId.value : recordingMode.value !== 'region' || !!selectedRegion.value
-    if (ready && !(await runCountdown(countdownSeconds.value))) return
+    if (ready && !(await runCountdown(countdownSeconds.value))) return 'cancelled'
     await startRecording()
   } catch (error) { showToast(t('rec.startFailed', { error: String(error) })) }
   finally { isStarting.value = false; await syncRecordingStatus() }
@@ -1179,6 +1196,21 @@ const startRecording = async () => {
 }
 
 const isSwitchingPause = ref(false)
+// 全局快捷键开始录制：主窗口可能藏着，也可能刚从别的页面切过来，所以等界面就绪后再开始。
+const panelReady = ref(false)
+const startFromHotkey = async () => {
+  // 区域模式下选区窗口要过一会儿才报告选区
+  for (let i = 0; i < 20 && recordingMode.value === 'region' && !selectedRegion.value; i++) await new Promise(resolve => setTimeout(resolve, 100))
+  if (isUnmounted || busyState.value) return
+  const outcome = await handleStartRecording()
+  // 没录起来（比如还没选窗口）时原因显示在主窗口里，要让用户看得到
+  if (outcome !== 'cancelled' && !isRecording.value && !isUnmounted) await ipc.setMainWindowVisible(true).catch(() => {})
+}
+watch([hotkeyStartPending, panelReady], ([pending, ready]) => {
+  if (!ready || !pending) return
+  hotkeyStartPending.value = false
+  void startFromHotkey()
+})
 const handleTogglePause = async () => {
   if (isSwitchingPause.value || isStopping.value) return
   const pausing = !isPaused.value
@@ -1237,6 +1269,7 @@ let unlistenRecordingState: (() => void) | null = null
 let unlistenRecordingStopped: (() => void) | null = null
 let unlistenElapsed: (() => void) | null = null
 let unlistenNotice: (() => void) | null = null
+let unlistenHotkey: (() => void) | null = null
 
 onUnmounted(() => {
   isUnmounted = true
@@ -1250,6 +1283,7 @@ onUnmounted(() => {
   unlistenRecordingStopped?.()
   unlistenElapsed?.()
   unlistenNotice?.()
+  unlistenHotkey?.()
   micMeter.stop()
   cancelCountdown()
   if (isSelectingRegion.value) {
@@ -1344,6 +1378,7 @@ onMounted(async () => {
   try {
     unlistenElapsed = await ipc.onRecordingElapsed(state => { elapsedSeconds.value = state.recording ? state.seconds : 0 })
     unlistenNotice = await ipc.onRecordingNotice(message => showToast(message))
+    unlistenHotkey = await ipc.onRecordingHotkey(action => { if (action === 'cancel') cancelCountdown() })
     unlistenRecordingState = await ipc.onRecordingStateChanged(state => {
       if (!state.recording) elapsedSeconds.value = 0
       isRecording.value = !!state.recording
@@ -1366,8 +1401,9 @@ onMounted(async () => {
       isSelectingRegion.value = true
     } catch (error) {
       console.warn('区域选择器窗口显示失败，将在模式切换时重试:', error)
-    }
+    } finally { panelReady.value = true }
   }
+  panelReady.value = true
 })
 
 // 纯直播模式不显示录屏桌面选区框；展开同步录屏或切回录屏模式时按需恢复
@@ -1756,7 +1792,7 @@ watch(recordingMode, async newMode => {
   color: var(--text-secondary);
 }
 
-/* 2. 无边框采集源行：不再堆叠三个矩形按钮框 */
+/* 2. 采集源开关：无描边，用底色和右侧状态点区分开与关 */
 .device-toggles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1768,12 +1804,12 @@ watch(recordingMode, async newMode => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
+  height: 36px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-tertiary);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1;
@@ -1790,19 +1826,32 @@ watch(recordingMode, async newMode => {
   align-items: center;
   line-height: 1;
 }
+.device-pill::after {
+  content: '';
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--text-tertiary);
+}
 .device-pill:hover:not(:disabled) {
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
 }
 .device-pill.active {
-  background: var(--bg-secondary);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--text-primary);
+}
+.device-pill.active::after {
+  background: var(--accent);
+  box-shadow: none;
 }
 .device-pill.active svg {
   color: var(--accent);
 }
 .device-pill:disabled {
-  opacity: 0.36;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -1873,6 +1922,28 @@ watch(recordingMode, async newMode => {
   width: 100%;
   margin: 0 auto;
   padding: 12px 24px 14px;
+}
+
+.hotkey-chip {
+  margin-left: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.22);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.capture-summary {
+  margin: 0 0 8px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .action-btn {

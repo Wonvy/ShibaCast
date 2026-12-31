@@ -71,44 +71,48 @@
 .preview-stage.panning,
 .preview-stage.panning .preview-frame > canvas { cursor: grabbing !important; }
 
-.stage-top-left-bar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 9;
-  display: inline-flex;
+.stage-bar {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex: 0 0 38px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--ed-border);
+  background: var(--ed-panel);
+}
+.stage-bar-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ed-muted);
 }
 
 .stage-mode-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
   padding: 2px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(16, 16, 22, 0.84);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  border-radius: 7px;
+  border: 1px solid var(--ed-border);
+  background: var(--ed-well);
 }
 .recording-editor .stage-mode-switch button {
   position: relative;
-  width: 26px;
+  width: 28px;
   height: 22px;
   min-height: 22px;
   padding: 0;
-  border-radius: 999px;
-  color: #9699a8;
-  background: transparent;
-}
-.recording-editor .stage-mode-switch button:hover:not(:disabled) {
-  color: #f4f5fa;
-  background: rgba(255, 255, 255, 0.08);
+  border-radius: 5px;
 }
 .recording-editor .stage-mode-switch button.active {
   color: #ffe2ba;
-  background: rgba(242, 154, 56, 0.22);
+  background: rgba(242, 154, 56, 0.2);
 }
 .recording-editor .stage-mode-switch button.offset::after {
   content: '';
@@ -118,33 +122,27 @@
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #f29a38;
+  background: var(--ed-accent);
 }
 
-.stage-canvas-trigger {
-  min-height: 26px !important;
+.recording-editor .stage-canvas-trigger,
+.recording-editor .view-zoom-badge {
+  flex-shrink: 0;
+  min-height: 26px;
   height: 26px;
-  padding: 0 9px !important;
-  border-radius: 999px !important;
-  border: 1px solid rgba(255, 255, 255, 0.11) !important;
-  background: rgba(16, 16, 22, 0.84) !important;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
-  color: #e0e2ec !important;
-  font-size: 12px !important;
+  padding: 0 9px;
+  border: 1px solid var(--ed-border);
+  border-radius: 7px;
+  background: var(--ed-well);
+  color: var(--ed-text);
   font-weight: 500;
-  gap: 6px !important;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
-.stage-canvas-trigger:hover:not(:disabled) {
-  border-color: rgba(242, 154, 56, 0.48) !important;
-  color: #ffffff !important;
-}
-.stage-canvas-trigger.active {
-  border-color: rgba(242, 154, 56, 0.58) !important;
-  background: rgba(242, 154, 56, 0.2) !important;
-  color: #ffe2ba !important;
+.recording-editor .stage-canvas-trigger:hover:not(:disabled),
+.recording-editor .view-zoom-badge:hover { border-color: var(--ed-border-strong); }
+.recording-editor .stage-canvas-trigger.active {
+  border-color: rgba(242, 154, 56, 0.4);
+  background: rgba(242, 154, 56, 0.14);
+  color: #ffe2ba;
 }
 .stage-canvas-glyph {
   display: inline-block;
@@ -153,31 +151,11 @@
   opacity: 0.9;
   flex-shrink: 0;
 }
-.stage-canvas-chevron {
-  transition: transform 0.18s ease;
-  opacity: 0.82;
-}
-.stage-canvas-chevron.open {
-  transform: rotate(180deg);
-}
-
-.view-zoom-badge {
-  min-height: 26px !important;
-  height: 26px;
-  padding: 0 9px !important;
-  border-radius: 999px !important;
-  border: 1px solid rgba(255, 255, 255, 0.11) !important;
-  background: rgba(16, 16, 22, 0.84) !important;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
-  color: #e0e2ec !important;
-  font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+.stage-canvas-chevron { transition: transform 0.18s ease; opacity: 0.82; }
+.stage-canvas-chevron.open { transform: rotate(180deg); }
+.recording-editor .view-zoom-badge {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.view-zoom-badge:hover {
-  border-color: rgba(242, 154, 56, 0.5) !important;
-  color: #ffe2ba !important;
 }
 
 /* 绘制/标注工具激活时的底部居中上下文指引胶囊 */
@@ -301,24 +279,15 @@
 .crop-handle.sw { left: -2px; bottom: -2px; cursor: nesw-resize; }
 .crop-handle.se { right: -2px; bottom: -2px; cursor: nwse-resize; }
 .recording-editor .crop-done {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  pointer-events: auto;
-  min-height: 28px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  flex-shrink: 0;
+  min-height: 26px;
+  height: 26px;
   border: 1px solid rgba(242, 154, 56, 0.48);
-  background: rgba(20, 20, 27, 0.92);
-  backdrop-filter: blur(8px);
+  background: rgba(242, 154, 56, 0.16);
   color: #ffe2ba;
   font-weight: 500;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
-.recording-editor .crop-done:hover {
-  background: rgba(242, 154, 56, 0.24);
-  color: #ffffff;
-}
+.recording-editor .crop-done:hover { background: rgba(242, 154, 56, 0.28); color: #ffffff; }
 
 .key-hint-box {
   position: absolute;

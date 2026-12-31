@@ -35,6 +35,8 @@
       </div>
     </section>
 
+    <HotkeySettings />
+
     <section class="card">
       <h3 class="card-title"><LifeBuoy :size="16" /> {{ t('general.feedback') }}</h3>
       <p class="card-hint">{{ t('general.feedbackHint') }}</p>
@@ -93,6 +95,7 @@ import * as ipc from '@/shared/ipc'
 import { collectFrontendInfo } from '@/shared/diagnostics'
 import { AUTO_CHECK_KEY, autoCheckEnabled, checkAndInstall, initUpdater, installUpdate, updateState } from '@/shared/updater'
 import { isMac } from '@/shared/platform'
+import HotkeySettings from './HotkeySettings.vue'
 
 // 关于：当前版本，以及打开下载页面查看新版本
 const appVersion = ref('')

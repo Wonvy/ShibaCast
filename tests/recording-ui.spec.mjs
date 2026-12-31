@@ -146,11 +146,15 @@ test('selector toolbar is opaque and starts using the selected recording mode', 
   await page.goto('/region-selector.html')
   await expect.poll(() => page.evaluate(() => window.__selectorMock.rect?.width)).toBe(1920)
   expect(await page.locator('.selection-toolbar').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(32, 32, 36)')
+  // 全屏时工具条压在画面上，闲置会缩成小标签：先移上去展开再点
+  await page.locator('.selection-toolbar').hover()
   await page.locator('.record-btn').click()
   await expect.poll(() => page.evaluate(() => window.__selectorMock.requests[0]?.mode)).toBe('fullscreen')
+  await page.locator('.selection-toolbar').hover()
   await page.locator('.stop-btn').click()
   await expect.poll(() => page.evaluate(() => window.__selectorMock.recording)).toBe(false)
   await page.evaluate(() => localStorage.setItem('region_selector_mode','region'))
+  await page.locator('.selection-toolbar').hover()
   await page.locator('.record-btn').click()
   await expect.poll(() => page.evaluate(() => window.__selectorMock.requests[1]?.mode)).toBe('region')
 })
@@ -299,7 +303,7 @@ test('a busy status answer is not mistaken for a real recording', async ({ page 
   expect(errors).toEqual([])
 })
 
-test('the move handle in the middle of the selection is a perfect circle', async ({ page }) => {
+test('the move handle is a perfect circle in the toolbar and nothing sits inside the selection', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('region_selector_mode', 'region'); localStorage.setItem('recording_countdown', '0')
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
@@ -321,6 +325,9 @@ test('the move handle in the middle of the selection is a perfect circle', async
   const box = await icon.boundingBox()
   expect(Math.abs(box.width - box.height)).toBeLessThan(0.5)
   expect(await icon.evaluate(element => getComputedStyle(element).borderTopLeftRadius)).toBe('50%')
+  // 选区中央没有任何会挡住内容的控件
+  const selection = await page.locator('.selection-rect').boundingBox()
+  expect(box.y + box.height <= selection.y || box.y >= selection.y + selection.height).toBe(true)
 })
 
 test('checking for updates downloads and installs a new version automatically, with a progress bar', async ({ page }, testInfo) => {
@@ -492,5 +499,199 @@ test('stopping a recording jumps to the library and selects the newly recorded v
   await expect(page.locator('.video-list')).toBeVisible()
   await expect(page.locator('.video-card.selected, .video-list-item.selected')).toHaveCount(0)
 
+  expect(errors).toEqual([])
+})
+
+async function launchSelector(page, mode, { screens, mouse = { x: -500, y: -500 } } = {}) {
+  await page.addInitScript(({ mode, screens, mouse }) => {
+    localStorage.setItem('region_selector_mode', mode); localStorage.setItem('recording_screen_id', 'null'); localStorage.setItem('recording_countdown', '0')
+    const mock = window.__selectorMock = { recording: false, toolbarRects: [], hitRects: [], mouse }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
+      async invoke(command, args = {}) {
+        if (command === 'get_screens') return screens
+        if (command === 'get_apps') return []
+        if (command === 'get_recording_status') return { recording: mock.recording, paused: false }
+        if (command === 'get_global_mouse_position') return [mock.mouse.x, mock.mouse.y]
+        if (command === 'set_region_selector_shape') { mock.toolbarRects = args.toolbarRects; mock.hitRects = args.hitRects; return null }
+        if (command.includes('scale_factor')) return 1
+        if (command.includes('position')) return { x: 0, y: 0 }
+        return null
+      },
+    }
+  }, { mode, mouse, screens: screens ?? [{ id: 1, x: 0, y: 0, width: 1280, height: 900, is_primary: true, name: 'Primary', work_area: { x: 0, y: 0, width: 1280, height: 852 }, scale: 1 }] })
+  await page.goto('/region-selector.html')
+  await expect(page.locator('.selection-toolbar')).toBeVisible()
+}
+const blocks = (page, x, y) => page.evaluate(([x, y]) => [...window.__selectorMock.toolbarRects, ...window.__selectorMock.hitRects]
+  .some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h), [x, y])
+
+test('fullscreen toolbar stays off the top edge and the taskbar, then shrinks to a small tag until hovered', async ({ page }) => {
+  await launchSelector(page, 'fullscreen')
+  const toolbar = page.locator('.selection-toolbar')
+  await expect.poll(async () => { const b = await toolbar.boundingBox(); return b.y > 700 && b.y + b.height <= 852 }).toBe(true)
+  // 屏幕顶边（标签页、标题栏、关闭按钮）全部点得到
+  for (const x of [5, 300, 640, 900, 1275]) expect(await blocks(page, x, 10)).toBe(false)
+  await expect(toolbar).toHaveClass(/collapsed/, { timeout: 6000 })
+  const small = await toolbar.boundingBox()
+  expect(small.width * small.height).toBeLessThan(60 * 30)
+  expect(small.y + small.height).toBeLessThanOrEqual(852)
+  await toolbar.hover()
+  await expect(toolbar).not.toHaveClass(/collapsed/)
+  await expect(page.locator('.record-btn')).toBeVisible()
+})
+
+test('region selector lets clicks through everywhere except the toolbar and eight small handles', async ({ page }) => {
+  await launchSelector(page, 'region')
+  await expect(page.locator('.resize-handle')).toHaveCount(8)
+  await expect.poll(() => page.evaluate(() => window.__selectorMock.hitRects.length)).toBe(8)
+  const s = await page.locator('.selection-rect').boundingBox()
+  // 选区中央、边框的大部分位置都穿透
+  expect(await blocks(page, s.x + s.width / 2, s.y + s.height / 2)).toBe(false)
+  expect(await blocks(page, s.x + s.width - 6, s.y + s.height * 0.25)).toBe(false)
+  expect(await blocks(page, s.x + s.width * 0.25, s.y + s.height)).toBe(false)
+  // 手柄可以拖动改大小
+  const handle = await page.locator('.resize-handle.e').boundingBox()
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down(); await page.mouse.move(handle.x + 60, handle.y + 10, { steps: 4 })
+  // 拖动时整个窗口接收鼠标，光标离开手柄也不会断
+  await expect.poll(() => blocks(page, 5, 5)).toBe(true)
+  await page.mouse.up()
+  expect((await page.locator('.selection-rect').boundingBox()).width).toBeGreaterThan(s.width + 40)
+  await expect.poll(() => blocks(page, 5, 5)).toBe(false)
+  // 拖工具条空白处只移动工具条，不动选区
+  const before = await page.locator('.selection-rect').boundingBox(), label = await page.locator('.coords-size').boundingBox()
+  await page.mouse.move(label.x + 5, label.y + 5)
+  await page.mouse.down(); await page.mouse.move(label.x + 5, label.y + 305, { steps: 4 }); await page.mouse.up()
+  expect(await page.locator('.selection-rect').boundingBox()).toEqual(before)
+  expect((await page.locator('.coords-size').boundingBox()).y).toBeGreaterThan(label.y + 250)
+})
+
+test('floating record bar sits outside the captured area, or docks above the taskbar and collapses', async ({ page }) => {
+  const launch = async capture => {
+    await page.addInitScript(capture => {
+      localStorage.clear()
+      window.__places = []
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'record-bar' } }, transformCallback: () => 1, unregisterCallback() {},
+        async invoke(command, args = {}) {
+          if (command === 'get_screens') return [{ id: 1, x: 0, y: 0, width: 1920, height: 1080, is_primary: true, name: 'Primary', work_area: { x: 0, y: 0, width: 1920, height: 1032 }, scale: 1 }]
+          if (command === 'get_recording_status') return { recording: true, paused: false, output_path: 'a.mp4', capture_rect: capture, busy: false }
+          if (command === 'get_global_mouse_position') return [0, 0]
+          if (command === 'record_bar_place') { window.__places.push(args); return null }
+          return null
+        },
+      }
+    }, capture)
+    await page.goto('/record-bar.html')
+    await expect.poll(() => page.evaluate(() => window.__places.length)).toBeGreaterThan(0)
+    return page.evaluate(() => window.__places.at(-1))
+  }
+  const region = await launch({ x: 200, y: 200, width: 800, height: 500 })
+  expect(region.y + region.height).toBeLessThanOrEqual(200)
+  await page.waitForTimeout(3000)
+  await expect(page.locator('.record-bar')).not.toHaveClass(/collapsed/)
+
+  const full = await launch({ x: 0, y: 0, width: 1920, height: 1080 })
+  expect(full.y).toBeGreaterThan(900); expect(full.y + full.height).toBeLessThanOrEqual(1032)
+  await expect(page.locator('.record-bar')).toHaveClass(/collapsed/, { timeout: 6000 })
+  await expect.poll(() => page.evaluate(() => window.__places.at(-1).width)).toBeLessThan(100)
+  const small = await page.evaluate(() => window.__places.at(-1))
+  expect(small.y + small.height).toBe(full.y + full.height)
+  await page.locator('.record-bar').hover()
+  await expect(page.getByRole('button', { name: '停止并保存' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__places.at(-1).width)).toBe(full.width)
+})
+
+// 主窗口 + 可控的后端：记录调用，并能模拟系统发来的全局快捷键
+async function launchMain(page, { countdown = 0, taken = null } = {}) {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(({ countdown }) => { localStorage.setItem('recording_countdown', String(countdown)); localStorage.setItem('recording_after', 'stay') }, { countdown })
+  await page.goto('/')
+  await expect(page.locator('.recording-panel')).toBeVisible()
+  await page.evaluate(taken => {
+    const internals = window.__TAURI_INTERNALS__, invoke = internals.invoke
+    window.__calls = []; window.__taken = taken
+    internals.invoke = (command, args) => {
+      window.__calls.push({ command, args })
+      if (command === 'set_recording_hotkeys') return Promise.resolve({ toggle: window.__taken && args.toggle === window.__taken ? 'taken' : null, pause: null })
+      return invoke(command, args)
+    }
+  }, taken)
+  return errors
+}
+const pressHotkey = (page, action) => page.evaluate(action => window.__shibacastMockEmit('recording-hotkey', action), action)
+const countCalls = (page, command) => page.evaluate(command => window.__calls.filter(call => call.command === command).length, command)
+
+test('the global hotkey starts a recording from any page and is not replayed when coming back', async ({ page }) => {
+  const errors = await launchMain(page)
+  await expect(page.locator('.start-btn .hotkey-chip')).toHaveText('Ctrl+Alt+F9')
+  await page.locator('.tab-button').filter({ hasText: '视频库' }).click()
+  await expect(page.locator('.video-list')).toBeVisible()
+  await pressHotkey(page, 'start')
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  expect(await countCalls(page, 'start_recording')).toBe(1)
+  await page.locator('.stop-btn').click()
+  await expect(page.locator('.video-list')).toBeVisible()
+  // 回到录制页不能把刚才那次按键再执行一遍
+  await page.locator('.tab-button').filter({ hasText: '录制' }).click()
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeVisible()
+  await page.waitForTimeout(1500)
+  expect(await countCalls(page, 'start_recording')).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('pressing the hotkey again during the countdown cancels it without showing the main window', async ({ page }) => {
+  const errors = await launchMain(page, { countdown: 5 })
+  await pressHotkey(page, 'start')
+  await expect(page.locator('.countdown-number')).toBeVisible()
+  await pressHotkey(page, 'cancel')
+  await expect(page.locator('.countdown-number')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '开始录制', exact: true })).toBeEnabled()
+  expect(await countCalls(page, 'start_recording')).toBe(0)
+  expect(await page.evaluate(() => window.__calls.filter(call => call.command === 'set_main_window_visible' && call.args.visible).length)).toBe(0)
+  expect(errors).toEqual([])
+})
+
+test('a hotkey start that cannot begin brings the main window back with the reason', async ({ page }) => {
+  await launchMain(page)
+  await page.getByRole('radio', { name: '窗口', exact: true }).click()
+  await pressHotkey(page, 'start')
+  await expect(page.locator('.toast')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.__calls.some(call => call.command === 'set_main_window_visible' && call.args.visible))).toBe(true)
+  expect(await countCalls(page, 'start_recording')).toBe(0)
+})
+
+test('recording shortcuts can be changed, cleared and restored, and conflicts are explained', async ({ page }) => {
+  const errors = await launchMain(page, { taken: 'Ctrl+Shift+KeyR' })
+  const last = () => page.evaluate(() => window.__calls.filter(call => call.command === 'set_recording_hotkeys').at(-1)?.args)
+  await page.locator('.tab-button').filter({ hasText: '设置' }).click()
+  const card = page.locator('.hotkey-settings'), toggle = card.getByRole('button', { name: '修改“开始 / 停止录制”的快捷键' })
+  await expect(toggle).toHaveText('Ctrl+Alt+F9')
+  // 设置期间先停用现有快捷键，单个字母不接受，和另一个操作重复也不接受
+  await toggle.click()
+  await expect.poll(last).toEqual({ toggle: null, pause: null })
+  await page.keyboard.press('r')
+  await expect(card.getByRole('alert')).toContainText('请加上 Ctrl')
+  await page.keyboard.press('Control+Alt+F10')
+  await expect(card.getByRole('alert')).toContainText('另一个操作')
+  await page.keyboard.press('Control+Shift+R')
+  await expect(toggle).toHaveText('Ctrl+Shift+R')
+  await expect(card.getByRole('alert')).toContainText('已被其他程序占用')
+  // Esc 放弃修改，原来的设置重新生效
+  await toggle.click(); await page.keyboard.press('Escape')
+  await expect(toggle).toHaveText('Ctrl+Shift+R')
+  await expect.poll(last).toEqual({ toggle: 'Ctrl+Shift+KeyR', pause: 'Ctrl+Alt+F10' })
+  await toggle.click(); await page.keyboard.press('F8')
+  await expect(toggle).toHaveText('F8')
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  await card.getByRole('button', { name: '清除“暂停 / 继续”的快捷键' }).click()
+  await expect.poll(last).toEqual({ toggle: 'F8', pause: null })
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('recording_hotkeys')))).toEqual({ toggle: 'F8', pause: null })
+  await card.getByRole('button', { name: '恢复默认' }).click()
+  await expect.poll(last).toEqual({ toggle: 'Ctrl+Alt+F9', pause: 'Ctrl+Alt+F10' })
   expect(errors).toEqual([])
 })

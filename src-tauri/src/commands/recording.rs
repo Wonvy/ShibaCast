@@ -249,7 +249,6 @@ fn macos_place_selector(win: &tauri::WebviewWindow, display: &crate::platform::m
 }
 
 pub struct RegionSelectorControllerState {
-    rect: Arc<Mutex<Option<RecordingRect>>>,
     hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
     toolbar_hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
     force_refresh: Arc<AtomicBool>,
@@ -261,7 +260,6 @@ pub struct RegionSelectorControllerState {
 impl RegionSelectorControllerState {
     pub fn new() -> Self {
         Self {
-            rect: Arc::new(Mutex::new(None)),
             hit_rects: Arc::new(Mutex::new(Vec::new())),
             toolbar_hit_rects: Arc::new(Mutex::new(Vec::new())),
             force_refresh: Arc::new(AtomicBool::new(true)),
@@ -291,122 +289,28 @@ fn point_in_rects(mouse_x: i32, mouse_y: i32, rects: &[[i32; 4]], pad: i32) -> b
     })
 }
 
+/// 鼠标是否在选区窗口真正能点的地方。命中区域完全以前端上报的 DOM 位置为准：
+/// 前端还没上报时一律穿透，宁可晚一帧响应，也不能凭估算的位置挡住用户桌面上的控件。
 fn is_point_in_interactive_area(
     app: &AppHandle,
     mouse_x: i32,
     mouse_y: i32,
     sf: f64,
-    rect: &Option<RecordingRect>,
     hit_rects: &[[i32; 4]],
     toolbar_hit_rects: &[[i32; 4]],
 ) -> bool {
-    let pad = (4.0 * sf).round() as i32;
-
-    // While starting/stopping, also keep the captured surface pass-through.
+    // 只留 1 个逻辑像素的余量，避免工具条旁边的控件被一起挡住。
+    let pad = sf.round().max(1.0) as i32;
+    if point_in_rects(mouse_x, mouse_y, toolbar_hit_rects, pad) { return true; }
+    if !point_in_rects(mouse_x, mouse_y, hit_rects, 0) { return false; }
+    // 录制中（以及正在开始/停止时）选框手柄不可用，保持穿透。
     let recording = app.try_state::<RecordingState>().map(|state| {
         match state.service.try_lock() {
             Ok(service) => service.get_recording_status().map(|s| s.recording).unwrap_or(false),
             Err(_) => true,
         }
     }).unwrap_or(false);
-
-    // 0) 优先使用前端实时测量的 DOM 工具栏与交互热区（像素级对齐居中胶囊工具栏与下拉菜单）
-    if !toolbar_hit_rects.is_empty() && point_in_rects(mouse_x, mouse_y, toolbar_hit_rects, pad) {
-        return true;
-    }
-    if !recording && !hit_rects.is_empty() {
-        return point_in_rects(mouse_x, mouse_y, hit_rects, pad);
-    }
-
-    let r = match rect {
-        Some(val) => val,
-        None => return false,
-    };
-
-    let rx = r.x;
-    let ry = r.y;
-    let rw = r.width as i32;
-    let rh = r.height as i32;
-
-    // 1) 获取虚拟桌面边界（多屏），用于首帧未收到 DOM 热区前的兜底工具栏命中测试
-    let mut min_x = 0;
-    let mut min_y = 0;
-    let mut max_x = 1920;
-    let mut max_y = 1080;
-    if let Ok(screens) = crate::platform::screen::create_screen_detector().get_screens() {
-        if !screens.is_empty() {
-            min_x = screens.iter().map(|s| s.x).min().unwrap_or(0);
-            min_y = screens.iter().map(|s| s.y).min().unwrap_or(0);
-            max_x = screens
-                .iter()
-                .map(|s| s.x + s.width as i32)
-                .max()
-                .unwrap_or(1920);
-            max_y = screens
-                .iter()
-                .map(|s| s.y + s.height as i32)
-                .max()
-                .unwrap_or(1080);
-        }
-    }
-
-    // 2) 兜底工具栏判定（严格对齐前端 RegionSelectorView.vue 的水平居中 + 顶部优先逻辑）
-    let tb_h = (38.0 * sf) as i32;
-    let tb_w = ((if recording { 170.0 } else { 250.0 }) * sf) as i32;
-    let margin = (12.0 * sf) as i32;
-    let dropdown_h = if recording { 0 } else { (280.0 * sf) as i32 };
-
-    let above_y = ry - tb_h - margin;
-    let below_y = ry + rh + margin;
-    let mut tb_y = if above_y >= min_y + margin {
-        above_y
-    } else if below_y + tb_h <= max_y - margin {
-        below_y
-    } else {
-        (ry + margin).max(min_y + margin)
-    };
-
-    let mut tb_x = rx + (rw - tb_w) / 2;
-    if tb_x + tb_w > max_x - margin {
-        tb_x = (max_x - margin) - tb_w;
-    }
-    if tb_x < min_x + margin {
-        tb_x = min_x + margin;
-    }
-    if tb_y < min_y { tb_y = min_y; }
-    if tb_y + tb_h > max_y { tb_y = max_y - tb_h; }
-
-    let is_dropdown_up = (tb_y - min_y) >= dropdown_h;
-    let hit_y0 = (if is_dropdown_up { tb_y - dropdown_h } else { tb_y }).max(min_y);
-    let hit_y1 = (if is_dropdown_up { tb_y + tb_h } else { tb_y + tb_h + dropdown_h }).min(max_y);
-
-    if mouse_x >= tb_x - margin
-        && mouse_x <= tb_x + tb_w + margin
-        && mouse_y >= hit_y0 - margin
-        && mouse_y <= hit_y1 + margin
-    {
-        return true;
-    }
-
-    if recording { return false; }
-
-    // 3) 兜底选区边框与中心手柄判定
-    let band = (8.0 * sf) as i32;
-    let handle_size = (40.0 * sf) as i32;
-    let is_in_outer_rect = mouse_x >= rx - band && mouse_x <= rx + rw + band && mouse_y >= ry - band && mouse_y <= ry + rh + band;
-    if is_in_outer_rect {
-        let is_in_hole = mouse_x > rx + band && mouse_x < rx + rw - band && mouse_y > ry + band && mouse_y < ry + rh - band;
-        let cx = rx + rw / 2;
-        let cy = ry + rh / 2;
-        let is_on_handle = mouse_x >= cx - handle_size / 2 && mouse_x <= cx + handle_size / 2
-            && mouse_y >= cy - handle_size / 2 && mouse_y <= cy + handle_size / 2;
-        if is_in_hole && !is_on_handle {
-            return false;
-        }
-        return true;
-    }
-
-    false
+    !recording
 }
 
 fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
@@ -422,7 +326,6 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
     }
 
     let running = state.running.clone();
-    let rect_arc = state.rect.clone();
     let hit_rects_arc = state.hit_rects.clone();
     let toolbar_rects_arc = state.toolbar_hit_rects.clone();
     let force_refresh = state.force_refresh.clone();
@@ -445,10 +348,9 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
                     if let Some(ref mut h) = *hook_guard {
                         while let Ok(e) = h.receiver().try_recv() {
                             if matches!(e.event_type, MouseEventType::Click) && matches!(e.button, Some(MouseButton::Left)) {
-                                let r = rect_arc.lock().ok().and_then(|g| (*g).clone());
                                 let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
                                 let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                                if is_point_in_interactive_area(&app, e.x, e.y, sf, &r, &hits, &tbs) {
+                                if is_point_in_interactive_area(&app, e.x, e.y, sf, &hits, &tbs) {
                                     locked = true;
                                 }
                             }
@@ -471,10 +373,9 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
                     .or(last_cursor);
                 if let Some((cx, cy)) = cursor_pos {
                     last_cursor = Some((cx, cy));
-                    let r = rect_arc.lock().ok().and_then(|g| (*g).clone());
                     let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
                     let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                    let is_over = is_point_in_interactive_area(&app, cx, cy, sf, &r, &hits, &tbs);
+                    let is_over = is_point_in_interactive_area(&app, cx, cy, sf, &hits, &tbs);
                     let should_ignore = if locked { false } else { !is_over };
 
                     if forced || last_ignore != Some(should_ignore) {
@@ -836,6 +737,12 @@ pub async fn close_region_selector(
     if let Some(w) = app.get_webview_window("region-selector") {
         w.hide().map_err(|e| e.to_string())?;
     }
+    // 录制途中收起了选区窗口：工具条跟着没了，换成悬浮控制条，保证始终有地方可以停止。
+    let recording = app.try_state::<RecordingState>()
+        .and_then(|state| state.service.try_lock().ok().and_then(|service| service.get_recording_status().ok()))
+        .map(|status| status.recording)
+        .unwrap_or(false);
+    if recording { crate::sync_record_bar(&app, true); }
     Ok(())
 }
 #[tauri::command] pub fn cancel_region_selection(app: AppHandle) -> Result<(), String> { if let Some(m) = app.get_webview_window("main") { m.emit("region-selection-cancelled", ()).map_err(|e| e.to_string())?; } Ok(()) }
@@ -886,7 +793,6 @@ pub async fn close_region_selector(
             height: ((rect.height as f64) * sf).round().max(1.0) as u32,
         }
     };
-    if let Ok(mut g) = controller.rect.lock() { *g = Some(global_rect.clone()); }
     controller.force_refresh.store(true, Ordering::SeqCst);
     if let Some(m) = app.get_webview_window("main") { m.emit("region-selected", RegionSelectedEvent { rect: global_rect }).map_err(|e| e.to_string())?; }
     Ok(())

@@ -9,6 +9,20 @@ pub struct ScreenInfo {
     pub width: u32,
     pub height: u32,
     pub is_primary: bool,
+    /// 去掉任务栏后的可用区域（物理像素）；拿不到时为 None。控制条据此避开任务栏。
+    #[serde(default)]
+    pub work_area: Option<WorkArea>,
+    /// 这块屏幕的缩放比例（1.0 = 100%）；拿不到时为 None。
+    #[serde(default)]
+    pub scale: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkArea {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub trait ScreenDetector: Send {
@@ -50,6 +64,8 @@ impl ScreenDetector for UnsupportedScreenDetector {
             width: 1920,
             height: 1080,
             is_primary: true,
+            work_area: None,
+            scale: None,
         }])
     }
 
@@ -60,7 +76,7 @@ impl ScreenDetector for UnsupportedScreenDetector {
 
 #[cfg(target_os = "windows")]
 mod windows_impl {
-    use super::{ScreenDetector, ScreenInfo};
+    use super::{ScreenDetector, ScreenInfo, WorkArea};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY};
     use windows::Win32::Foundation::{LPARAM, BOOL};
     use windows::Win32::Graphics::Gdi::EnumDisplayDevicesW;
@@ -72,6 +88,18 @@ mod windows_impl {
         pub fn new() -> Self {
             Self
         }
+    }
+
+    fn work_area(info: &MONITORINFO) -> WorkArea {
+        let rc = info.rcWork;
+        WorkArea { x: rc.left, y: rc.top, width: (rc.right - rc.left).max(0) as u32, height: (rc.bottom - rc.top).max(0) as u32 }
+    }
+
+    fn monitor_scale(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> Option<f64> {
+        use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+        unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.ok()?;
+        (dpi_x > 0).then(|| dpi_x as f64 / 96.0)
     }
 
     fn get_monitor_name(device_name: &[u16]) -> String {
@@ -162,6 +190,8 @@ mod windows_impl {
                 width: (monitor_info.monitorInfo.rcMonitor.right - monitor_info.monitorInfo.rcMonitor.left) as u32,
                 height: (monitor_info.monitorInfo.rcMonitor.bottom - monitor_info.monitorInfo.rcMonitor.top) as u32,
                 is_primary: (monitor_info.monitorInfo.dwFlags & 1) != 0, // MONITORINFOF_PRIMARY
+                work_area: Some(work_area(&monitor_info.monitorInfo)),
+                scale: monitor_scale(hmonitor),
             };
 
             Ok(Some(screen))
@@ -196,6 +226,8 @@ mod windows_impl {
                 width: (monitor_info.monitorInfo.rcMonitor.right - monitor_info.monitorInfo.rcMonitor.left) as u32,
                 height: (monitor_info.monitorInfo.rcMonitor.bottom - monitor_info.monitorInfo.rcMonitor.top) as u32,
                 is_primary: (monitor_info.monitorInfo.dwFlags & 1) != 0,
+                work_area: Some(work_area(&monitor_info.monitorInfo)),
+                scale: monitor_scale(hmonitor),
             });
         }
 
@@ -228,6 +260,8 @@ mod macos_impl {
             width: display.pixel_width,
             height: display.pixel_height,
             is_primary: display.is_main,
+            work_area: None,
+            scale: None,
         }
     }
 
@@ -267,6 +301,8 @@ mod linux_impl {
                 width: 1920,
                 height: 1080,
                 is_primary: true,
+                work_area: None,
+                scale: None,
             }])
         }
 
