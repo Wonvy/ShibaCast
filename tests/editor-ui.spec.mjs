@@ -1345,7 +1345,7 @@ test('3D showcase presets, ViewCube orthographic vertex snap, direct preview orb
   const flatDataUrl = await page.locator('.preview-frame > canvas').evaluate(c => c.toDataURL())
 
   // 1. 一键三维动画预设
-  await page.getByRole('button', { name: '智能运镜', exact: true }).click()
+  await page.getByRole('button', { name: '跟随点击', exact: true }).click()
   let saved = await saveSnapshot(page)
   expect(saved.scene3d).toMatchObject({ enabled: true, preset: 'cinema', motion: 'cinema' })
   const cinemaDataUrl = await page.locator('.preview-frame > canvas').evaluate(c => c.toDataURL())
@@ -1393,7 +1393,7 @@ test('3D showcase presets, ViewCube orthographic vertex snap, direct preview orb
   expect(saved.scene3d.offsetY).toBe(0)
 
   // 5. 在播放头添加局部三维动画片段并校验时间轴轨道
-  await page.getByRole('button', { name: /在播放头添加三维动画片段/ }).click()
+  await page.getByRole('button', { name: /从播放位置加一段角度变化/ }).click()
   await expect(page.locator('.track.scene3d .timeline-clip')).toHaveCount(1)
   saved = await saveSnapshot(page)
   expect(saved.scene3dClips).toHaveLength(1)
@@ -1533,4 +1533,65 @@ test('editor supports switching canvas size (portrait 9:16, square 1:1, orientat
   expect(exported.finished).toBe(true)
   expect(exported.request).toMatchObject({ width: 480, height: 852 })
   expect(errors).toEqual([])
+})
+
+test('3D angle is one tap plus one slider, snaps straight, and going flat keeps the chosen background', async ({ page }) => {
+  const errors = await launchEditor(page)
+  const card = page.locator('.look-card'), look = name => card.getByRole('button', { name, exact: true })
+  const shot = () => page.locator('.preview-frame > canvas').evaluate(c => c.toDataURL())
+  await expect(look('平面')).toHaveAttribute('aria-pressed', 'true')
+  await expect(card.getByRole('spinbutton')).toHaveCount(0)
+  const original = await shot()
+
+  // 点一个效果，再用唯一的滑条调程度；调完这个效果仍然是选中的
+  await look('左侧靠前').click()
+  const tilt = card.getByRole('spinbutton', { name: '倾斜程度', exact: true })
+  await expect(tilt).toHaveValue('50')
+  await tilt.fill('100'); await tilt.press('Enter')
+  let scene = (await saveSnapshot(page)).scene3d
+  expect(scene).toMatchObject({ enabled: true, preset: 'left', motion: 'none', rotateX: 12, rotateY: 36 })
+  await expect(look('左侧靠前')).toHaveAttribute('aria-pressed', 'true')
+  await look('缓慢环绕').click()
+  await expect(look('缓慢环绕')).toHaveAttribute('aria-pressed', 'true')
+  await expect(card.getByRole('spinbutton', { name: '摆动幅度', exact: true })).toBeVisible()
+
+  // 没有加过装饰时，点“平面”就回到原始画面
+  await look('平面').click()
+  expect((await saveSnapshot(page)).scene3d.enabled).toBe(false)
+  await expect.poll(shot).toBe(original)
+
+  // 直接拖动画面：先转开，再拖到接近正面时自动对齐
+  const box = await page.locator('.preview-frame > canvas').boundingBox()
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+  await page.mouse.move(cx, cy); await page.mouse.down()
+  await page.mouse.move(cx + 90, cy - 50, { steps: 6 })
+  await expect(card.locator('.look-hint')).toContainText('手动调的角度')
+  await page.mouse.move(cx + 8, cy - 6, { steps: 6 }); await page.mouse.up()
+  scene = (await saveSnapshot(page)).scene3d
+  expect([scene.rotateX, scene.rotateY]).toEqual([0, 0])
+  await expect(look('平面')).toHaveAttribute('aria-pressed', 'true')
+
+  // 选了背景以后再点“平面”，只转正，背景留着；“全部还原”才去掉
+  await look('右侧靠前').click()
+  await page.locator('.backdrop-mode-pills').getByRole('radio', { name: '渐变', exact: true }).click()
+  await look('平面').click()
+  scene = (await saveSnapshot(page)).scene3d
+  expect(scene).toMatchObject({ enabled: true, backdrop: 'gradient', rotateX: 0, rotateY: 0, followIntensity: 0 })
+  await expect(look('平面')).toHaveAttribute('aria-pressed', 'true')
+  await card.getByRole('button', { name: '全部还原', exact: true }).click()
+  await expect.poll(shot).toBe(original)
+  expect(errors).toEqual([])
+})
+
+test('opening the 3D tab puts away the zoom frame so dragging the picture changes the angle', async ({ page }) => {
+  await launchEditor(page)
+  await page.locator('.track.cameras .timeline-clip').first().click()
+  await expect(page.locator('.camera-crop-region')).toBeVisible()
+  await page.locator('.inspector-tabs button').filter({ hasText: '三维' }).click()
+  await expect(page.locator('.camera-crop-region')).toHaveCount(0)
+  const box = await page.locator('.preview-frame > canvas').boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 6 }); await page.mouse.up()
+  const saved = await saveSnapshot(page)
+  expect(saved.scene3d.rotateY).toBeGreaterThan(10)
 })

@@ -231,6 +231,37 @@ export function applyScene3DPreset(current: Scene3DSettings | undefined, presetI
   return { ...base, ...SCENE3D_PRESET_CONFIGS[presetId] }
 }
 
+/** 舞台保持正面、完全不倾斜（只加背景、边框或移动位置时用）。 */
+export const FLAT_STAGE_POSE: Partial<Scene3DSettings> = { preset: 'custom', motion: 'none', rotateX: 0, rotateY: 0, rotateZ: 0, followIntensity: 0 }
+
+/** 界面上应该点亮哪个效果：会动的按动画算，正对着的算“平面”，手动转过角度的是 custom。 */
+export function activeLook3D(scene: Scene3DSettings | undefined): Scene3DPresetId {
+  if (!scene?.enabled) return 'off'
+  if (scene.motion && scene.motion !== 'none') return scene.motion === 'rise' ? 'intro' : scene.motion
+  if (Math.max(Math.abs(scene.rotateX), Math.abs(scene.rotateY), Math.abs(scene.rotateZ)) < 0.5) return 'off'
+  return scene.preset === 'off' ? 'custom' : scene.preset ?? 'custom'
+}
+
+/** 选“平面”：加过背景、边框或移动过位置时只把画面转正，装饰留着；否则回到原始画面。 */
+export function flattenScene3D(scene: Scene3DSettings | undefined): Scene3DSettings {
+  const base = scene ?? defaultScene3D()
+  const decorated = base.enabled && (base.backdrop !== 'obsidian' || (base.windowFrame ?? 'none') !== 'none' || Boolean(base.offsetX) || Boolean(base.offsetY))
+  return decorated ? { ...base, ...FLAT_STAGE_POSE, orthographic: false } : applyScene3DPreset(scene, 'off')
+}
+
+/** “倾斜程度” 100% 对应的角度。 */
+const FULL_TILT = 36
+export const tiltPercent = (pose: { rotateX: number; rotateY: number }) =>
+  clamp(Math.round(Math.max(Math.abs(pose.rotateX), Math.abs(pose.rotateY)) / FULL_TILT * 100), 0, 100)
+/** 保持倾斜方向不变，只改变程度。 */
+export function tiltTo(pose: { rotateX: number; rotateY: number; rotateZ: number }, percent: number) {
+  const current = Math.max(Math.abs(pose.rotateX), Math.abs(pose.rotateY))
+  const from = current < 0.5 ? { rotateX: 6, rotateY: 18, rotateZ: 0 } : pose
+  const factor = clamp(percent, 0, 100) / 100 * FULL_TILT / Math.max(Math.abs(from.rotateX), Math.abs(from.rotateY))
+  const scaled = (value: number, limit: number) => clamp(Number((value * factor).toFixed(2)), -limit, limit)
+  return { rotateX: scaled(from.rotateX, 45), rotateY: scaled(from.rotateY, 45), rotateZ: scaled(from.rotateZ, 30) }
+}
+
 /** C² 二阶连续五次平滑阶跃（6t⁵ - 15t⁴ + 10t³）：起止速度与加速度均为 0，消除启停顿挫。 */
 export function smootherstep(t: number): number {
   const x = clamp(t, 0, 1)

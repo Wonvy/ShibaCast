@@ -167,7 +167,7 @@
         <aside class="inspector" :aria-label="t('editor.propertiesPanel')">
           <div class="inspector-tabs">
             <button type="button" class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button>
-            <button type="button" :class="{ active: inspector === 'scene3d' }" @click="inspector = 'scene3d'"><Box :size="14" /><span>{{ t('editor.scene3d') }}</span></button>
+            <button type="button" :class="{ active: inspector === 'scene3d' }" @click="openScene3DTab"><Box :size="14" /><span>{{ t('editor.scene3d') }}</span></button>
             <button type="button" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="14" /><span>{{ t('editor.tabCamera') }}</span></button>
             <button type="button" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="14" /><span>{{ t('editor.tabCursor') }}</span></button>
             <button type="button" :class="{ active: inspector === 'overlay' }" @click="inspector = 'overlay'"><Layers :size="14" /><span>{{ t('editor.tabOverlay') }}</span></button>
@@ -180,8 +180,8 @@
             :canvas="project.canvas"
             :canvas-dims="canvasDims"
             :active-preset="activeScene3DPreset"
+            :softened="scene3dSoftened"
             :selected-clip="selectedScene3DClip"
-            :has-clips="Boolean(project.scene3dClips?.length)"
             :backdrop-image-name="backdropImageName"
             :outro-card="outroCard"
             :disabled="exporting"
@@ -670,6 +670,7 @@ import { useBackgroundMusic } from '../editor/backgroundMusic'
 import MediaPanel from '../editor/MediaPanel.vue'
 import LayerInspector from '../editor/LayerInspector.vue'
 import Scene3DInspector from '../editor/Scene3DInspector.vue'
+import { FLAT_STAGE_POSE, activeLook3D, flattenScene3D } from '@/shared/editor/scene3d'
 import ViewCube3D, { type CubeSnapPose } from '../editor/ViewCube3D.vue'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
 
@@ -850,11 +851,7 @@ const backdropImageName = computed(() => {
   if (!id) return ''
   return project.value?.assets?.find(asset => asset.id === id)?.name ?? ''
 })
-const activeScene3DPreset = computed<Scene3DPresetId>(() => {
-  const s = project.value?.scene3d
-  if (!s || !s.enabled) return 'off'
-  return s.preset ?? 'custom'
-})
+const activeScene3DPreset = computed<Scene3DPresetId>(() => activeLook3D(project.value?.scene3d))
 function updateScene3D(patch: Partial<Scene3DSettings>) {
   const p = project.value
   if (!p || exporting.value) return
@@ -871,11 +868,7 @@ async function chooseScene3DBackdropImage() {
   p.scene3d = {
     ...base,
     enabled: true,
-    preset: wasEnabled ? base.preset : 'custom',
-    motion: wasEnabled ? base.motion : 'none',
-    rotateX: wasEnabled ? base.rotateX : 0,
-    rotateY: wasEnabled ? base.rotateY : 0,
-    rotateZ: wasEnabled ? base.rotateZ : 0,
+    ...(wasEnabled ? {} : FLAT_STAGE_POSE),
     scale: wasEnabled ? base.scale : Math.min(base.scale || 0.88, 0.88),
     backdrop: 'image',
     backgroundImage: asset.id,
@@ -894,7 +887,7 @@ function chooseScene3DPreset(id: Exclude<Scene3DPresetId, 'custom'>) {
   const p = project.value
   if (!p || exporting.value) return
   remember()
-  p.scene3d = applyScene3DPreset(p.scene3d, id)
+  p.scene3d = id === 'off' ? flattenScene3D(p.scene3d) : applyScene3DPreset(p.scene3d, id)
   paint()
 }
 const outroCard = computed<OutroCardSettings>(() => project.value?.outroCard ?? defaultOutroCard(project.value?.name || 'ShibaCast'))
@@ -1093,6 +1086,17 @@ const cubeDisplayPose = computed(() => {
   }
 })
 
+/** 播放位置正处在放大镜头里，固定角度被自动减弱了：面板上说明一下，免得以为没生效。 */
+const scene3dSoftened = computed(() => {
+  const scene = project.value?.scene3d
+  if (!scene?.enabled || (scene.motion ?? 'none') !== 'none' || editableClipAtPlayhead3D.value) return false
+  return scene.flattenOnZoom && activeScene3DPreset.value !== 'off' && sampleFrame(project.value!, displayRenderTime.value).camera.zoom > 1.05
+})
+/** 切到三维面板时收起放大框，否则在画面上拖动调的是放大框，不是角度。 */
+function openScene3DTab() {
+  inspector.value = 'scene3d'
+  if (cropEditing.value) { cropEditing.value = false; paint() }
+}
 function writeInteractivePose3D(next: { rotateX: number; rotateY: number; rotateZ?: number; orthographic?: boolean; stopAutoMotion?: boolean }) {
   const p = project.value
   if (!p || exporting.value) return
@@ -1188,6 +1192,11 @@ function startPreview3DOrbit(e: PointerEvent) {
       } else {
         nextY = Math.round(nextY * 2) / 2
         nextX = Math.round(nextX * 2) / 2
+        // 快转正时自动吸附，不用一点点对齐；按住 Alt 可以微调
+        if (!ev.altKey) {
+          if (Math.abs(nextY) < 2.5) nextY = 0
+          if (Math.abs(nextX) < 2.5) nextX = 0
+        }
       }
       writeInteractivePose3D({ rotateX: nextX, rotateY: nextY })
     },
@@ -1223,11 +1232,7 @@ function writeInteractiveStageOffset(offsetX: number, offsetY: number) {
   p.scene3d = {
     ...base,
     enabled: true,
-    preset: wasEnabled ? base.preset : 'custom',
-    motion: wasEnabled ? base.motion : 'none',
-    rotateX: wasEnabled ? base.rotateX : 0,
-    rotateY: wasEnabled ? base.rotateY : 0,
-    rotateZ: wasEnabled ? base.rotateZ : 0,
+    ...(wasEnabled ? {} : FLAT_STAGE_POSE),
     offsetX: clamp(Number(offsetX.toFixed(4)), -0.75, 0.75),
     offsetY: clamp(Number(offsetY.toFixed(4)), -0.75, 0.75),
   }

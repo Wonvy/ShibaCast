@@ -1,214 +1,135 @@
 <template>
   <div class="inspector-section scene3d-section">
     <div class="inspector-body scene3d-properties">
-      <!-- 1. 画布大小与比例 -->
-      <section class="scene-card canvas-size-block">
-        <div class="canvas-size-header">
-          <span class="card-title">{{ t('editor.canvasSize') }}</span>
-          <div class="canvas-size-meta">
-            <output class="canvas-dims-badge">{{ canvasDims.width }} × {{ canvasDims.height }}</output>
-            <button
-              type="button"
-              class="canvas-swap-btn"
-              :title="t('editor.canvasSwap')"
-              :aria-label="t('editor.canvasSwap')"
-              :disabled="disabled"
-              @click="emit('swapCanvas')"
-            >
-              <RefreshCw :size="12" />
-            </button>
-          </div>
-        </div>
-
-        <div class="canvas-preset-grid" role="radiogroup" :aria-label="t('editor.canvasSize')">
-          <button
-            v-for="item in canvasPresets"
-            :key="item.id"
-            type="button"
-            role="radio"
-            class="canvas-preset-btn"
-            :class="{ active: activeCanvasPreset === item.id }"
-            :aria-checked="activeCanvasPreset === item.id"
-            :disabled="disabled"
-            @click="emit('selectCanvasPreset', item.id)"
-          >
-            <span class="canvas-ratio-glyph" :style="{ width: `${item.gw}px`, height: `${item.gh}px` }" aria-hidden="true" />
-            <span>{{ t(item.shortLabel) }}</span>
+      <!-- 选中了时间轴上的角度片段：先调它 -->
+      <div v-if="selectedClip" class="clip-editor-card">
+        <div class="clip-card-header">
+          <strong>{{ t('editor.scene3dSelectedClip') }}</strong>
+          <button type="button" class="clip-delete-btn" :disabled="disabled" :title="t('common.delete')" @click="emit('removeClip')">
+            {{ t('common.delete') }}
           </button>
         </div>
-
-        <div v-if="activeCanvasPreset !== 'source'" class="canvas-fit-row">
-          <span class="backdrop-label">{{ t('editor.canvasFitMode') }}</span>
-          <div class="motion-pills canvas-fit-switch" role="radiogroup" :aria-label="t('editor.canvasFitMode')">
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="canvasFit === 'contain'"
-              :class="{ active: canvasFit === 'contain' }"
-              :disabled="disabled"
-              @click="emit('remember'); emit('updateCanvas', { fit: 'contain' })"
-            >{{ t('editor.canvasFitContain') }}</button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="canvasFit === 'cover'"
-              :class="{ active: canvasFit === 'cover' }"
-              :disabled="disabled"
-              @click="emit('remember'); emit('updateCanvas', { fit: 'cover' })"
-            >{{ t('editor.canvasFitCover') }}</button>
-          </div>
-        </div>
-
-        <div v-if="activeCanvasPreset === 'custom'" class="canvas-custom-inputs">
-          <label class="canvas-dim-field">
-            <span>{{ t('editor.canvasWidth') }}</span>
-            <input
-              type="number"
-              min="256"
-              max="7680"
-              step="2"
-              :value="canvasDims.width"
-              :aria-label="t('editor.canvasWidth')"
-              :disabled="disabled"
-              @focus="emit('remember')"
-              @change="onCustomDimChange('width', ($event.target as HTMLInputElement).value)"
-            >
-          </label>
-          <span class="canvas-dim-sep" aria-hidden="true">×</span>
-          <label class="canvas-dim-field">
-            <span>{{ t('editor.canvasHeight') }}</span>
-            <input
-              type="number"
-              min="256"
-              max="7680"
-              step="2"
-              :value="canvasDims.height"
-              :aria-label="t('editor.canvasHeight')"
-              :disabled="disabled"
-              @focus="emit('remember')"
-              @change="onCustomDimChange('height', ($event.target as HTMLInputElement).value)"
-            >
-          </label>
-        </div>
-      </section>
-
-      <!-- 2. 三维视角与画面位置 -->
-      <section class="scene-card">
-        <div class="card-header-row">
-          <span class="card-title">{{ t('editor.scene3dSectionView') }}</span>
-        </div>
-
-        <div class="scene3d-preset-grid" role="group" :aria-label="t('editor.scene3dPresets')">
+        <div class="motion-pills" role="radiogroup" :aria-label="t('editor.scene3dClipPose')">
           <button
-            v-for="preset in presets"
-            :key="preset.id"
+            v-for="pose in clipPoses"
+            :key="pose.id"
             type="button"
-            class="scene3d-preset-card"
-            :class="{ active: activePreset === preset.id, animated: preset.animated }"
-            :aria-pressed="activePreset === preset.id"
+            :class="{ active: selectedClip.preset === pose.id }"
             :disabled="disabled"
-            @click="emit('preset', preset.id)"
-          >
-            <span v-if="preset.animated" class="motion-badge" :title="t('editor.scene3dAutoBadge')" aria-hidden="true" />
-            <span class="scene3d-mini-stage" aria-hidden="true">
-              <i class="scene3d-mini-screen" :class="preset.animClass" :style="{ transform: preset.previewTransform }" />
-            </span>
-            <span class="scene3d-preset-name">{{ t(preset.label) }}</span>
-          </button>
+            @click="emit('clipPreset', pose.id)"
+          >{{ t(pose.label) }}</button>
         </div>
-
-        <!-- 画面位置（平面原画与三维模式下均可随时调节） -->
+        <div class="clip-pair">
+          <ParameterBar
+            :label="t('editor.scene3dRotateX')"
+            unit="°"
+            :model-value="selectedClip.rotateX"
+            min="-45"
+            max="45"
+            step="1"
+            @focus="emit('remember')"
+            @update:model-value="emit('updateClip', { preset: 'custom', rotateX: $event })"
+          />
+          <ParameterBar
+            :label="t('editor.scene3dRotateY')"
+            unit="°"
+            :model-value="selectedClip.rotateY"
+            min="-45"
+            max="45"
+            step="1"
+            @focus="emit('remember')"
+            @update:model-value="emit('updateClip', { preset: 'custom', rotateY: $event })"
+          />
+        </div>
         <div class="clip-pair">
           <ParameterBar
             :label="t('editor.scene3dOffsetX')"
             unit="%"
-            :model-value="Math.round((scene.offsetX ?? 0) * 100)"
+            :model-value="Math.round((selectedClip.offsetX ?? scene.offsetX ?? 0) * 100)"
             min="-65"
             max="65"
             step="1"
             @focus="emit('remember')"
-            @update:model-value="updateStageOffset('offsetX', $event / 100)"
+            @update:model-value="emit('updateClip', { preset: 'custom', offsetX: $event / 100 })"
           />
           <ParameterBar
             :label="t('editor.scene3dOffsetY')"
             unit="%"
-            :model-value="Math.round((scene.offsetY ?? 0) * 100)"
+            :model-value="Math.round((selectedClip.offsetY ?? scene.offsetY ?? 0) * 100)"
             min="-65"
             max="65"
             step="1"
             @focus="emit('remember')"
-            @update:model-value="updateStageOffset('offsetY', $event / 100)"
+            @update:model-value="emit('updateClip', { preset: 'custom', offsetY: $event / 100 })"
           />
         </div>
+        <ParameterBar
+          :label="t('editor.smoothing')"
+          unit="ms"
+          :model-value="Math.round(selectedClip.transitionIn * 1000)"
+          min="0"
+          :max="Math.max(100, Math.floor((selectedClip.end - selectedClip.start) * 500))"
+          step="50"
+          @focus="emit('remember')"
+          @update:model-value="emit('updateClip', { transitionIn: $event / 1000, transitionOut: $event / 1000 })"
+        />
+      </div>
 
-        <!-- 运镜与透视质感（启用三维或存在局部三维片段时自然展开） -->
-        <template v-if="scene.enabled || hasClips">
-          <div class="card-divider" />
-          <div class="motion-header">
-            <span class="backdrop-label">{{ t('editor.scene3dMotionLabel') }}</span>
-            <small class="motion-desc">{{ t(activeMotionDesc) }}</small>
-          </div>
-          <div class="motion-pills" role="radiogroup" :aria-label="t('editor.scene3dMotionLabel')">
+      <!-- 1. 立体角度：点一个效果，再拉程度；也可以直接在画面上拖 -->
+      <section class="scene-card look-card">
+        <div class="card-header-row">
+          <span class="card-title">{{ t('editor.scene3dSectionView') }}</span>
+          <button v-if="scene.enabled" type="button" class="look-reset" :disabled="disabled" :title="t('editor.scene3dResetTip')" @click="emit('reset')">{{ t('editor.scene3dReset') }}</button>
+        </div>
+
+        <template v-for="group in lookGroups" :key="group.label">
+          <span class="backdrop-label">{{ t(group.label) }}</span>
+          <div class="scene3d-preset-grid" role="group" :aria-label="t(group.label)">
             <button
-              v-for="mode in motionModes"
-              :key="mode.id"
+              v-for="preset in group.items"
+              :key="preset.id"
               type="button"
-              role="radio"
-              :aria-checked="currentMotion === mode.id"
-              :class="{ active: currentMotion === mode.id }"
+              class="scene3d-preset-card"
+              :class="{ active: activePreset === preset.id }"
+              :aria-pressed="activePreset === preset.id"
+              :title="t(preset.tip)"
               :disabled="disabled"
-              @click="selectMotion(mode.id)"
-            >{{ t(mode.label) }}</button>
+              @click="emit('preset', preset.id)"
+            >
+              <span class="scene3d-mini-stage" aria-hidden="true">
+                <i class="scene3d-mini-screen" :class="preset.animClass" :style="{ transform: preset.previewTransform }" />
+              </span>
+              <span class="scene3d-preset-name">{{ t(preset.label) }}</span>
+            </button>
           </div>
-
-          <ParameterBar
-            v-if="currentMotion !== 'none'"
-            :label="t('editor.scene3dMotionStrength')"
-            unit="%"
-            :model-value="Math.round((scene.motionStrength ?? 0.65) * 100)"
-            min="10"
-            max="100"
-            step="5"
-            @focus="emit('remember')"
-            @update:model-value="emit('update', { enabled: true, motionStrength: $event / 100 })"
-          />
-
-          <div class="projection-row">
-            <span class="backdrop-label">{{ t('editor.scene3dProjection') }}</span>
-            <div class="motion-pills proj-switch" role="radiogroup" :aria-label="t('editor.scene3dProjection')">
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="!scene.orthographic"
-                :class="{ active: !scene.orthographic }"
-                :disabled="disabled"
-                @click="emit('remember'); emit('update', { enabled: true, orthographic: false })"
-              >{{ t('editor.cubePersp') }}</button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="Boolean(scene.orthographic)"
-                :class="{ active: Boolean(scene.orthographic) }"
-                :disabled="disabled"
-                @click="emit('remember'); emit('update', { enabled: true, orthographic: true })"
-              >{{ t('editor.cubeOrtho') }}</button>
-            </div>
-          </div>
-
-          <ParameterBar
-            :label="t('editor.scene3dRadius')"
-            unit="px"
-            :model-value="scene.cornerRadius"
-            min="0"
-            max="64"
-            step="1"
-            @focus="emit('remember')"
-            @update:model-value="emit('update', { cornerRadius: $event })"
-          />
         </template>
+
+        <ParameterBar
+          v-if="currentMotion !== 'none'"
+          :label="t('editor.scene3dMotionStrength')"
+          unit="%"
+          :model-value="Math.round((scene.motionStrength ?? 0.65) * 100)"
+          min="10"
+          max="100"
+          step="5"
+          @focus="emit('remember')"
+          @update:model-value="emit('update', { enabled: true, motionStrength: $event / 100 })"
+        />
+        <ParameterBar
+          v-else-if="activePreset !== 'off'"
+          :label="t('editor.scene3dTilt')"
+          unit="%"
+          :model-value="tiltPercent(scene)"
+          min="5"
+          max="100"
+          step="1"
+          @focus="emit('remember')"
+          @update:model-value="emit('update', tiltTo(scene, $event))"
+        />
+        <p class="look-hint">{{ t(softened ? 'editor.scene3dSoftHint' : activePreset === 'custom' ? 'editor.scene3dCustomHint' : 'editor.scene3dDragHint') }}</p>
       </section>
 
-      <!-- 3. 舞台背景与窗口套壳 -->
+      <!-- 2. 舞台背景与窗口套壳 -->
       <section class="scene-card backdrop-block">
         <div class="backdrop-header">
           <span class="card-title">{{ t('editor.scene3dBackdrop') }}</span>
@@ -382,87 +303,115 @@
             @click="selectWindowFrame(item.id)"
           >{{ t(item.label) }}</button>
         </div>
+        <ParameterBar
+          v-if="scene.enabled"
+          :label="t('editor.scene3dRadius')"
+          unit="px"
+          :model-value="scene.cornerRadius"
+          min="0"
+          max="64"
+          step="1"
+          @focus="emit('remember')"
+          @update:model-value="emit('update', { cornerRadius: $event })"
+          />
       </section>
 
-      <!-- 4. 时间轴局部三维片段编辑 -->
-      <div v-if="selectedClip" class="clip-editor-card">
-        <div class="clip-card-header">
-          <strong>{{ t('editor.scene3dSelectedClip') }}</strong>
-          <button type="button" class="clip-delete-btn" :disabled="disabled" :title="t('common.delete')" @click="emit('removeClip')">
-            {{ t('common.delete') }}
+      <!-- 3. 画布大小与比例 -->
+      <section class="scene-card canvas-size-block">
+        <div class="canvas-size-header">
+          <span class="card-title">{{ t('editor.canvasSize') }}</span>
+          <div class="canvas-size-meta">
+            <output class="canvas-dims-badge">{{ canvasDims.width }} × {{ canvasDims.height }}</output>
+            <button
+              type="button"
+              class="canvas-swap-btn"
+              :title="t('editor.canvasSwap')"
+              :aria-label="t('editor.canvasSwap')"
+              :disabled="disabled"
+              @click="emit('swapCanvas')"
+            >
+              <RefreshCw :size="12" />
+            </button>
+          </div>
+        </div>
+
+        <div class="canvas-preset-grid" role="radiogroup" :aria-label="t('editor.canvasSize')">
+          <button
+            v-for="item in canvasPresets"
+            :key="item.id"
+            type="button"
+            role="radio"
+            class="canvas-preset-btn"
+            :class="{ active: activeCanvasPreset === item.id }"
+            :aria-checked="activeCanvasPreset === item.id"
+            :disabled="disabled"
+            @click="emit('selectCanvasPreset', item.id)"
+          >
+            <span class="canvas-ratio-glyph" :style="{ width: `${item.gw}px`, height: `${item.gh}px` }" aria-hidden="true" />
+            <span>{{ t(item.shortLabel) }}</span>
           </button>
         </div>
-        <div class="motion-pills" role="radiogroup" :aria-label="t('editor.scene3dClipPose')">
-          <button
-            v-for="pose in clipPoses"
-            :key="pose.id"
-            type="button"
-            :class="{ active: selectedClip.preset === pose.id }"
-            :disabled="disabled"
-            @click="emit('clipPreset', pose.id)"
-          >{{ t(pose.label) }}</button>
+
+        <div v-if="activeCanvasPreset !== 'source'" class="canvas-fit-row">
+          <span class="backdrop-label">{{ t('editor.canvasFitMode') }}</span>
+          <div class="motion-pills canvas-fit-switch" role="radiogroup" :aria-label="t('editor.canvasFitMode')">
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="canvasFit === 'contain'"
+              :class="{ active: canvasFit === 'contain' }"
+              :disabled="disabled"
+              @click="emit('remember'); emit('updateCanvas', { fit: 'contain' })"
+            >{{ t('editor.canvasFitContain') }}</button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="canvasFit === 'cover'"
+              :class="{ active: canvasFit === 'cover' }"
+              :disabled="disabled"
+              @click="emit('remember'); emit('updateCanvas', { fit: 'cover' })"
+            >{{ t('editor.canvasFitCover') }}</button>
+          </div>
         </div>
-        <div class="clip-pair">
-          <ParameterBar
-            :label="t('editor.scene3dRotateX')"
-            unit="°"
-            :model-value="selectedClip.rotateX"
-            min="-45"
-            max="45"
-            step="1"
-            @focus="emit('remember')"
-            @update:model-value="emit('updateClip', { preset: 'custom', rotateX: $event })"
-          />
-          <ParameterBar
-            :label="t('editor.scene3dRotateY')"
-            unit="°"
-            :model-value="selectedClip.rotateY"
-            min="-45"
-            max="45"
-            step="1"
-            @focus="emit('remember')"
-            @update:model-value="emit('updateClip', { preset: 'custom', rotateY: $event })"
-          />
+
+        <div v-if="activeCanvasPreset === 'custom'" class="canvas-custom-inputs">
+          <label class="canvas-dim-field">
+            <span>{{ t('editor.canvasWidth') }}</span>
+            <input
+              type="number"
+              min="256"
+              max="7680"
+              step="2"
+              :value="canvasDims.width"
+              :aria-label="t('editor.canvasWidth')"
+              :disabled="disabled"
+              @focus="emit('remember')"
+              @change="onCustomDimChange('width', ($event.target as HTMLInputElement).value)"
+            >
+          </label>
+          <span class="canvas-dim-sep" aria-hidden="true">×</span>
+          <label class="canvas-dim-field">
+            <span>{{ t('editor.canvasHeight') }}</span>
+            <input
+              type="number"
+              min="256"
+              max="7680"
+              step="2"
+              :value="canvasDims.height"
+              :aria-label="t('editor.canvasHeight')"
+              :disabled="disabled"
+              @focus="emit('remember')"
+              @change="onCustomDimChange('height', ($event.target as HTMLInputElement).value)"
+            >
+          </label>
         </div>
-        <div class="clip-pair">
-          <ParameterBar
-            :label="t('editor.scene3dOffsetX')"
-            unit="%"
-            :model-value="Math.round((selectedClip.offsetX ?? scene.offsetX ?? 0) * 100)"
-            min="-65"
-            max="65"
-            step="1"
-            @focus="emit('remember')"
-            @update:model-value="emit('updateClip', { preset: 'custom', offsetX: $event / 100 })"
-          />
-          <ParameterBar
-            :label="t('editor.scene3dOffsetY')"
-            unit="%"
-            :model-value="Math.round((selectedClip.offsetY ?? scene.offsetY ?? 0) * 100)"
-            min="-65"
-            max="65"
-            step="1"
-            @focus="emit('remember')"
-            @update:model-value="emit('updateClip', { preset: 'custom', offsetY: $event / 100 })"
-          />
-        </div>
-        <ParameterBar
-          :label="t('editor.smoothing')"
-          unit="ms"
-          :model-value="Math.round(selectedClip.transitionIn * 1000)"
-          min="0"
-          :max="Math.max(100, Math.floor((selectedClip.end - selectedClip.start) * 500))"
-          step="50"
-          @focus="emit('remember')"
-          @update:model-value="emit('updateClip', { transitionIn: $event / 1000, transitionOut: $event / 1000 })"
-        />
-      </div>
+      </section>
 
       <button type="button" class="add-clip-btn" :disabled="disabled" @click="emit('addClip')">
         + {{ t('editor.scene3dAddClip') }}
       </button>
 
-      <!-- 5. 片尾 3D 品牌落版卡 -->
+      <!-- 4. 片尾 3D 品牌落版卡 -->
       <section class="scene-card outro-block">
         <label class="check outro-toggle">
           <input
@@ -545,10 +494,32 @@
         </div>
       </section>
 
-      <!-- 6. 进阶姿态与质感微调（二级折叠） -->
+      <!-- 5. 不常用的细调（默认折叠） -->
       <details class="more-details">
         <summary>{{ t('editor.moreSettings') }}</summary>
         <div class="more-details-body">
+          <div class="clip-pair">
+            <ParameterBar
+              :label="t('editor.scene3dOffsetX')"
+              unit="%"
+              :model-value="Math.round((scene.offsetX ?? 0) * 100)"
+              min="-65"
+              max="65"
+              step="1"
+              @focus="emit('remember')"
+              @update:model-value="updateStageOffset('offsetX', $event / 100)"
+            />
+            <ParameterBar
+              :label="t('editor.scene3dOffsetY')"
+              unit="%"
+              :model-value="Math.round((scene.offsetY ?? 0) * 100)"
+              min="-65"
+              max="65"
+              step="1"
+              @focus="emit('remember')"
+              @update:model-value="updateStageOffset('offsetY', $event / 100)"
+            />
+          </div>
           <ParameterBar
             v-if="currentMotion !== 'none'"
             :label="t('editor.scene3dMotionSpeed')"
@@ -600,14 +571,37 @@
             @focus="emit('remember')"
             @update:model-value="emit('update', { enabled: true, preset: 'custom', rotateZ: $event })"
           />
+          <div class="projection-row">
+            <span class="backdrop-label">{{ t('editor.scene3dProjection') }}</span>
+            <div class="motion-pills proj-switch" role="radiogroup" :aria-label="t('editor.scene3dProjection')">
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="!scene.orthographic"
+                :class="{ active: !scene.orthographic }"
+                :disabled="disabled"
+                @click="emit('remember'); emit('update', { enabled: true, orthographic: false })"
+              >{{ t('editor.cubePersp') }}</button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="Boolean(scene.orthographic)"
+                :class="{ active: Boolean(scene.orthographic) }"
+                :disabled="disabled"
+                @click="emit('remember'); emit('update', { enabled: true, orthographic: true })"
+              >{{ t('editor.cubeOrtho') }}</button>
+            </div>
+          </div>
           <ParameterBar
+            v-if="!scene.orthographic"
             :label="t('editor.scene3dPerspective')"
-            :model-value="scene.perspective"
-            min="500"
-            max="2600"
-            step="50"
+            unit="%"
+            :model-value="Math.round((2600 - scene.perspective) / 21)"
+            min="0"
+            max="100"
+            step="1"
             @focus="emit('remember')"
-            @update:model-value="emit('update', { enabled: true, preset: 'custom', perspective: $event })"
+            @update:model-value="emit('update', { enabled: true, preset: 'custom', perspective: 2600 - $event * 21 })"
           />
           <ParameterBar
             :label="t('editor.scene3dScale')"
@@ -649,9 +643,6 @@
             >
             <span class="parameter-label">{{ t('editor.scene3dBezel') }}</span>
           </label>
-          <button type="button" class="scene3d-reset" :disabled="disabled" @click="emit('reset')">
-            {{ t('editor.scene3dReset') }}
-          </button>
         </div>
       </details>
     </div>
@@ -663,6 +654,7 @@ import { computed } from 'vue'
 import { ImagePlus, RefreshCw } from '@lucide/vue'
 import { t } from '@/shared/i18n'
 import ParameterBar from '@/shared/components/ParameterBar.vue'
+import { FLAT_STAGE_POSE, tiltPercent, tiltTo } from '@/shared/editor/scene3d'
 import type {
   CanvasPresetId,
   CanvasSettings,
@@ -682,7 +674,8 @@ const props = defineProps<{
   canvasDims: { width: number; height: number }
   activePreset: Scene3DPresetId
   selectedClip?: Scene3DClip
-  hasClips?: boolean
+  /** 播放位置正在放大，角度被自动减弱 */
+  softened?: boolean
   backdropImageName?: string
   outroCard?: OutroCardSettings
   disabled: boolean
@@ -739,45 +732,26 @@ function onCustomDimChange(field: 'width' | 'height', raw: string) {
   })
 }
 
-const presets: Array<{
-  id: Exclude<Scene3DPresetId, 'custom'>
-  label: string
-  previewTransform: string
-  animated?: boolean
-  animClass?: string
-}> = [
-  { id: 'off', label: 'editor.scene3dPresetOff', previewTransform: 'none' },
+interface Look { id: Exclude<Scene3DPresetId, 'custom'>; label: string; tip: string; previewTransform: string; animClass?: string }
+const lookGroups: Array<{ label: string; items: Look[] }> = [
   {
-    id: 'cinema',
-    label: 'editor.scene3dPresetCinema',
-    previewTransform: 'perspective(70px) rotateY(20deg) rotateX(8deg) scale(0.88)',
-    animated: true,
-    animClass: 'anim-cinema',
+    label: 'editor.scene3dStillGroup',
+    items: [
+      { id: 'off', label: 'editor.scene3dPresetOff', tip: 'editor.scene3dPresetOffTip', previewTransform: 'none' },
+      { id: 'left', label: 'editor.scene3dPresetLeft', tip: 'editor.scene3dPresetLeftTip', previewTransform: 'perspective(70px) rotateY(22deg) rotateX(6deg) scale(0.88)' },
+      { id: 'right', label: 'editor.scene3dPresetRight', tip: 'editor.scene3dPresetRightTip', previewTransform: 'perspective(70px) rotateY(-22deg) rotateX(6deg) scale(0.88)' },
+      { id: 'isometric', label: 'editor.scene3dPresetIsometric', tip: 'editor.scene3dPresetIsometricTip', previewTransform: 'perspective(70px) rotateX(26deg) rotateY(-16deg) rotateZ(3deg) scale(0.86)' },
+    ],
   },
   {
-    id: 'orbit',
-    label: 'editor.scene3dPresetOrbit',
-    previewTransform: 'perspective(70px) rotateY(-16deg) rotateX(14deg) scale(0.86)',
-    animated: true,
-    animClass: 'anim-orbit',
+    label: 'editor.scene3dMovingGroup',
+    items: [
+      { id: 'cinema', label: 'editor.scene3dPresetCinema', tip: 'editor.scene3dMotionCinemaDesc', previewTransform: 'perspective(70px) rotateY(20deg) rotateX(8deg) scale(0.88)', animClass: 'anim-cinema' },
+      { id: 'orbit', label: 'editor.scene3dPresetOrbit', tip: 'editor.scene3dMotionOrbitDesc', previewTransform: 'perspective(70px) rotateY(-16deg) rotateX(14deg) scale(0.86)', animClass: 'anim-orbit' },
+      { id: 'swing', label: 'editor.scene3dPresetSwing', tip: 'editor.scene3dMotionSwingDesc', previewTransform: 'perspective(70px) rotateY(18deg) rotateX(7deg) scale(0.86)', animClass: 'anim-cinema' },
+      { id: 'intro', label: 'editor.scene3dPresetIntro', tip: 'editor.scene3dMotionIntroDesc', previewTransform: 'perspective(70px) rotateX(22deg) rotateY(18deg) scale(0.85)', animClass: 'anim-intro' },
+    ],
   },
-  {
-    id: 'intro',
-    label: 'editor.scene3dPresetIntro',
-    previewTransform: 'perspective(70px) rotateX(22deg) rotateY(18deg) scale(0.85)',
-    animated: true,
-    animClass: 'anim-intro',
-  },
-  { id: 'left', label: 'editor.scene3dPresetLeft', previewTransform: 'perspective(70px) rotateY(22deg) rotateX(6deg) scale(0.88)' },
-  { id: 'right', label: 'editor.scene3dPresetRight', previewTransform: 'perspective(70px) rotateY(-22deg) rotateX(6deg) scale(0.88)' },
-]
-
-const motionModes: Array<{ id: Scene3DMotionMode; label: string; desc: string }> = [
-  { id: 'none', label: 'editor.scene3dMotionNone', desc: 'editor.scene3dMotionNoneDesc' },
-  { id: 'cinema', label: 'editor.scene3dMotionCinema', desc: 'editor.scene3dMotionCinemaDesc' },
-  { id: 'orbit', label: 'editor.scene3dMotionOrbit', desc: 'editor.scene3dMotionOrbitDesc' },
-  { id: 'swing', label: 'editor.scene3dMotionSwing', desc: 'editor.scene3dMotionSwingDesc' },
-  { id: 'intro', label: 'editor.scene3dMotionIntro', desc: 'editor.scene3dMotionIntroDesc' },
 ]
 
 const clipPoses: Array<{ id: Exclude<Scene3DClipPreset, 'custom'>; label: string }> = [
@@ -789,17 +763,6 @@ const clipPoses: Array<{ id: Exclude<Scene3DClipPreset, 'custom'>; label: string
 ]
 
 const currentMotion = computed<Scene3DMotionMode>(() => props.scene.motion ?? 'none')
-const activeMotionDesc = computed(() => motionModes.find(m => m.id === currentMotion.value)?.desc ?? 'editor.scene3dMotionNoneDesc')
-
-function selectMotion(mode: Scene3DMotionMode) {
-  emit('remember')
-  emit('update', {
-    enabled: true,
-    motion: mode,
-    preset: props.scene.preset === 'off' ? (mode === 'none' ? 'left' : 'custom') : props.scene.preset,
-  })
-}
-
 const presetBackdrops: Array<{ id: Scene3DBackdrop; label: string; preview: string }> = [
   { id: 'obsidian', label: 'editor.scene3dBackdropObsidian', preview: 'linear-gradient(135deg, #1a1b22, #090a0d)' },
   { id: 'midnight', label: 'editor.scene3dBackdropMidnight', preview: 'linear-gradient(135deg, #1e3a5f, #090d1a)' },
@@ -833,11 +796,7 @@ function buildStageBackdropPatch(patch: Partial<Scene3DSettings>): Partial<Scene
   if (!props.scene.enabled) {
     return {
       enabled: true,
-      preset: 'custom',
-      motion: 'none',
-      rotateX: 0,
-      rotateY: 0,
-      rotateZ: 0,
+      ...FLAT_STAGE_POSE,
       scale: Math.min(props.scene.scale || 0.88, 0.88),
       ...patch,
     }
@@ -876,11 +835,7 @@ function updateStageOffset(axis: 'offsetX' | 'offsetY', value: number) {
   if (!props.scene.enabled) {
     emit('update', {
       enabled: true,
-      preset: 'custom',
-      motion: 'none',
-      rotateX: 0,
-      rotateY: 0,
-      rotateZ: 0,
+      ...FLAT_STAGE_POSE,
       [axis]: value,
     })
     return
@@ -948,7 +903,7 @@ function updateStageOffset(axis: 'offsetX' | 'offsetY', value: number) {
 
 .scene3d-preset-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 
@@ -1111,26 +1066,32 @@ function updateStageOffset(axis: 'offsetX' | 'offsetY', value: number) {
   color: #f4f5fa;
   border-color: rgba(255, 255, 255, 0.14);
 }
-.scene3d-preset-card.active {
+.scene3d-preset-card.active,
+.scene3d-preset-card.active:hover:not(:disabled) {
   background: rgba(242, 154, 56, 0.14);
   border-color: rgba(242, 154, 56, 0.55);
   color: #ffe2ba;
   box-shadow: 0 0 0 1px rgba(242, 154, 56, 0.15);
 }
 
-.motion-badge {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #38bdf8;
-  box-shadow: 0 0 6px rgba(56, 189, 248, 0.65);
+.look-reset {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #a4a7b5;
+  font-size: 12px;
+  cursor: pointer;
 }
-.scene3d-preset-card.active .motion-badge {
-  background: #f29a38;
-  box-shadow: 0 0 6px rgba(242, 154, 56, 0.85);
+.look-reset:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffe2ba;
+}
+.look-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8b8e9d;
 }
 
 .scene3d-mini-stage {
@@ -1198,22 +1159,6 @@ function updateStageOffset(axis: 'offsetX' | 'offsetY', value: number) {
 }
 
 /* 运镜与模式分段条 */
-.motion-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  color: #b4b7c4;
-}
-.motion-desc {
-  font-size: 12px;
-  color: #7c7f8e;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .motion-pills {
   display: flex;
   gap: 2px;
