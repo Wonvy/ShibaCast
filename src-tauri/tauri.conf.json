@@ -1,6 +1,6 @@
 {
   "productName": "ShibaCast",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "identifier": "com.shibacast.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,10 +13,14 @@
     "windows": [
       {
         "title": "ShibaCast",
-        "width": 600,
-        "height": 800,
+        "width": 456,
+        "height": 356,
+        "minWidth": 380,
+        "minHeight": 310,
         "resizable": true,
         "fullscreen": false,
+        "decorations": false,
+        "shadow": true,
         "visible": false,
         "label": "main"
       },
@@ -75,6 +79,8 @@
         "height": 720,
         "resizable": true,
         "fullscreen": false,
+        "decorations": false,
+        "shadow": true,
         "visible": false,
         "label": "video-player",
         "url": "video-player.html"
@@ -98,7 +104,7 @@
       "open": true
     },
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ4RDYwNTY1MjdCOUU3QTgKUldTbzU3a25aUVhXU0Y1dkdTUmZ5TFppWDRheUZCZUp6ajM4SnR5YkFJUnI2SVptajY5RkhqU3oK",
       "endpoints": [
         "https://github.com/Wonvy/ShibaCast/releases/latest/download/latest.json"
       ],
@@ -122,6 +128,7 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": "",
       "nsis": {
+        "compression": "lzma",
         "languages": [
           "SimpChinese",
           "English"
@@ -129,7 +136,8 @@
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/nsis-header.bmp",
-        "sidebarImage": "installer/nsis-sidebar.bmp"
+        "sidebarImage": "installer/nsis-sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh"
       },
       "wix": {
         "language": "zh-CN",

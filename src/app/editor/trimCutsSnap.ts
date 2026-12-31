@@ -67,8 +67,14 @@ export function useTrimCutsSnap(context: TrimCutsSnapContext) {
   // 时间轴仍按源视频时间排布，剪掉的部分显示为阴影，预览和导出时跳过。
   const cuts = computed(() => project.value?.cuts || [])
   const segments = computed(() => keptSegments(duration.value, project.value?.trim, cuts.value))
-  const keptDuration = computed(() => segmentsDuration(segments.value))
-  const hasRemoved = computed(() => keptDuration.value < duration.value - 0.0005)
+  const activeSpeedClips = computed(() =>
+    project.value?.trackVisibility?.speed === false ? [] : (project.value?.speedClips ?? []),
+  )
+  const outroLen = computed(() =>
+    project.value?.outroCard?.enabled ? Math.max(0, project.value.outroCard.duration) : 0,
+  )
+  const keptDuration = computed(() => segmentsDuration(segments.value, activeSpeedClips.value, outroLen.value))
+  const hasRemoved = computed(() => segmentsDuration(segments.value) < duration.value - 0.0005)
   /** 被剪掉的各段（含开头和结尾），用来画阴影。 */
   const removedRanges = computed(() => {
     const gaps: Array<{ start: number; end: number }> = []
@@ -123,7 +129,7 @@ export function useTrimCutsSnap(context: TrimCutsSnapContext) {
     const points = [0, duration.value, time.value]
     if (includeTrim && trimmed.value) points.push(trimRange.value.start, trimRange.value.end)
     for (const cut of cuts.value) if (!exclude.has(cut.id)) points.push(cut.start, cut.end)
-    for (const clip of [...p.cameras, ...allAnnotations(p)]) if (!exclude.has(clip.id)) points.push(clip.start, clip.end)
+    for (const clip of [...p.cameras, ...(p.scene3dClips ?? []), ...(p.speedClips ?? []), ...allAnnotations(p)]) if (!exclude.has(clip.id)) points.push(clip.start, clip.end)
     for (const click of p.clicks) points.push(click.time)
     points.push(...context.keyTimes())
     return points.filter(point => Number.isFinite(point))

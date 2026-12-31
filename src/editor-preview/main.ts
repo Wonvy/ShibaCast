@@ -34,15 +34,21 @@ const keys = [
 ]
 let callback = 1
 const browserWindow = window as unknown as Record<string, unknown>
+browserWindow.__SHIBACAST_BROWSER_MOCK__ = true
 browserWindow.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
 browserWindow.__TAURI_INTERNALS__ = {
-  convertFileSrc: () => `${location.origin}/__debug-preview.mp4`,
+  convertFileSrc: (filePath: string) =>
+    /^(data:|blob:|https?:)/i.test(filePath) ? filePath : `${location.origin}/__debug-preview.mp4`,
   transformCallback: () => callback++, unregisterCallback() {},
   async invoke(command: string, args: Record<string, any> = {}) {
     if (command.startsWith('plugin:event|')) return 1
     if (command === 'load_editor_source') return { videoPath: sourcePath, width: 640, height: 360, duration: 5, fps: 30,
       cursorBaked: false, mouseEvents: copy(events), keyboardEvents: copy(keys), capture: null, audioTracks: 0 }
-    if (command === 'plugin:dialog|open') return args.options.title.includes('工程') ? projectPath : sourcePath
+    if (command === 'plugin:dialog|open') {
+      const exts: string[] = args.options?.filters?.[0]?.extensions ?? []
+      if (exts.includes('png')) return null
+      return args.options?.title?.includes('工程') ? projectPath : sourcePath
+    }
     if (command === 'plugin:dialog|save') {
       if (args.options.title.includes('导出')) throw new Error('浏览器预览不导出视频，请在桌面应用中导出。')
       return projectPath
@@ -56,10 +62,7 @@ browserWindow.__TAURI_INTERNALS__ = {
     throw new Error('此功能需要在 ShibaCast 桌面应用中使用。')
   },
 }
-createApp({ render: () => h('div', { class: 'preview-shell' }, [
-  h('div', { class: 'preview-banner', title: '浏览器界面预览，使用示例录屏。更改保存在此浏览器；实际录屏和导出请使用桌面应用。' }, '界面预览 · 示例录屏'),
-  h(RecordingEditor, { videoPath: sourcePath }),
-]) }).mount('#app')
+createApp({ render: () => h(RecordingEditor, { videoPath: sourcePath }) }).mount('#app')
 const style = document.createElement('style')
-style.textContent = 'html,body,#app{margin:0;width:100%;height:100%;overflow:hidden}.preview-shell{height:100%;display:flex;flex-direction:column}.preview-banner{padding:5px 12px;background:#293747;color:#b6cde6;font:12px/1.5 "Segoe UI",sans-serif;flex-shrink:0}.preview-shell>.recording-editor{flex:1;min-height:0;height:auto}'
+style.textContent = 'html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0b0e}'
 document.head.append(style)

@@ -1,90 +1,127 @@
 @import './shared/ui/controls.css';
 :root {
-  /* ShibaCast 设计规范：深色中性底 + 柴犬橙主色；红色只用于“录制”。 */
-  --bg-primary: #121114;
-  --bg-secondary: #19181c;
-  --bg-tertiary: #222126;
-  --bg-elevated: #2a292f;
-  --text-primary: #f5f3f0;
-  --text-secondary: #a09c98;
-  --text-tertiary: #716d6a;
+  /* ShibaCast 极简视觉规范：克制的深色微灰中性底 + 低噪度细线边框 + 点睛暖橙与录制红 */
+  --bg-primary: #0d0d10;
+  --bg-secondary: #141418;
+  --bg-tertiary: #1b1b20;
+  --bg-elevated: #232329;
+  --text-primary: #f3f3f6;
+  --text-secondary: #9696a0;
+  --text-tertiary: #64646e;
   --accent: #f29a38;
   --accent-rgb: 242, 154, 56;
-  --accent-hover: #ffae52;
-  --accent-light: rgba(242, 154, 56, 0.13);
-  /* 放在主色背景上的文字 */
-  --accent-contrast: #24160a;
-  --record: #ff4d4f;
-  --record-hover: #ff6668;
-  --record-rgb: 255, 77, 79;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.14);
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --success: #4caf50;
-  --warning: #ff9800;
-  --error: #f44336;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --accent-hover: #ffac4d;
+  --accent-light: rgba(242, 154, 56, 0.11);
+  --accent-contrast: #1a1106;
+  --record: #ef4444;
+  --record-hover: #f85a5a;
+  --record-rgb: 239, 68, 68;
+  --border: rgba(255, 255, 255, 0.065);
+  --border-hover: rgba(255, 255, 255, 0.13);
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
-/* 亮色主题：只覆盖颜色。主窗口通过 <html data-theme="light"> 启用（见 shared/theme.ts）。 */
+/* 亮色极简主题 */
 :root[data-theme="light"] {
-  --bg-primary: #f5f3f0;
+  --bg-primary: #f7f7f8;
   --bg-secondary: #ffffff;
-  --bg-tertiary: #f1eeea;
+  --bg-tertiary: #f0f0f3;
   --bg-elevated: #ffffff;
-  --text-primary: #211d1a;
-  --text-secondary: #6a635d;
-  --text-tertiary: #9a928b;
-  --accent: #e07f1c;
-  --accent-rgb: 224, 127, 28;
-  --accent-hover: #c96f14;
-  --accent-light: rgba(224, 127, 28, 0.12);
+  --text-primary: #18181b;
+  --text-secondary: #62626c;
+  --text-tertiary: #94949e;
+  --accent: #d97706;
+  --accent-rgb: 217, 119, 6;
+  --accent-hover: #b45309;
+  --accent-light: rgba(217, 119, 6, 0.1);
   --accent-contrast: #ffffff;
-  --record: #e5383b;
-  --record-hover: #d22f32;
-  --record-rgb: 229, 56, 59;
-  --border: rgba(30, 20, 10, 0.1);
-  --border-hover: rgba(30, 20, 10, 0.2);
-  --shadow-sm: 0 1px 2px rgba(60, 40, 20, 0.1);
-  --shadow-md: 0 4px 12px rgba(60, 40, 20, 0.12);
-  --shadow-lg: 0 8px 24px rgba(60, 40, 20, 0.16);
+  --record: #dc2626;
+  --record-hover: #b91c1c;
+  --record-rgb: 220, 38, 38;
+  --border: rgba(0, 0, 0, 0.07);
+  --border-hover: rgba(0, 0, 0, 0.14);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.12);
   color-scheme: light;
 }
 :root[data-theme="dark"] { color-scheme: dark; }
 
-/* 下面这些地方的颜色在组件里是按深色写死的，亮色主题下单独给出对应的浅色。 */
-:root[data-theme="light"] .setup-guide { background: #fff4e0; border-bottom-color: #f0d9ac; color: #6b4a12; }
-:root[data-theme="light"] .setup-guide .setup-item { background: rgba(255, 255, 255, 0.7); }
-:root[data-theme="light"] .setup-guide .setup-name { color: #4a3208; }
+:root[data-theme="light"] .setup-guide { background: #fff8eb; border-bottom-color: #f3dfb8; color: #6b4a12; }
+:root[data-theme="light"] .setup-guide .setup-item { background: rgba(255, 255, 255, 0.78); }
+:root[data-theme="light"] .setup-guide .setup-name { color: #3f2b06; }
 :root[data-theme="light"] .setup-guide .setup-hint,
 :root[data-theme="light"] .setup-guide .setup-footer { color: #7a5a1e; }
 :root[data-theme="light"] .setup-guide .link,
 :root[data-theme="light"] .setup-guide .action.secondary { color: #a8640a; border-color: #dcb776; }
-:root[data-theme="light"] .setup-guide .action:not(.secondary) { background: #e07f1c; color: #ffffff; }
-:root[data-theme="light"] .main-view .recording-status { background: #ffe9ea; color: #a3262a; }
+:root[data-theme="light"] .setup-guide .action:not(.secondary) { background: #d97706; color: #ffffff; }
+:root[data-theme="light"] .main-view .recording-status { background: #fef2f2; color: #b91c1c; }
 :root[data-theme="light"] .main-view .editor-status { background: #f3eefe; color: #5a44a8; }
 :root[data-theme="light"] .main-view .editor-status button { background: #ffffff; color: #5a44a8; border-color: #cdbef5; }
-/* 下拉框等通用控件默认是深色外观；亮色主题下改成浅色（内嵌的编辑器除外，它始终是深色）。 */
 :root[data-theme="light"] body select:not(.recording-editor select) {
-  color-scheme: light; background-color: #ffffff; color: #211d1a; border-color: rgba(30, 20, 10, 0.18);
+  color-scheme: light;
+  background-color: #ffffff;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2362626c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(245, 245, 248, 0.6) 100%);
+  color: #18181b;
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(0, 0, 0, 0.05);
 }
-:root[data-theme="light"] body select:not(.recording-editor select):hover { background-color: #faf8f5; border-color: rgba(30, 20, 10, 0.3); }
-:root[data-theme="light"] body select:not(.recording-editor select) option { background: #ffffff; color: #211d1a; }
-:root[data-theme="light"] * { scrollbar-color: #c9c2ba transparent; }
-:root[data-theme="light"] *::-webkit-scrollbar-thumb { background-color: #c9c2ba; }
+:root[data-theme="light"] body select:not(.recording-editor select):hover:not(:disabled) {
+  background-color: #fafafa;
+  border-color: rgba(217, 119, 6, 0.48);
+}
+:root[data-theme="light"] body select:not(.recording-editor select) option { background: #ffffff; color: #18181b; }
+@supports (appearance: base-select) {
+  :root[data-theme="light"] body select:not(.recording-editor select) {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(245, 245, 248, 0.6) 100%);
+  }
+  :root[data-theme="light"] body select:not(.recording-editor select)::picker-icon {
+    background-color: rgba(0, 0, 0, 0.05);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  :root[data-theme="light"] body select:not(.recording-editor select):open::picker-icon {
+    background-color: rgba(217, 119, 6, 0.14);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23d97706' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  :root[data-theme="light"] body select:not(.recording-editor select)::picker(select) {
+    color-scheme: light;
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+  }
+  :root[data-theme="light"] body select:not(.recording-editor select) option:hover,
+  :root[data-theme="light"] body select:not(.recording-editor select) option:focus-visible {
+    background: rgba(0, 0, 0, 0.05);
+    color: #18181b;
+  }
+  :root[data-theme="light"] body select:not(.recording-editor select) option:checked {
+    background: rgba(217, 119, 6, 0.12);
+    color: #9a3412;
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  :root[data-theme="light"] * { scrollbar-color: #d4d4d8 transparent; }
+}
+:root[data-theme="light"] *::-webkit-scrollbar-thumb { background-color: #d4d4d8; }
 
 body {
   margin: 0;
   padding: 0;
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
   font-weight: 400;
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-

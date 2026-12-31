@@ -218,7 +218,7 @@ pub fn list_presets(app_handle: Option<&tauri::AppHandle>) -> Result<Vec<Preset>
 
     log::debug!("从目录加载预设: {}", presets_dir.display());
     
-    let mut presets = Vec::new();
+    let mut presets: Vec<Preset> = Vec::new();
     for entry in fs::read_dir(&presets_dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -226,7 +226,13 @@ pub fn list_presets(app_handle: Option<&tauri::AppHandle>) -> Result<Vec<Preset>
             match Preset::load_from_file(&path) {
                 Ok(preset) => {
                     log::debug!("成功加载预设: {} ({})", preset.name, preset.preset_id);
-                    presets.push(preset);
+                    if let Some(existing) = presets.iter_mut().find(|p| p.preset_id == preset.preset_id) {
+                        if preset.mappings.len() > existing.mappings.len() {
+                            *existing = preset;
+                        }
+                    } else {
+                        presets.push(preset);
+                    }
                 }
                 Err(e) => {
                     log::warn!("加载预设文件失败 {}: {}", path.display(), e);

@@ -99,6 +99,12 @@ function drawSample(element: unknown, preset: LayerPreset) {
     else if (sample.shape === 'badge') { sample.width = 0.5 * height / width; sample.height = 0.5 }
     else { sample.width = Math.sign(sample.width || 1) * 0.5; sample.height = sample.height === 0 ? 0 : Math.sign(sample.height || 1) * (sample.shape === 'ellipse' ? 0.62 : 0.5); sample.strokeWidth = (sample.strokeWidth ?? 4) * (1920 / element.width) * 0.45 }
     if (sample.shape === 'spotlight') { ctx.fillStyle = '#5a6478'; ctx.fillRect(0, 0, element.width, element.height) }
+    if (sample.shape === 'card') {
+      ctx.fillStyle = '#dbeafe'; ctx.fillRect(0, 0, element.width, element.height)
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(element.width * 0.1, element.height * 0.16, element.width * 0.8, element.height * 0.68)
+      ctx.fillStyle = '#334155'
+      for (let row = 0; row < 3; row++) ctx.fillRect(element.width * 0.16, element.height * (0.25 + row * 0.18), element.width * (0.64 - row * 0.12), element.height * 0.08)
+    }
     if (sample.shape === 'blur' || sample.shape === 'mosaic') {
       // 打码的示例：先画几行“文字”，再把中间打上码
       ctx.fillStyle = '#c9ced8'
@@ -110,36 +116,37 @@ function drawSample(element: unknown, preset: LayerPreset) {
 </script>
 
 <style scoped>
-.media-panel { display: flex; flex-direction: column; gap: 6px; padding: 10px; overflow-y: auto; min-height: 0; flex: 1; }
-h4 { margin: 6px 2px 0; font-size: 12px; font-weight: 600; color: #7d7d87; }
+.media-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; }
+h4 { margin: 6px 2px 0; font-size: 12px; font-weight: 600; color: var(--ed-muted, #868999); }
 h4:first-child { margin-top: 0; }
-.media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.media-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; padding: 4px; border: 0; border-radius: 6px; background: #1b1a1f; color: #b4b4bc; font-size: 12px; cursor: pointer; text-align: left; }
-button.media-card:hover:not(:disabled), .media-card .asset-add:hover:not(:disabled) { background: #2a2930; color: #fff; }
-.media-card:disabled { opacity: .5; cursor: default; }
-.media-card canvas { display: block; width: 100%; height: 56px; border-radius: 4px; background: #121116; pointer-events: none; }
+.media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.media-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; padding: 5px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); border-radius: 8px; background: var(--ed-surface, #17171f); color: var(--ed-text-soft, #b4b7c4); font-size: 12px; cursor: pointer; text-align: left; transition: border-color .14s ease, background .14s ease, color .14s ease; }
+button.media-card:hover:not(:disabled), .media-card .asset-add:hover:not(:disabled) { background: var(--ed-surface-hover, #1f1f29); border-color: rgba(242, 154, 56, 0.36); color: #fff; }
+.media-card:disabled { opacity: .45; cursor: default; }
+.media-card canvas { display: block; width: 100%; height: 56px; border-radius: 5px; background: var(--ed-well, #0d0d12); pointer-events: none; }
 .media-card span { padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-card.source, .media-card.import { align-items: center; justify-content: center; min-height: 82px; text-align: center; }
-.media-card.source { cursor: default; color: #8acdbb; }
-.media-card.import { border: 1px dashed #4a4950; background: transparent; }
+.media-card.source { cursor: default; color: #8acdbb; background: rgba(138, 205, 187, 0.06); border-color: rgba(138, 205, 187, 0.2); }
+.media-card.import { border: 1px dashed rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.015); }
+.media-card.import:hover:not(:disabled) { border-color: rgba(242, 154, 56, 0.5); background: rgba(242, 154, 56, 0.06); color: #ffe2ba; }
 .media-card.asset { padding: 0; }
-.media-card .asset-add { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; text-align: left; min-width: 0; }
-.media-card .asset-add img { display: block; width: 100%; height: 56px; object-fit: contain; border-radius: 4px; background: #121116; }
-.media-card .asset-remove { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #000a; color: #fff; cursor: pointer; }
-.media-card .asset-remove:hover { background: #b73e52; }
+.media-card .asset-add { display: flex; flex-direction: column; gap: 3px; padding: 5px; border: 0; border-radius: 7px; background: transparent; color: inherit; font-size: 12px; cursor: pointer; text-align: left; min-width: 0; }
+.media-card .asset-add img { display: block; width: 100%; height: 56px; object-fit: contain; border-radius: 5px; background: var(--ed-well, #0d0d12); }
+.media-card .asset-remove { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(10, 10, 14, 0.8); color: #e2e4ec; cursor: pointer; transition: background .12s ease; }
+.media-card .asset-remove:hover { background: #d14358; color: #fff; }
 .music-import { min-height: 56px; }
-.music-card { display: grid; gap: 4px; }
-.music-card fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.music-name, .music-loop { display: flex; align-items: center; gap: 6px; height: 32px; min-width: 0; padding: 0 10px; border-radius: 6px; background: #1b1a1f; color: #c9c9d0; font-size: 12px; }
+.music-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); border-radius: 9px; background: var(--ed-surface, #17171f); }
+.music-card fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.music-name, .music-loop { display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; padding: 0 10px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.06)); border-radius: 7px; background: var(--ed-well, #0e0e13); color: var(--ed-text, #d8dae4); font-size: 12px; }
 .music-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-name svg { flex-shrink: 0; color: #8acdbb; }
-.music-name button { display: grid; place-items: center; width: 18px; height: 18px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: #000a; color: #fff; cursor: pointer; }
-.music-name button:hover:not(:disabled) { background: #b73e52; }
-.music-loop { justify-content: space-between; color: #a5a5ae; }
-.music-loop input { appearance: none; -webkit-appearance: none; position: relative; width: 28px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 20px; background: #444; cursor: pointer; }
-.music-loop input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #b7b7bd; transition: transform .12s; }
-.music-loop input:checked { background: #f29a38; }
-.music-loop input:checked::after { transform: translateX(12px); background: #fff; }
-.music-card .parameter-bar { height: 32px; border-radius: 6px; }
-.media-note { margin: 4px 2px 0; color: #7d7d87; font-size: 12px; line-height: 1.5; }
+.music-name button { display: grid; place-items: center; width: 20px; height: 20px; min-height: 20px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.06); color: #d8dae4; cursor: pointer; }
+.music-name button:hover:not(:disabled) { background: #d14358; color: #fff; }
+.music-loop { justify-content: space-between; color: var(--ed-text-soft, #a6a9b8); }
+.music-loop input { appearance: none; -webkit-appearance: none; position: relative; width: 28px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 20px; background: #363642; cursor: pointer; transition: background .14s ease; }
+.music-loop input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c2c4d0; transition: transform .14s ease, background .14s ease; }
+.music-loop input:checked { background: var(--ed-accent, #f29a38); }
+.music-loop input:checked::after { transform: translateX(12px); background: #1a1106; }
+.music-card .parameter-bar { height: 34px; border-radius: 7px; }
+.media-note { margin: 2px 2px 0; color: var(--ed-muted, #7d8090); font-size: 12px; line-height: 1.55; }
 </style>

@@ -32,6 +32,11 @@
         <ParameterBar :label="t('layer.dim')" :range-label="t('layer.spotlightDim')" unit="%" :model-value="Math.round((clip.fillOpacity ?? 0.6) * 100)" min="10" max="95" step="5" @focus="emit('remember')" @update:model-value="clip.fillOpacity = $event / 100" />
         <label class="row"><span>{{ t('layer.round') }}</span><input type="checkbox" :checked="(clip.radius ?? 0) >= 100" @pointerdown="emit('remember')" @change="clip.radius = ($event.target as HTMLInputElement).checked ? 100 : 12"></label>
       </template>
+      <template v-else-if="clip.shape === 'card'">
+        <ParameterBar :label="t('layer.cardZoom')" unit="%" :model-value="Math.round((clip.zoom ?? 1.28) * 100)" min="105" max="220" step="5" @focus="emit('remember')" @update:model-value="clip.zoom = $event / 100" />
+        <ParameterBar :label="t('layer.cardBlur')" unit="px" :model-value="Math.round(clip.blur ?? 18)" min="4" max="48" step="1" @focus="emit('remember')" @update:model-value="clip.blur = $event" />
+        <ParameterBar :label="t('layer.radius')" :range-label="t('layer.cornerRadius')" unit="%" :model-value="clip.radius ?? 26" min="0" max="100" step="1" @focus="emit('remember')" @update:model-value="clip.radius = $event" />
+      </template>
       <template v-else-if="clip.shape === 'badge'">
         <label class="row"><span>{{ t('layer.badgeText') }}</span><input class="short" type="text" maxlength="3" v-model="clip.text" :aria-label="t('layer.badgeText')" @focus="emit('remember')"></label>
         <div class="pair">
@@ -111,7 +116,7 @@ const alignButtons: Array<{ mode: AlignMode; label: string; icon: unknown; spaci
 
 const kind = computed(() => props.clip.kind ?? 'text')
 /** 不能旋转的类型：聚光灯、模糊、马赛克 */
-const flat = computed(() => kind.value === 'shape' && ['spotlight', 'blur', 'mosaic'].includes(props.clip.shape ?? ''))
+const flat = computed(() => kind.value === 'shape' && ['spotlight', 'card', 'blur', 'mosaic'].includes(props.clip.shape ?? ''))
 const highlight = computed(() => props.clip.shape === 'highlight')
 const fillOn = computed(() => props.clip.fill === undefined ? highlight.value : props.clip.fill !== '')
 const strokeOn = computed(() => props.clip.stroke === undefined ? highlight.value || !fillOn.value : props.clip.stroke !== '')
@@ -135,31 +140,34 @@ function setAnimation(key: 'in' | 'out' | 'duration', value: ClipAnimationName |
 </script>
 
 <style scoped>
-.layer-inspector { display: grid; grid-auto-rows: max-content; align-content: start; gap: 4px; min-width: 0; margin: 0; padding: 12px 10px 14px; border: 0; }
-h4 { margin: 12px 2px 2px; font-size: 12px; font-weight: 600; color: #7d7d87; letter-spacing: .02em; }
-h4:first-child { margin-top: 0; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; min-width: 0; margin: 0; padding: 0 10px; border-radius: 6px; background: #1b1a1f; color: #a5a5ae; font-size: 12px; box-sizing: border-box; }
+.layer-inspector { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 12px 10px 14px; border: 0; }
+h4 { margin: 10px 2px 2px; padding-top: 8px; border-top: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); font-size: 12px; font-weight: 600; color: var(--ed-muted, #868999); letter-spacing: .01em; }
+h4:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; min-width: 0; margin: 0; padding: 0 10px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); border-radius: 7px; background: var(--ed-control, #17171f); color: var(--ed-text-soft, #a6a9b8); font-size: 12px; box-sizing: border-box; transition: border-color .14s ease, background .14s ease; }
+.row:hover { border-color: var(--ed-border-strong, rgba(255, 255, 255, 0.12)); }
 .row > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .inline { display: flex; align-items: center; gap: 8px; }
-.parameter-bar { height: 32px; border-radius: 6px; }
-select { min-width: 0; max-width: 62%; height: 28px; padding: 0 22px 0 6px; border: 0; background-color: transparent; color: #e9e9ed; font-size: 12px; text-align: right; }
-input[type=color] { width: 28px; height: 20px; flex-shrink: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; }
+.parameter-bar { height: 34px; border-radius: 7px; }
+select { min-width: 0; max-width: 62%; height: 28px; justify-content: flex-end; gap: 6px; padding: 0 22px 0 6px; border: 0; background-color: transparent; color: var(--ed-text, #eef0f6); font-size: 12px; text-align: right; }
+select::picker-icon { margin-left: 0; }
+input[type=color] { width: 26px; height: 18px; flex-shrink: 0; padding: 0; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 4px; background: transparent; cursor: pointer; }
 input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
-input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
-input[type=checkbox] { appearance: none; -webkit-appearance: none; position: relative; width: 28px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 20px; background: #444; cursor: pointer; }
-input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #b7b7bd; transition: transform .12s; }
-input[type=checkbox]:checked { background: #f29a38; }
-input[type=checkbox]:checked::after { transform: translateX(12px); background: #fff; }
-input.short { width: 64px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: #2b2a30; color: #e9e9ed; font-size: 12px; text-align: center; }
-textarea { width: 100%; min-height: 64px; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 6px; background: #1b1a1f; color: #e9e9ed; font: inherit; font-size: 12px; line-height: 1.5; resize: vertical; }
-textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 1px solid #739dce; outline-offset: -1px; }
-.note { margin: 0; padding: 3px 10px 5px; color: #7d7d87; font-size: 12px; line-height: 1.5; }
-.layer-inspector:disabled { opacity: .6; }
-.align-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 6px; background: #1b1a1f; }
-.align-row button { display: grid; place-items: center; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #a5a5ae; cursor: pointer; }
-.align-row button:hover:not(:disabled) { background: #2b2a30; color: #fff; }
-.align-row button:disabled { opacity: .35; cursor: default; }
-.save-preset { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; margin-top: 8px; border: 1px dashed #4a4950; border-radius: 6px; background: transparent; color: #b4b4bc; font-size: 12px; cursor: pointer; }
-.save-preset:hover:not(:disabled) { border-color: #f29a38; color: #fff; }
+input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+input[type=checkbox] { appearance: none; -webkit-appearance: none; position: relative; width: 28px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 20px; background: #363642; cursor: pointer; transition: background .14s ease; }
+input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c2c4d0; transition: transform .14s ease, background .14s ease; }
+input[type=checkbox]:checked { background: var(--ed-accent, #f29a38); }
+input[type=checkbox]:checked::after { transform: translateX(12px); background: #1a1106; }
+input.short { width: 64px; height: 24px; padding: 0 6px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.08)); border-radius: 5px; background: var(--ed-well, #0e0e13); color: var(--ed-text, #eef0f6); font-size: 12px; text-align: center; }
+textarea { width: 100%; min-height: 68px; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.07)); border-radius: 7px; background: var(--ed-control, #17171f); color: var(--ed-text, #eef0f6); font: inherit; font-size: 12px; line-height: 1.5; resize: vertical; transition: border-color .14s ease; }
+textarea:hover { border-color: var(--ed-border-strong, rgba(255, 255, 255, 0.13)); }
+textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 1.5px solid rgba(242, 154, 56, 0.65); outline-offset: -1px; }
+.note { margin: 0; padding: 3px 4px 5px; color: var(--ed-muted, #7f8290); font-size: 12px; line-height: 1.55; }
+.layer-inspector:disabled { opacity: .55; }
+.align-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 3px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); border-radius: 7px; background: var(--ed-well, #0e0e13); }
+.align-row button { display: grid; place-items: center; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text-soft, #a6a9b8); cursor: pointer; transition: background .12s ease, color .12s ease; }
+.align-row button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.align-row button:disabled { opacity: .32; cursor: default; }
+.save-preset { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; margin-top: 8px; border: 1px dashed rgba(255, 255, 255, 0.15); border-radius: 7px; background: rgba(255, 255, 255, 0.02); color: var(--ed-text-soft, #b4b7c4); font-size: 12px; font-weight: 500; cursor: pointer; transition: border-color .14s ease, color .14s ease, background .14s ease; }
+.save-preset:hover:not(:disabled) { border-color: rgba(242, 154, 56, 0.55); background: rgba(242, 154, 56, 0.08); color: #ffe2ba; }
 </style>

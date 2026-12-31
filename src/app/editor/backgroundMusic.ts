@@ -39,11 +39,18 @@ export function useBackgroundMusic(context: BackgroundMusicContext) {
   let player: HTMLAudioElement | null = null, playerPath = ''
   const stop = () => { if (player && !player.paused) player.pause() }
 
+  const activeSpeeds = () =>
+    project.value?.trackVisibility?.speed === false ? [] : (project.value?.speedClips ?? [])
+  const activeOutroLen = () =>
+    project.value?.outroCard?.enabled ? Math.max(0, project.value.outroCard.duration) : 0
+
   /** 让预览里的音乐跟上播放头：播放时一起放，暂停、导出时停下。 */
   function sync() {
     const music = project.value?.music
     if (!music || context.exporting.value || !context.playing.value) { stop(); return }
-    const total = segmentsDuration(context.segments.value), outputTime = sourceToOutputTime(context.segments.value, context.time.value)
+    const speeds = activeSpeeds()
+    const total = segmentsDuration(context.segments.value, speeds, activeOutroLen())
+    const outputTime = sourceToOutputTime(context.segments.value, context.time.value, speeds)
     const gain = musicGain(music, outputTime, total)
     if (outputTime >= musicPlayLength(music, total)) { stop(); return }
     if (!player || playerPath !== music.path) { stop(); player = new Audio(convertFileSrc(music.path)); player.preload = 'auto'; playerPath = music.path }
@@ -88,7 +95,7 @@ export function useBackgroundMusic(context: BackgroundMusicContext) {
   function musicForExport(): { path: string; volume: number; offset: number; fadeIn: number; fadeOut: number; loop: boolean; duration: number } | undefined {
     const music = project.value?.music
     if (!music || music.volume <= 0) return undefined
-    const duration = musicPlayLength(music, segmentsDuration(context.segments.value))
+    const duration = musicPlayLength(music, segmentsDuration(context.segments.value, activeSpeeds(), activeOutroLen()))
     return duration > 0 ? { path: music.path, volume: music.volume, offset: music.offset, fadeIn: music.fadeIn, fadeOut: music.fadeOut, loop: music.loop, duration } : undefined
   }
   return { importMusic, updateMusic, removeMusic, musicForExport, stopMusic: stop }

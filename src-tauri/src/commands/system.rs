@@ -162,7 +162,7 @@ pub fn open_releases_page() -> Result<(), String> {
 #[tauri::command]
 pub async fn get_setup_status(app: AppHandle) -> Result<SetupStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let tools = vec![probe_tool(&app, "ffmpeg"), probe_tool(&app, "ffprobe")];
+        let tools = vec![probe_tool(&app, "ffmpeg")];
         let permissions = permissions();
         let ready = tools.iter().all(|t| t.available) && permissions.iter().all(|p| p.granted);
         let audio = audio_support(&app, &tools);

@@ -1,42 +1,39 @@
 <template>
   <div class="key-display" :class="[`style-${displayStyle}`, { 'is-single-mode': maxDisplayCount === 1 }]">
-    <!-- 传统列表模式 -->
-    <template v-if="!displayStyle.startsWith('keyboard') && displayStyle !== 'custom'">
+    <!-- 预设胶囊 / 键帽列表模式 -->
+    <template v-if="!displayStyle.startsWith('keyboard') && !isCustomStyle(displayStyle)">
       <div class="key-stack">
-        <TransitionGroup 
+        <TransitionGroup
           :css="maxDisplayCount !== 1"
-          name="key" 
-          tag="div" 
-          class="key-container" 
+          name="key"
+          tag="div"
+          class="key-container"
           move-class="key-move"
         >
-          <div 
-            v-for="(key, index) in activeKeys" 
+          <div
+            v-for="(key, index) in activeKeys"
             :key="`${key.keys.join('-')}-${key.timestamp}`"
             v-show="!key.isExpired"
-            class="key-capsule"
-            :class="{ 
-              'has-label': key.label, 
-              'pulse': key.isNew,
-              'is-expired': key.isExpired,
-              [`style-${displayStyle}`]: true
-            }"
+            class="key-capsule kd-capsule"
+            :class="[
+              `kd-style-${displayStyle}`,
+              `style-${displayStyle}`,
+              {
+                'has-label': key.label,
+                'pulse': key.isNew,
+                'is-expired': key.isExpired,
+              },
+            ]"
             :style="{ opacity: getStackItemOpacity(index, activeKeys.length) }"
             @animationend="key.isNew = false"
           >
-            <div class="key-keys">
+            <div class="key-keys kd-keys">
               <template v-for="(k, i) in key.keys" :key="i">
-                <span 
-                  class="key-item"
-                  :class="`style-${displayStyle}`"
-                >
-                  {{ k }}
-                </span>
-                <span v-if="i < key.keys.length - 1" class="key-separator">+</span>
+                <span class="key-item kd-key">{{ k }}</span>
+                <span v-if="i < key.keys.length - 1" class="key-separator kd-sep">+</span>
               </template>
             </div>
-            <div v-if="key.label" class="key-label">{{ key.label }}</div>
-            <div class="key-glow" v-if="displayStyle === 'default'"></div>
+            <div v-if="key.label" class="key-label kd-label">{{ key.label }}</div>
           </div>
         </TransitionGroup>
       </div>
@@ -80,6 +77,7 @@
 
 <script setup lang="ts">
 import { t } from '@/shared/i18n'
+import '@/shared/ui/key-display-styles.css'
 import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
@@ -565,179 +563,16 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 .key-capsule {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center; /* 垂直居中内容 */
-  gap: 0.2rem;
-  padding: 0.6rem 1rem;
-  min-width: 140px;
   min-height: v-bind('itemMinHeightPx'); /* 关键：固定最小高度，防止上下跳动 */
-  box-sizing: border-box;
-  overflow: hidden;
+}
+.key-capsule.kd-style-minimal,
+.key-capsule.kd-style-spotlight {
+  min-height: 44px;
 }
 
 /* 超时条目：淡出但保留占位，避免列表下坠 */
 .is-expired {
   opacity: 0 !important;
-}
-
-.key-keys {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.1rem;
-  font-size: v-bind('fontSizePx');
-  font-weight: 600;
-  font-family: 'Courier New', monospace;
-}
-
-.key-item {
-  display: inline-block;
-  padding: 0.2rem 0.4rem;
-  border-radius: 4px;
-}
-
-.key-separator {
-  display: inline-block;
-  margin: 0 0.3rem;
-  font-weight: 500;
-  vertical-align: middle;
-}
-
-.key-label {
-  font-size: 0.85rem;
-  margin-top: 0.25rem;
-  opacity: 0.9;
-}
-
-/* --- 默认风格 (Default) --- */
-.style-default .key-capsule {
-  background: rgba(26, 26, 26, 0.95);
-  border: 2px solid var(--accent);
-  border-radius: 12px;
-}
-
-.style-default .key-item {
-  background: rgba(74, 158, 255, 0.15);
-  color: var(--accent);
-}
-
-.style-default .key-label {
-  color: var(--text-primary);
-}
-
-.style-default .key-separator {
-  color: rgba(74, 158, 255, 0.6);
-  margin: 0 0.1rem;
-}
-
-/* --- 3D 风格 --- */
-.style-3d .key-capsule {
-  background: linear-gradient(145deg, #2a2a2a, #1a1a1a);
-  border: none;
-  border-radius: 8px;
-  padding: 1rem;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 0 0 1px rgba(0, 0, 0, 0.3);
-}
-
-.style-3d .key-item {
-  display: inline-block;
-  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
-  border: 1px solid rgba(0, 0, 0, 0.3);
-  border-top-color: rgba(255, 255, 255, 0.1);
-  border-left-color: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 0.4rem 0.6rem;
-  box-shadow: 
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.2);
-  color: #e0e0e0;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-}
-
-.style-3d .key-separator {
-  color: rgba(255, 255, 255, 0.3);
-  margin: 0 0.2rem;
-}
-
-.style-3d .key-label {
-  color: #e0e0e0;
-  font-weight: 500;
-}
-
-/* --- 苹果风格 (Apple) --- */
-.style-apple .key-capsule {
-  background: rgba(255, 255, 255, 0.95);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 12px;
-}
-
-.style-apple .key-keys {
-  color: #1d1d1f;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
-}
-
-.style-apple .key-item {
-  display: inline-block;
-  background: rgba(0, 0, 0, 0.05);
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
-  border-radius: 6px;
-  padding: 0.35rem 0.55rem;
-  color: #1d1d1f;
-  font-weight: 500;
-  font-size: 0.9rem;
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.8);
-}
-
-.style-apple .key-separator {
-  color: rgba(0, 0, 0, 0.25);
-  margin: 0 0.2rem;
-}
-
-.style-apple .key-label {
-  color: #6e6e73;
-  font-size: 0.8rem;
-}
-
-/* --- 毛玻璃风格 (Glass) --- */
-.style-glass .key-capsule {
-  background: rgba(255, 255, 255, 0.12); 
-  backdrop-filter: blur(25px) saturate(200%);
-  -webkit-backdrop-filter: blur(25px) saturate(200%);
-  
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 12px;
-  box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.15),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-
-.style-glass .key-keys {
-  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-  color: #ffffff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-}
-
-.style-glass .key-item {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  color: #ffffff;
-  padding: 0 0.2rem;
-  font-weight: 600;
-}
-
-.style-glass .key-separator {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.style-glass .key-label {
-  color: rgba(255, 255, 255, 0.9);
-  font-weight: 500;
 }
 
 /* ==================== 虚拟键盘样式 ==================== */
@@ -782,13 +617,13 @@ watch(maxDisplayCount, (newCount) => {
 }
 
 .kb-key.active {
-  background: #a855f7; /* 修改为紫色 */
-  border-bottom-color: rgba(0, 0, 0, 0.5);
+  background: var(--accent, #f29a38);
+  border-bottom-color: rgba(0, 0, 0, 0.45);
   transform: translateY(1px);
 }
 
 .kb-key.active .kb-key-label {
-  color: white;
+  color: var(--accent-contrast, #1a1106);
 }
 
 /* 按键尺寸 */

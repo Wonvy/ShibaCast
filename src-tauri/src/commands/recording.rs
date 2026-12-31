@@ -136,13 +136,33 @@ pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(
     Ok(())
 }
 
-/// 把选区窗口裁剪成只剩 `rects` 这些矩形（物理像素，相对窗口内容区左上角）；空列表表示恢复成完整的矩形窗口。
+/// 把选区窗口裁剪成只剩 `rects` 这些矩形（物理像素，相对窗口内容区左上角），并把真实 DOM 交互热区同步给穿透控制器。
 ///
-/// 仅 Windows 有效。选区窗口是一块铺满桌面的透明窗口，透明依赖显卡合成；显卡合成偶尔失效时，
-/// 整块窗口会变成不透明的白色，盖住整个桌面。裁剪之后窗口只占边框和工具栏这些地方，
-/// 即使透明失效，发白的也只有这一圈，桌面其它位置不受影响、也照常能点。
+/// Windows 上同时调用 `SetWindowRgn` 裁剪窗口，防止显卡透明合成偶尔失效时整屏变白；
+/// 所有平台都会把换算成全局屏幕物理坐标的 `toolbar_rects` 与 `hit_rects` 存入 `RegionSelectorControllerState`，
+/// 让全局鼠标穿透控制器精确对齐前端居中胶囊工具栏，彻底解决“上方录屏工具条看得见点不到”的问题。
 #[tauri::command]
-pub fn set_region_selector_shape(app: AppHandle, rects: Vec<[i32; 4]>) -> Result<(), String> {
+pub fn set_region_selector_shape(
+    app: AppHandle,
+    controller: State<'_, RegionSelectorControllerState>,
+    rects: Vec<[i32; 4]>,
+    toolbar_rects: Option<Vec<[i32; 4]>>,
+    hit_rects: Option<Vec<[i32; 4]>>,
+    shaped: Option<bool>,
+) -> Result<(), String> {
+    let sanitize = |items: Vec<[i32; 4]>| -> Vec<[i32; 4]> {
+        items
+            .into_iter()
+            .filter(|[_, _, w, h]| *w > 0 && *h > 0 && *w <= 100_000 && *h <= 100_000)
+            .take(64)
+            .collect()
+    };
+    let rects = sanitize(rects);
+    let raw_toolbar = sanitize(toolbar_rects.unwrap_or_default());
+    let raw_hits = sanitize(hit_rects.unwrap_or_else(|| rects.clone()));
+
+    let mut client_screen_origin: Option<(i32, i32)> = None;
+
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -150,33 +170,55 @@ pub fn set_region_selector_shape(app: AppHandle, rects: Vec<[i32; 4]>) -> Result
         use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
         let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
         let hwnd = HWND(win.hwnd().map_err(|e| e.to_string())?.0 as _);
-        // 只接受合理的矩形；一个都没有时恢复完整窗口，宁可不裁剪也不能把窗口裁没了
-        let rects: Vec<[i32; 4]> = rects.into_iter().filter(|[_, _, w, h]| *w > 0 && *h > 0 && *w <= 100_000 && *h <= 100_000).take(64).collect();
+        let apply_shape = shaped.unwrap_or(true);
         unsafe {
-            if rects.is_empty() {
-                SetWindowRgn(hwnd, HRGN::default(), true);
-                return Ok(());
-            }
-            // 窗口区域的坐标相对整个窗口（含不可见边框），前端给的是相对内容区的：加上两者的差
             let mut window_rect = RECT::default();
             let mut client_origin = POINT::default();
-            if GetWindowRect(hwnd, &mut window_rect).is_err() || !ClientToScreen(hwnd, &mut client_origin).as_bool() {
+            let has_coords = GetWindowRect(hwnd, &mut window_rect).is_ok() && ClientToScreen(hwnd, &mut client_origin).as_bool();
+            if has_coords {
+                client_screen_origin = Some((client_origin.x, client_origin.y));
+            }
+            if !apply_shape || rects.is_empty() {
+                SetWindowRgn(hwnd, HRGN::default(), true);
+            } else if !has_coords {
                 SetWindowRgn(hwnd, HRGN::default(), true);
                 return Err("无法确定窗口坐标".into());
+            } else {
+                // 窗口区域的坐标相对整个窗口（含不可见边框），前端给的是相对内容区的：加上两者的差
+                let (dx, dy) = (client_origin.x - window_rect.left, client_origin.y - window_rect.top);
+                let region = CreateRectRgn(0, 0, 0, 0);
+                for &[x, y, w, h] in &rects {
+                    let part = CreateRectRgn(x + dx, y + dy, x + dx + w, y + dy + h);
+                    CombineRgn(region, region, part, RGN_OR);
+                    let _ = DeleteObject(part);
+                }
+                // 设置成功后区域归系统所有；失败时自己释放
+                if SetWindowRgn(hwnd, region, true) == 0 { let _ = DeleteObject(region); }
             }
-            let (dx, dy) = (client_origin.x - window_rect.left, client_origin.y - window_rect.top);
-            let region = CreateRectRgn(0, 0, 0, 0);
-            for [x, y, w, h] in rects {
-                let part = CreateRectRgn(x + dx, y + dy, x + dx + w, y + dy + h);
-                CombineRgn(region, region, part, RGN_OR);
-                let _ = DeleteObject(part);
-            }
-            // 设置成功后区域归系统所有；失败时自己释放
-            if SetWindowRgn(hwnd, region, true) == 0 { let _ = DeleteObject(region); }
         }
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (app, rects); }
+    {
+        let _ = shaped;
+        if let Some(win) = app.get_webview_window("region-selector") {
+            if let Ok(pos) = win.inner_position().or_else(|_| win.outer_position()) {
+                client_screen_origin = Some((pos.x, pos.y));
+            }
+        }
+    }
+
+    if let Some((ox, oy)) = client_screen_origin {
+        let to_global = |list: Vec<[i32; 4]>| -> Vec<[i32; 4]> {
+            list.into_iter().map(|[x, y, w, h]| [x + ox, y + oy, w, h]).collect()
+        };
+        if let Ok(mut guard) = controller.toolbar_hit_rects.lock() {
+            *guard = to_global(raw_toolbar);
+        }
+        if let Ok(mut guard) = controller.hit_rects.lock() {
+            *guard = to_global(raw_hits);
+        }
+        controller.force_refresh.store(true, Ordering::SeqCst);
+    }
     Ok(())
 }
 
@@ -208,6 +250,9 @@ fn macos_place_selector(win: &tauri::WebviewWindow, display: &crate::platform::m
 
 pub struct RegionSelectorControllerState {
     rect: Arc<Mutex<Option<RecordingRect>>>,
+    hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
+    toolbar_hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
+    force_refresh: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
     worker: Mutex<Option<thread::JoinHandle<()>>>,
@@ -217,11 +262,33 @@ impl RegionSelectorControllerState {
     pub fn new() -> Self {
         Self {
             rect: Arc::new(Mutex::new(None)),
+            hit_rects: Arc::new(Mutex::new(Vec::new())),
+            toolbar_hit_rects: Arc::new(Mutex::new(Vec::new())),
+            force_refresh: Arc::new(AtomicBool::new(true)),
             running: Arc::new(AtomicBool::new(false)),
             hook: Arc::new(Mutex::new(None)),
             worker: Mutex::new(None),
         }
     }
+}
+
+fn current_cursor_physical_pos() -> Option<(i32, i32)> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT::default();
+        if unsafe { GetCursorPos(&mut pt).is_ok() } {
+            return Some((pt.x, pt.y));
+        }
+    }
+    None
+}
+
+fn point_in_rects(mouse_x: i32, mouse_y: i32, rects: &[[i32; 4]], pad: i32) -> bool {
+    rects.iter().any(|&[x, y, w, h]| {
+        mouse_x >= x - pad && mouse_x <= x + w + pad && mouse_y >= y - pad && mouse_y <= y + h + pad
+    })
 }
 
 fn is_point_in_interactive_area(
@@ -230,13 +297,10 @@ fn is_point_in_interactive_area(
     mouse_y: i32,
     sf: f64,
     rect: &Option<RecordingRect>,
+    hit_rects: &[[i32; 4]],
+    toolbar_hit_rects: &[[i32; 4]],
 ) -> bool {
-    // 如果还没有选区，且我们现在禁止了拖拽创建，那么默认应该是全穿透
-    // 或者返回 true 以允许初始状态的操作。但根据用户需求，初始化已经有一个默认选区了。
-    let r = match rect {
-        Some(val) => val,
-        None => return false, 
-    };
+    let pad = (4.0 * sf).round() as i32;
 
     // While starting/stopping, also keep the captured surface pass-through.
     let recording = app.try_state::<RecordingState>().map(|state| {
@@ -246,12 +310,25 @@ fn is_point_in_interactive_area(
         }
     }).unwrap_or(false);
 
+    // 0) 优先使用前端实时测量的 DOM 工具栏与交互热区（像素级对齐居中胶囊工具栏与下拉菜单）
+    if !toolbar_hit_rects.is_empty() && point_in_rects(mouse_x, mouse_y, toolbar_hit_rects, pad) {
+        return true;
+    }
+    if !recording && !hit_rects.is_empty() {
+        return point_in_rects(mouse_x, mouse_y, hit_rects, pad);
+    }
+
+    let r = match rect {
+        Some(val) => val,
+        None => return false,
+    };
+
     let rx = r.x;
     let ry = r.y;
     let rw = r.width as i32;
     let rh = r.height as i32;
 
-    // 1) 获取虚拟桌面边界（多屏），用于工具栏边界夹紧/命中测试
+    // 1) 获取虚拟桌面边界（多屏），用于首帧未收到 DOM 热区前的兜底工具栏命中测试
     let mut min_x = 0;
     let mut min_y = 0;
     let mut max_x = 1920;
@@ -273,15 +350,12 @@ fn is_point_in_interactive_area(
         }
     }
 
-    // 2) 工具栏判定（物理像素，同步前端 RegionSelectorView.vue 的 toolbarStyle 逻辑）
-    // 前端：toolbarHeight=45, toolbarWidth=460, margin=8，并且“优先放到选区上方”
-    // 重要：工具栏内还有一个下拉弹层（max-height: 300px），需要根据位置决定向上还是向下。
-    let tb_h = (45.0 * sf) as i32;
-    let tb_w = (460.0 * sf) as i32;
-    let margin = (8.0 * sf) as i32;
-    let dropdown_h = if recording { 0 } else { (320.0 * sf) as i32 }; // 300 + 额外缓冲
+    // 2) 兜底工具栏判定（严格对齐前端 RegionSelectorView.vue 的水平居中 + 顶部优先逻辑）
+    let tb_h = (38.0 * sf) as i32;
+    let tb_w = ((if recording { 170.0 } else { 250.0 }) * sf) as i32;
+    let margin = (12.0 * sf) as i32;
+    let dropdown_h = if recording { 0 } else { (280.0 * sf) as i32 };
 
-    // 2.1) 垂直定位：优先上方；上方不足则下方；两边都不足则放到选区内部顶部
     let above_y = ry - tb_h - margin;
     let below_y = ry + rh + margin;
     let mut tb_y = if above_y >= min_y + margin {
@@ -289,32 +363,23 @@ fn is_point_in_interactive_area(
     } else if below_y + tb_h <= max_y - margin {
         below_y
     } else {
-        // 兜底：放到选区内部顶部
-        ry + margin
+        (ry + margin).max(min_y + margin)
     };
 
-    // 2.2) 水平定位：与前端一致，避免右侧溢出/左侧溢出时“看得见点不到”
-    let mut tb_x = rx;
-    if rx + tb_w > max_x - margin {
+    let mut tb_x = rx + (rw - tb_w) / 2;
+    if tb_x + tb_w > max_x - margin {
         tb_x = (max_x - margin) - tb_w;
-    } else if rx < min_x + margin {
+    }
+    if tb_x < min_x + margin {
         tb_x = min_x + margin;
     }
-    // 再做一次夹紧，防止异常值
-    if tb_x < min_x { tb_x = min_x; }
-    if tb_x + tb_w > max_x { tb_x = max_x - tb_w; }
     if tb_y < min_y { tb_y = min_y; }
     if tb_y + tb_h > max_y { tb_y = max_y - tb_h; }
 
-    // 2.3) 工具栏 + 下拉弹层命中区域（同步前端逻辑：上方空间不足则向下弹出，否则向上弹出）
     let is_dropdown_up = (tb_y - min_y) >= dropdown_h;
-    let mut hit_y0 = if is_dropdown_up { tb_y - dropdown_h } else { tb_y };
-    let mut hit_y1 = if is_dropdown_up { tb_y + tb_h } else { tb_y + tb_h + dropdown_h };
+    let hit_y0 = (if is_dropdown_up { tb_y - dropdown_h } else { tb_y }).max(min_y);
+    let hit_y1 = (if is_dropdown_up { tb_y + tb_h } else { tb_y + tb_h + dropdown_h }).min(max_y);
 
-    if hit_y0 < min_y { hit_y0 = min_y; }
-    if hit_y1 > max_y { hit_y1 = max_y; }
-
-    // 如果在工具栏/下拉范围内，必须交互
     if mouse_x >= tb_x - margin
         && mouse_x <= tb_x + tb_w + margin
         && mouse_y >= hit_y0 - margin
@@ -325,34 +390,27 @@ fn is_point_in_interactive_area(
 
     if recording { return false; }
 
-    // 3. 选区判定
-    let band = (8.0 * sf) as i32; // 边框感应宽度：从 25px 减小到 8px
-    let handle_size = (60.0 * sf) as i32; // 中心移动手柄
-    
-    // 判定是否在选区及边框范围内
+    // 3) 兜底选区边框与中心手柄判定
+    let band = (8.0 * sf) as i32;
+    let handle_size = (40.0 * sf) as i32;
     let is_in_outer_rect = mouse_x >= rx - band && mouse_x <= rx + rw + band && mouse_y >= ry - band && mouse_y <= ry + rh + band;
-    
     if is_in_outer_rect {
-        // 判定是否在内部孔洞（穿透区）
         let is_in_hole = mouse_x > rx + band && mouse_x < rx + rw - band && mouse_y > ry + band && mouse_y < ry + rh - band;
-        
         let cx = rx + rw / 2;
         let cy = ry + rh / 2;
-        let is_on_handle = mouse_x >= cx - handle_size / 2 && mouse_x <= cx + handle_size / 2 
-                        && mouse_y >= cy - handle_size / 2 && mouse_y <= cy + handle_size / 2;
-
+        let is_on_handle = mouse_x >= cx - handle_size / 2 && mouse_x <= cx + handle_size / 2
+            && mouse_y >= cy - handle_size / 2 && mouse_y <= cy + handle_size / 2;
         if is_in_hole && !is_on_handle {
-            return false; // 穿透
+            return false;
         }
-        return true; // 边框或手柄，响应交互
+        return true;
     }
 
-    // 4. 遮罩层判定
-    // 既然禁止了拖拽创建选区，遮罩层现在应该全部设为穿透，以便用户操作下层应用
     false
 }
 
 fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
+    state.force_refresh.store(true, Ordering::SeqCst);
     if state.running.swap(true, Ordering::SeqCst) { return Ok(()); }
     {
         let mut hook_guard = state.hook.lock().map_err(|_| "Lock error")?;
@@ -365,11 +423,15 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
 
     let running = state.running.clone();
     let rect_arc = state.rect.clone();
+    let hit_rects_arc = state.hit_rects.clone();
+    let toolbar_rects_arc = state.toolbar_hit_rects.clone();
+    let force_refresh = state.force_refresh.clone();
     let hook_arc = state.hook.clone();
 
     let worker = thread::spawn(move || {
         let mut locked = false;
         let mut last_ignore: Option<bool> = None;
+        let mut last_cursor: Option<(i32, i32)> = current_cursor_physical_pos();
         let mut sf = 1.0;
 
         while running.load(Ordering::SeqCst) {
@@ -377,36 +439,50 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
                 sf = win.scale_factor().unwrap_or(1.0);
             }
 
-            // 消耗掉队列中所有事件，只针对最新的坐标进行处理，消除延迟
             let mut latest_event = None;
             {
                 if let Ok(mut hook_guard) = hook_arc.lock() {
                     if let Some(ref mut h) = *hook_guard {
                         while let Ok(e) = h.receiver().try_recv() {
-                            // 状态机必须处理每一个点击事件以维持锁定状态
                             if matches!(e.event_type, MouseEventType::Click) && matches!(e.button, Some(MouseButton::Left)) {
                                 let r = rect_arc.lock().ok().and_then(|g| (*g).clone());
-                                if is_point_in_interactive_area(&app, e.x, e.y, sf, &r) { locked = true; }
+                                let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
+                                let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
+                                if is_point_in_interactive_area(&app, e.x, e.y, sf, &r, &hits, &tbs) {
+                                    locked = true;
+                                }
                             }
                             if matches!(e.event_type, MouseEventType::DragEnd) && matches!(e.button, Some(MouseButton::Left)) {
                                 locked = false;
                             }
+                            last_cursor = Some((e.x, e.y));
                             latest_event = Some(e);
                         }
                     }
                 }
             }
 
-            if let Some(e) = latest_event {
-                let r = rect_arc.lock().ok().and_then(|g| (*g).clone());
-                let is_over = is_point_in_interactive_area(&app, e.x, e.y, sf, &r);
-                let should_ignore = if locked { false } else { !is_over };
+            let forced = force_refresh.swap(false, Ordering::SeqCst);
+            if latest_event.is_some() || forced {
+                let cursor_pos = latest_event
+                    .as_ref()
+                    .map(|e| (e.x, e.y))
+                    .or_else(current_cursor_physical_pos)
+                    .or(last_cursor);
+                if let Some((cx, cy)) = cursor_pos {
+                    last_cursor = Some((cx, cy));
+                    let r = rect_arc.lock().ok().and_then(|g| (*g).clone());
+                    let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
+                    let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
+                    let is_over = is_point_in_interactive_area(&app, cx, cy, sf, &r, &hits, &tbs);
+                    let should_ignore = if locked { false } else { !is_over };
 
-                if last_ignore != Some(should_ignore) {
-                    if let Some(win) = app.get_webview_window("region-selector") {
-                        let _ = win.set_ignore_cursor_events(should_ignore);
+                    if forced || last_ignore != Some(should_ignore) {
+                        if let Some(win) = app.get_webview_window("region-selector") {
+                            let _ = win.set_ignore_cursor_events(should_ignore);
+                        }
+                        last_ignore = Some(should_ignore);
                     }
-                    last_ignore = Some(should_ignore);
                 }
             }
             thread::sleep(Duration::from_millis(10));
@@ -536,7 +612,15 @@ pub async fn stop_recording(app: AppHandle, state: State<'_, RecordingState>) ->
 }
 
 #[tauri::command]
-pub async fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>, String> { crate::platform::window_detector::create_window_detector().get_windows().map_err(|e| e.to_string()) }
+pub async fn get_windows() -> Result<Vec<crate::platform::window_detector::WindowInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::platform::window_detector::create_window_detector()
+            .get_windows()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[tauri::command]
 pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
@@ -714,14 +798,21 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
             }
         });
     }
-    // 需要键盘事件（Esc 等）时再聚焦
-    win.set_focus().ok();
+    // 主窗口可见且聚焦时不抢夺焦点，避免启动或切换模式时打断主面板点击
+    let main_focused = app
+        .get_webview_window("main")
+        .and_then(|m| m.is_focused().ok())
+        .unwrap_or(false);
+    if !main_focused {
+        win.set_focus().ok();
+    }
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
         if let Ok(hwnd) = win.hwnd() { unsafe { let _ = SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(hwnd.0 as _), WDA_EXCLUDEFROMCAPTURE); } }
     }
     start_region_selector_controller(app.clone(), controller.inner())?;
+    controller.force_refresh.store(true, Ordering::SeqCst);
     Ok(())
 }
 
@@ -796,6 +887,7 @@ pub async fn close_region_selector(
         }
     };
     if let Ok(mut g) = controller.rect.lock() { *g = Some(global_rect.clone()); }
+    controller.force_refresh.store(true, Ordering::SeqCst);
     if let Some(m) = app.get_webview_window("main") { m.emit("region-selected", RegionSelectedEvent { rect: global_rect }).map_err(|e| e.to_string())?; }
     Ok(())
 }

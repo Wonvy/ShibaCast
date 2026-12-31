@@ -6,7 +6,6 @@
     },
     "resources": {
       "../ffmpeg/bin/ffmpeg": "ffmpeg/bin/ffmpeg",
-      "../ffmpeg/bin/ffprobe": "ffmpeg/bin/ffprobe",
       "helpers/shibacast-system-audio": "helpers/shibacast-system-audio",
       "../presets/": "presets/"
     }

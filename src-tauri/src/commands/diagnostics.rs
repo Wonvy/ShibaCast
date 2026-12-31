@@ -146,7 +146,7 @@ fn build_report(app: &AppHandle, frontend: &str) -> String {
     for line in environment_lines() { let _ = writeln!(report, "{line}"); }
 
     let _ = writeln!(report, "\n== 工具 ==");
-    for name in ["ffmpeg", "ffprobe"] {
+    for name in ["ffmpeg"] {
         let path = crate::platform::ffmpeg::find_tool(app, name);
         let found = std::process::Command::new(&path).arg("-version").output().ok()
             .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(str::to_string));

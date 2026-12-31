@@ -63,7 +63,23 @@ export interface ActiveAppInfo {
   app_name: string
 }
 
-export type KeyDisplayStyle = 'default' | '3d' | 'apple' | 'glass' | 'keyboard-win' | 'keyboard-mac' | 'custom' | string
+export type KeyDisplayStyle =
+  | 'default'
+  | 'minimal'
+  | '3d'
+  | 'keycap-pbt'
+  | 'apple'
+  | 'glass'
+  | 'cyber-neon'
+  | 'aurora'
+  | 'terminal'
+  | 'editorial'
+  | 'spotlight'
+  | 'outline'
+  | 'keyboard-win'
+  | 'keyboard-mac'
+  | 'custom'
+  | string
 
 export interface CustomStyle {
   id: string

@@ -1,0 +1,1327 @@
+{
+  "preset_id": "keyshot",
+  "name": "KeyShot 快捷键",
+  "app_name": "keyshot.exe",
+  "app_icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23007AFF'%3E%3Cpath d='M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z'/%3E%3Cpath d='M12 2v20c5.16-1.26 9-6.45 9-12V7l-9-5z' fill='%23FFFFFF' opacity='0.3'/%3E%3C/svg%3E",
+  "exe_path": "keyshot.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+N",
+      "label": "新建场景",
+      "description": "创建一个新场景",
+      "action_id": null,
+      "tags": ["file", "new"]
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开",
+      "description": "打开现有文件",
+      "action_id": null,
+      "tags": ["file", "open"]
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "description": "保存当前场景",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "description": "将场景保存为新文件",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "导出",
+      "description": "导出当前场景",
+      "action_id": null,
+      "tags": ["file", "export"]
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "导入",
+      "description": "导入文件到场景",
+      "action_id": null,
+      "tags": ["file", "import"]
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "description": "撤销上一步操作",
+      "action_id": null,
+      "tags": ["edit", "undo"]
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "description": "重做刚才撤销的操作",
+      "action_id": null,
+      "tags": ["edit", "redo"]
+    },
+    {
+      "keys": "Delete",
+      "label": "删除",
+      "description": "删除选中对象",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "description": "选择所有对象",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Shift+A",
+      "label": "取消选择",
+      "description": "取消所有选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "R",
+      "label": "渲染",
+      "description": "开始渲染",
+      "action_id": null,
+      "tags": ["render", "start"]
+    },
+    {
+      "keys": "Shift+R",
+      "label": "渲染队列",
+      "description": "打开渲染队列",
+      "action_id": null,
+      "tags": ["render", "queue"]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "渲染设置",
+      "description": "打开渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "F5",
+      "label": "实时视图",
+      "description": "切换到实时视图",
+      "action_id": null,
+      "tags": ["view", "realtime"]
+    },
+    {
+      "keys": "F6",
+      "label": "材质视图",
+      "description": "切换到材质视图",
+      "action_id": null,
+      "tags": ["view", "material"]
+    },
+    {
+      "keys": "F7",
+      "label": "环境视图",
+      "description": "切换到环境视图",
+      "action_id": null,
+      "tags": ["view", "environment"]
+    },
+    {
+      "keys": "F8",
+      "label": "背景视图",
+      "description": "切换到背景视图",
+      "action_id": null,
+      "tags": ["view", "background"]
+    },
+    {
+      "keys": "F9",
+      "label": "几何视图",
+      "description": "切换到几何视图",
+      "action_id": null,
+      "tags": ["view", "geometry"]
+    },
+    {
+      "keys": "F10",
+      "label": "纹理视图",
+      "description": "切换到纹理视图",
+      "action_id": null,
+      "tags": ["view", "texture"]
+    },
+    {
+      "keys": "F11",
+      "label": "动画视图",
+      "description": "切换到动画视图",
+      "action_id": null,
+      "tags": ["view", "animation"]
+    },
+    {
+      "keys": "F12",
+      "label": "渲染视图",
+      "description": "切换到渲染视图",
+      "action_id": null,
+      "tags": ["view", "render"]
+    },
+    {
+      "keys": "1",
+      "label": "透视图",
+      "description": "切换到透视图",
+      "action_id": null,
+      "tags": ["view", "perspective"]
+    },
+    {
+      "keys": "2",
+      "label": "正交视图",
+      "description": "切换到正交视图",
+      "action_id": null,
+      "tags": ["view", "orthographic"]
+    },
+    {
+      "keys": "3",
+      "label": "等轴测视图",
+      "description": "切换到等轴测视图",
+      "action_id": null,
+      "tags": ["view", "isometric"]
+    },
+    {
+      "keys": "4",
+      "label": "顶视图",
+      "description": "切换到顶视图",
+      "action_id": null,
+      "tags": ["view", "top"]
+    },
+    {
+      "keys": "5",
+      "label": "底视图",
+      "description": "切换到底视图",
+      "action_id": null,
+      "tags": ["view", "bottom"]
+    },
+    {
+      "keys": "6",
+      "label": "前视图",
+      "description": "切换到前视图",
+      "action_id": null,
+      "tags": ["view", "front"]
+    },
+    {
+      "keys": "7",
+      "label": "后视图",
+      "description": "切换到后视图",
+      "action_id": null,
+      "tags": ["view", "back"]
+    },
+    {
+      "keys": "8",
+      "label": "左视图",
+      "description": "切换到左视图",
+      "action_id": null,
+      "tags": ["view", "left"]
+    },
+    {
+      "keys": "9",
+      "label": "右视图",
+      "description": "切换到右视图",
+      "action_id": null,
+      "tags": ["view", "right"]
+    },
+    {
+      "keys": "0",
+      "label": "适合窗口",
+      "description": "使场景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "H",
+      "label": "适合窗口",
+      "description": "使场景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Shift+H",
+      "label": "适合选择",
+      "description": "使选中对象适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Space",
+      "label": "播放/暂停动画",
+      "description": "播放或暂停动画",
+      "action_id": null,
+      "tags": ["animation", "playback"]
+    },
+    {
+      "keys": "Left",
+      "label": "上一帧",
+      "description": "移动到上一帧",
+      "action_id": null,
+      "tags": ["animation", "frame"]
+    },
+    {
+      "keys": "Right",
+      "label": "下一帧",
+      "description": "移动到下一帧",
+      "action_id": null,
+      "tags": ["animation", "frame"]
+    },
+    {
+      "keys": "Home",
+      "label": "第一帧",
+      "description": "跳转到第一帧",
+      "action_id": null,
+      "tags": ["animation", "frame"]
+    },
+    {
+      "keys": "End",
+      "label": "最后一帧",
+      "description": "跳转到最后一帧",
+      "action_id": null,
+      "tags": ["animation", "frame"]
+    },
+    {
+      "keys": "E",
+      "label": "环境",
+      "description": "打开环境库",
+      "action_id": null,
+      "tags": ["library", "environment"]
+    },
+    {
+      "keys": "M",
+      "label": "材质",
+      "description": "打开材质库",
+      "action_id": null,
+      "tags": ["library", "material"]
+    },
+    {
+      "keys": "B",
+      "label": "背景",
+      "description": "打开背景库",
+      "action_id": null,
+      "tags": ["library", "background"]
+    },
+    {
+      "keys": "T",
+      "label": "纹理",
+      "description": "打开纹理库",
+      "action_id": null,
+      "tags": ["library", "texture"]
+    },
+    {
+      "keys": "I",
+      "label": "IES",
+      "description": "打开IES灯光库",
+      "action_id": null,
+      "tags": ["library", "ies"]
+    },
+    {
+      "keys": "L",
+      "label": "HDRI编辑器",
+      "description": "打开HDRI编辑器",
+      "action_id": null,
+      "tags": ["edit", "hdri"]
+    },
+    {
+      "keys": "G",
+      "label": "几何编辑器",
+      "description": "打开几何编辑器",
+      "action_id": null,
+      "tags": ["edit", "geometry"]
+    },
+    {
+      "keys": "K",
+      "label": "相机",
+      "description": "打开相机设置",
+      "action_id": null,
+      "tags": ["camera", "settings"]
+    },
+    {
+      "keys": "C",
+      "label": "相机",
+      "description": "切换到相机工具",
+      "action_id": null,
+      "tags": ["tool", "camera"]
+    },
+    {
+      "keys": "V",
+      "label": "移动",
+      "description": "切换到移动工具",
+      "action_id": null,
+      "tags": ["tool", "move"]
+    },
+    {
+      "keys": "X",
+      "label": "旋转",
+      "description": "切换到旋转工具",
+      "action_id": null,
+      "tags": ["tool", "rotate"]
+    },
+    {
+      "keys": "Z",
+      "label": "缩放",
+      "description": "切换到缩放工具",
+      "action_id": null,
+      "tags": ["tool", "scale"]
+    },
+    {
+      "keys": "W",
+      "label": "移动",
+      "description": "切换到移动工具",
+      "action_id": null,
+      "tags": ["tool", "move"]
+    },
+    {
+      "keys": "Q",
+      "label": "旋转",
+      "description": "切换到旋转工具",
+      "action_id": null,
+      "tags": ["tool", "rotate"]
+    },
+    {
+      "keys": "S",
+      "label": "缩放",
+      "description": "切换到缩放工具",
+      "action_id": null,
+      "tags": ["tool", "scale"]
+    },
+    {
+      "keys": "A",
+      "label": "对齐",
+      "description": "切换到对齐工具",
+      "action_id": null,
+      "tags": ["tool", "align"]
+    },
+    {
+      "keys": "D",
+      "label": "测量",
+      "description": "切换到测量工具",
+      "action_id": null,
+      "tags": ["tool", "measure"]
+    },
+    {
+      "keys": "F",
+      "label": "适合",
+      "description": "切换到适合工具",
+      "action_id": null,
+      "tags": ["tool", "fit"]
+    },
+    {
+      "keys": "Ctrl+Plus",
+      "label": "放大",
+      "description": "放大视图",
+      "action_id": null,
+      "tags": ["view", "zoom"]
+    },
+    {
+      "keys": "Ctrl+Minus",
+      "label": "缩小",
+      "description": "缩小视图",
+      "action_id": null,
+      "tags": ["view", "zoom"]
+    },
+    {
+      "keys": "Ctrl+0",
+      "label": "适合窗口",
+      "description": "使场景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+1",
+      "label": "实际大小",
+      "description": "以100%大小显示",
+      "action_id": null,
+      "tags": ["view", "zoom"]
+    },
+    {
+      "keys": "Ctrl+2",
+      "label": "适合窗口",
+      "description": "使场景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+3",
+      "label": "适合选择",
+      "description": "使选中对象适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+4",
+      "label": "适合所有",
+      "description": "使所有对象适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+5",
+      "label": "适合几何",
+      "description": "使几何适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+6",
+      "label": "适合环境",
+      "description": "使环境适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+7",
+      "label": "适合背景",
+      "description": "使背景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+8",
+      "label": "适合纹理",
+      "description": "使纹理适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+9",
+      "label": "适合动画",
+      "description": "使动画适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Ctrl+Shift+R",
+      "label": "渲染设置",
+      "description": "打开渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "Ctrl+Shift+E",
+      "label": "导出设置",
+      "description": "打开导出设置",
+      "action_id": null,
+      "tags": ["file", "export"]
+    },
+    {
+      "keys": "Ctrl+Shift+I",
+      "label": "导入设置",
+      "description": "打开导入设置",
+      "action_id": null,
+      "tags": ["file", "import"]
+    },
+    {
+      "keys": "Ctrl+Shift+P",
+      "label": "首选项",
+      "description": "打开首选项",
+      "action_id": null,
+      "tags": ["settings", "preferences"]
+    },
+    {
+      "keys": "Ctrl+Shift+H",
+      "label": "帮助",
+      "description": "打开帮助",
+      "action_id": null,
+      "tags": ["help", "menu"]
+    },
+    {
+      "keys": "Ctrl+Shift+A",
+      "label": "关于",
+      "description": "显示关于信息",
+      "action_id": null,
+      "tags": ["help", "about"]
+    },
+    {
+      "keys": "Ctrl+Shift+T",
+      "label": "工具栏",
+      "description": "显示或隐藏工具栏",
+      "action_id": null,
+      "tags": ["view", "toolbar"]
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "库",
+      "description": "显示或隐藏库",
+      "action_id": null,
+      "tags": ["view", "library"]
+    },
+    {
+      "keys": "Ctrl+Shift+M",
+      "label": "材质",
+      "description": "显示或隐藏材质面板",
+      "action_id": null,
+      "tags": ["view", "material"]
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "几何",
+      "description": "显示或隐藏几何面板",
+      "action_id": null,
+      "tags": ["view", "geometry"]
+    },
+    {
+      "keys": "Ctrl+Shift+E",
+      "label": "环境",
+      "description": "显示或隐藏环境面板",
+      "action_id": null,
+      "tags": ["view", "environment"]
+    },
+    {
+      "keys": "Ctrl+Shift+B",
+      "label": "背景",
+      "description": "显示或隐藏背景面板",
+      "action_id": null,
+      "tags": ["view", "background"]
+    },
+    {
+      "keys": "Ctrl+Shift+T",
+      "label": "纹理",
+      "description": "显示或隐藏纹理面板",
+      "action_id": null,
+      "tags": ["view", "texture"]
+    },
+    {
+      "keys": "Ctrl+Shift+A",
+      "label": "动画",
+      "description": "显示或隐藏动画面板",
+      "action_id": null,
+      "tags": ["view", "animation"]
+    },
+    {
+      "keys": "Ctrl+Shift+R",
+      "label": "渲染",
+      "description": "显示或隐藏渲染面板",
+      "action_id": null,
+      "tags": ["view", "render"]
+    },
+    {
+      "keys": "Ctrl+Shift+C",
+      "label": "相机",
+      "description": "显示或隐藏相机面板",
+      "action_id": null,
+      "tags": ["view", "camera"]
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "灯光",
+      "description": "显示或隐藏灯光面板",
+      "action_id": null,
+      "tags": ["view", "light"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "场景",
+      "description": "显示或隐藏场景面板",
+      "action_id": null,
+      "tags": ["view", "scene"]
+    },
+    {
+      "keys": "Ctrl+Shift+P",
+      "label": "项目",
+      "description": "显示或隐藏项目面板",
+      "action_id": null,
+      "tags": ["view", "project"]
+    },
+    {
+      "keys": "Ctrl+Shift+O",
+      "label": "输出",
+      "description": "显示或隐藏输出面板",
+      "action_id": null,
+      "tags": ["view", "output"]
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "节点",
+      "description": "显示或隐藏节点面板",
+      "action_id": null,
+      "tags": ["view", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+U",
+      "label": "实用工具",
+      "description": "显示或隐藏实用工具面板",
+      "action_id": null,
+      "tags": ["view", "utility"]
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "视图",
+      "description": "显示或隐藏视图面板",
+      "action_id": null,
+      "tags": ["view", "view"]
+    },
+    {
+      "keys": "Ctrl+Shift+W",
+      "label": "窗口",
+      "description": "显示或隐藏窗口面板",
+      "action_id": null,
+      "tags": ["view", "window"]
+    },
+    {
+      "keys": "Ctrl+Shift+X",
+      "label": "扩展",
+      "description": "显示或隐藏扩展面板",
+      "action_id": null,
+      "tags": ["view", "extension"]
+    },
+    {
+      "keys": "Ctrl+Shift+Y",
+      "label": "系统",
+      "description": "显示或隐藏系统面板",
+      "action_id": null,
+      "tags": ["view", "system"]
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "缩放",
+      "description": "显示或隐藏缩放面板",
+      "action_id": null,
+      "tags": ["view", "zoom"]
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "材质编辑器",
+      "description": "打开材质编辑器",
+      "action_id": null,
+      "tags": ["edit", "material"]
+    },
+    {
+      "keys": "Ctrl+Shift+M",
+      "label": "材质图",
+      "description": "打开材质图编辑器",
+      "action_id": null,
+      "tags": ["edit", "material"]
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "新建材质",
+      "description": "创建新材质",
+      "action_id": null,
+      "tags": ["material", "new"]
+    },
+    {
+      "keys": "Ctrl+Shift+C",
+      "label": "复制材质",
+      "description": "复制当前材质",
+      "action_id": null,
+      "tags": ["material", "copy"]
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "粘贴材质",
+      "description": "粘贴材质到选中对象",
+      "action_id": null,
+      "tags": ["material", "paste"]
+    },
+    {
+      "keys": "Ctrl+Shift+D",
+      "label": "应用材质",
+      "description": "将材质应用到选中对象",
+      "action_id": null,
+      "tags": ["material", "apply"]
+    },
+    {
+      "keys": "Ctrl+Shift+F",
+      "label": "查找材质",
+      "description": "在场景中查找材质",
+      "action_id": null,
+      "tags": ["material", "search"]
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "材质组",
+      "description": "创建材质组",
+      "action_id": null,
+      "tags": ["material", "group"]
+    },
+    {
+      "keys": "Ctrl+Shift+H",
+      "label": "材质历史",
+      "description": "查看材质历史记录",
+      "action_id": null,
+      "tags": ["material", "history"]
+    },
+    {
+      "keys": "Ctrl+Shift+I",
+      "label": "材质信息",
+      "description": "显示材质信息",
+      "action_id": null,
+      "tags": ["material", "info"]
+    },
+    {
+      "keys": "Ctrl+Shift+J",
+      "label": "材质预设",
+      "description": "打开材质预设库",
+      "action_id": null,
+      "tags": ["material", "preset"]
+    },
+    {
+      "keys": "Ctrl+Shift+K",
+      "label": "材质库",
+      "description": "打开材质库",
+      "action_id": null,
+      "tags": ["material", "library"]
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "材质列表",
+      "description": "显示材质列表",
+      "action_id": null,
+      "tags": ["material", "list"]
+    },
+    {
+      "keys": "Ctrl+Shift+M",
+      "label": "材质管理器",
+      "description": "打开材质管理器",
+      "action_id": null,
+      "tags": ["material", "manager"]
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "新建节点",
+      "description": "创建新材质节点",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+O",
+      "label": "打开节点",
+      "description": "打开材质节点编辑器",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+P",
+      "label": "节点预设",
+      "description": "应用节点预设",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+Q",
+      "label": "节点连接",
+      "description": "连接材质节点",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+R",
+      "label": "重置节点",
+      "description": "重置材质节点",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "保存节点",
+      "description": "保存材质节点",
+      "action_id": null,
+      "tags": ["material", "node"]
+    },
+    {
+      "keys": "Ctrl+Shift+T",
+      "label": "纹理编辑",
+      "description": "打开纹理编辑器",
+      "action_id": null,
+      "tags": ["texture", "edit"]
+    },
+    {
+      "keys": "Ctrl+Shift+U",
+      "label": "UV编辑",
+      "description": "打开UV编辑器",
+      "action_id": null,
+      "tags": ["texture", "uv"]
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "视图设置",
+      "description": "打开视图设置",
+      "action_id": null,
+      "tags": ["view", "settings"]
+    },
+    {
+      "keys": "Ctrl+Shift+W",
+      "label": "窗口设置",
+      "description": "打开窗口设置",
+      "action_id": null,
+      "tags": ["window", "settings"]
+    },
+    {
+      "keys": "Ctrl+Shift+X",
+      "label": "导出设置",
+      "description": "打开导出设置对话框",
+      "action_id": null,
+      "tags": ["export", "settings"]
+    },
+    {
+      "keys": "Ctrl+Shift+Y",
+      "label": "导入设置",
+      "description": "打开导入设置对话框",
+      "action_id": null,
+      "tags": ["import", "settings"]
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "撤销历史",
+      "description": "查看撤销历史",
+      "action_id": null,
+      "tags": ["edit", "history"]
+    },
+    {
+      "keys": "Alt+R",
+      "label": "渲染模式",
+      "description": "切换渲染模式",
+      "action_id": null,
+      "tags": ["render", "mode"]
+    },
+    {
+      "keys": "Alt+Shift+R",
+      "label": "渲染质量",
+      "description": "切换渲染质量",
+      "action_id": null,
+      "tags": ["render", "quality"]
+    },
+    {
+      "keys": "Alt+E",
+      "label": "环境编辑",
+      "description": "编辑环境设置",
+      "action_id": null,
+      "tags": ["environment", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+E",
+      "label": "环境预设",
+      "description": "打开环境预设库",
+      "action_id": null,
+      "tags": ["environment", "preset"]
+    },
+    {
+      "keys": "Alt+C",
+      "label": "相机编辑",
+      "description": "编辑相机设置",
+      "action_id": null,
+      "tags": ["camera", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+C",
+      "label": "相机预设",
+      "description": "打开相机预设库",
+      "action_id": null,
+      "tags": ["camera", "preset"]
+    },
+    {
+      "keys": "Alt+B",
+      "label": "背景编辑",
+      "description": "编辑背景设置",
+      "action_id": null,
+      "tags": ["background", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+B",
+      "label": "背景预设",
+      "description": "打开背景预设库",
+      "action_id": null,
+      "tags": ["background", "preset"]
+    },
+    {
+      "keys": "Alt+T",
+      "label": "纹理编辑",
+      "description": "编辑纹理设置",
+      "action_id": null,
+      "tags": ["texture", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+T",
+      "label": "纹理预设",
+      "description": "打开纹理预设库",
+      "action_id": null,
+      "tags": ["texture", "preset"]
+    },
+    {
+      "keys": "Alt+A",
+      "label": "动画编辑",
+      "description": "编辑动画设置",
+      "action_id": null,
+      "tags": ["animation", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+A",
+      "label": "动画预设",
+      "description": "打开动画预设库",
+      "action_id": null,
+      "tags": ["animation", "preset"]
+    },
+    {
+      "keys": "Alt+G",
+      "label": "几何编辑",
+      "description": "编辑几何设置",
+      "action_id": null,
+      "tags": ["geometry", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+G",
+      "label": "几何预设",
+      "description": "打开几何预设库",
+      "action_id": null,
+      "tags": ["geometry", "preset"]
+    },
+    {
+      "keys": "Alt+L",
+      "label": "灯光编辑",
+      "description": "编辑灯光设置",
+      "action_id": null,
+      "tags": ["light", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+L",
+      "label": "灯光预设",
+      "description": "打开灯光预设库",
+      "action_id": null,
+      "tags": ["light", "preset"]
+    },
+    {
+      "keys": "Alt+M",
+      "label": "材质编辑",
+      "description": "编辑材质设置",
+      "action_id": null,
+      "tags": ["material", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+M",
+      "label": "材质预设",
+      "description": "打开材质预设库",
+      "action_id": null,
+      "tags": ["material", "preset"]
+    },
+    {
+      "keys": "Alt+V",
+      "label": "视图编辑",
+      "description": "编辑视图设置",
+      "action_id": null,
+      "tags": ["view", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+V",
+      "label": "视图预设",
+      "description": "打开视图预设库",
+      "action_id": null,
+      "tags": ["view", "preset"]
+    },
+    {
+      "keys": "Alt+W",
+      "label": "窗口编辑",
+      "description": "编辑窗口设置",
+      "action_id": null,
+      "tags": ["window", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+W",
+      "label": "窗口预设",
+      "description": "打开窗口预设库",
+      "action_id": null,
+      "tags": ["window", "preset"]
+    },
+    {
+      "keys": "Alt+X",
+      "label": "扩展编辑",
+      "description": "编辑扩展设置",
+      "action_id": null,
+      "tags": ["extension", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+X",
+      "label": "扩展预设",
+      "description": "打开扩展预设库",
+      "action_id": null,
+      "tags": ["extension", "preset"]
+    },
+    {
+      "keys": "Alt+Y",
+      "label": "系统编辑",
+      "description": "编辑系统设置",
+      "action_id": null,
+      "tags": ["system", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+Y",
+      "label": "系统预设",
+      "description": "打开系统预设库",
+      "action_id": null,
+      "tags": ["system", "preset"]
+    },
+    {
+      "keys": "Alt+Z",
+      "label": "缩放编辑",
+      "description": "编辑缩放设置",
+      "action_id": null,
+      "tags": ["zoom", "edit"]
+    },
+    {
+      "keys": "Alt+Shift+Z",
+      "label": "缩放预设",
+      "description": "打开缩放预设库",
+      "action_id": null,
+      "tags": ["zoom", "preset"]
+    },
+    {
+      "keys": "Shift+Space",
+      "label": "暂停动画",
+      "description": "暂停动画播放",
+      "action_id": null,
+      "tags": ["animation", "pause"]
+    },
+    {
+      "keys": "Ctrl+Space",
+      "label": "停止动画",
+      "description": "停止动画播放",
+      "action_id": null,
+      "tags": ["animation", "stop"]
+    },
+    {
+      "keys": "Shift+Left",
+      "label": "上一关键帧",
+      "description": "跳转到上一关键帧",
+      "action_id": null,
+      "tags": ["animation", "keyframe"]
+    },
+    {
+      "keys": "Shift+Right",
+      "label": "下一关键帧",
+      "description": "跳转到下一关键帧",
+      "action_id": null,
+      "tags": ["animation", "keyframe"]
+    },
+    {
+      "keys": "Shift+Home",
+      "label": "第一关键帧",
+      "description": "跳转到第一关键帧",
+      "action_id": null,
+      "tags": ["animation", "keyframe"]
+    },
+    {
+      "keys": "Shift+End",
+      "label": "最后关键帧",
+      "description": "跳转到最后关键帧",
+      "action_id": null,
+      "tags": ["animation", "keyframe"]
+    },
+    {
+      "keys": "Ctrl+Left",
+      "label": "上一场景",
+      "description": "切换到上一场景",
+      "action_id": null,
+      "tags": ["scene", "navigation"]
+    },
+    {
+      "keys": "Ctrl+Right",
+      "label": "下一场景",
+      "description": "切换到下一场景",
+      "action_id": null,
+      "tags": ["scene", "navigation"]
+    },
+    {
+      "keys": "Ctrl+Up",
+      "label": "上一相机",
+      "description": "切换到上一相机",
+      "action_id": null,
+      "tags": ["camera", "navigation"]
+    },
+    {
+      "keys": "Ctrl+Down",
+      "label": "下一相机",
+      "description": "切换到下一相机",
+      "action_id": null,
+      "tags": ["camera", "navigation"]
+    },
+    {
+      "keys": "Ctrl+Home",
+      "label": "第一场景",
+      "description": "跳转到第一场景",
+      "action_id": null,
+      "tags": ["scene", "navigation"]
+    },
+    {
+      "keys": "Ctrl+End",
+      "label": "最后场景",
+      "description": "跳转到最后场景",
+      "action_id": null,
+      "tags": ["scene", "navigation"]
+    },
+    {
+      "keys": "Ctrl+PageUp",
+      "label": "上一标签",
+      "description": "切换到上一标签",
+      "action_id": null,
+      "tags": ["tab", "navigation"]
+    },
+    {
+      "keys": "Ctrl+PageDown",
+      "label": "下一标签",
+      "description": "切换到下一标签",
+      "action_id": null,
+      "tags": ["tab", "navigation"]
+    },
+    {
+      "keys": "Ctrl+Shift+PageUp",
+      "label": "移动到上一标签",
+      "description": "将当前标签移动到上一位置",
+      "action_id": null,
+      "tags": ["tab", "move"]
+    },
+    {
+      "keys": "Ctrl+Shift+PageDown",
+      "label": "移动到下一标签",
+      "description": "将当前标签移动到下一位置",
+      "action_id": null,
+      "tags": ["tab", "move"]
+    },
+    {
+      "keys": "Ctrl+Shift+Home",
+      "label": "移动到第一标签",
+      "description": "将当前标签移动到第一位置",
+      "action_id": null,
+      "tags": ["tab", "move"]
+    },
+    {
+      "keys": "Ctrl+Shift+End",
+      "label": "移动到最后标签",
+      "description": "将当前标签移动到最后位置",
+      "action_id": null,
+      "tags": ["tab", "move"]
+    },
+    {
+      "keys": "Ctrl+Shift+Delete",
+      "label": "关闭标签",
+      "description": "关闭当前标签",
+      "action_id": null,
+      "tags": ["tab", "close"]
+    },
+    {
+      "keys": "Ctrl+Shift+Insert",
+      "label": "新建标签",
+      "description": "创建新标签",
+      "action_id": null,
+      "tags": ["tab", "new"]
+    },
+    {
+      "keys": "Ctrl+Shift+Backspace",
+      "label": "关闭所有标签",
+      "description": "关闭所有标签",
+      "action_id": null,
+      "tags": ["tab", "close"]
+    },
+    {
+      "keys": "Ctrl+Shift+Enter",
+      "label": "在新标签中打开",
+      "description": "在新标签中打开当前文件",
+      "action_id": null,
+      "tags": ["tab", "open"]
+    },
+    {
+      "keys": "Ctrl+Shift+Tab",
+      "label": "切换标签",
+      "description": "在标签之间切换",
+      "action_id": null,
+      "tags": ["tab", "switch"]
+    },
+    {
+      "keys": "Ctrl+Shift+Esc",
+      "label": "关闭应用",
+      "description": "关闭应用程序",
+      "action_id": null,
+      "tags": ["application", "close"]
+    },
+    {
+      "keys": "Ctrl+Shift+F1",
+      "label": "帮助",
+      "description": "打开帮助文档",
+      "action_id": null,
+      "tags": ["help", "documentation"]
+    },
+    {
+      "keys": "Ctrl+Shift+F2",
+      "label": "教程",
+      "description": "打开教程",
+      "action_id": null,
+      "tags": ["help", "tutorial"]
+    },
+    {
+      "keys": "Ctrl+Shift+F3",
+      "label": "快捷键",
+      "description": "显示快捷键列表",
+      "action_id": null,
+      "tags": ["help", "shortcuts"]
+    },
+    {
+      "keys": "Ctrl+Shift+F4",
+      "label": "关于",
+      "description": "显示关于信息",
+      "action_id": null,
+      "tags": ["help", "about"]
+    },
+    {
+      "keys": "Ctrl+Shift+F5",
+      "label": "更新",
+      "description": "检查更新",
+      "action_id": null,
+      "tags": ["help", "update"]
+    },
+    {
+      "keys": "Ctrl+Shift+F6",
+      "label": "反馈",
+      "description": "发送反馈",
+      "action_id": null,
+      "tags": ["help", "feedback"]
+    },
+    {
+      "keys": "Ctrl+Shift+F7",
+      "label": "报告问题",
+      "description": "报告问题",
+      "action_id": null,
+      "tags": ["help", "report"]
+    },
+    {
+      "keys": "Ctrl+Shift+F8",
+      "label": "社区",
+      "description": "打开社区论坛",
+      "action_id": null,
+      "tags": ["help", "community"]
+    },
+    {
+      "keys": "Ctrl+Shift+F9",
+      "label": "支持",
+      "description": "打开支持页面",
+      "action_id": null,
+      "tags": ["help", "support"]
+    },
+    {
+      "keys": "Ctrl+Shift+F10",
+      "label": "文档",
+      "description": "打开文档",
+      "action_id": null,
+      "tags": ["help", "documentation"]
+    },
+    {
+      "keys": "Ctrl+Shift+F11",
+      "label": "视频教程",
+      "description": "打开视频教程",
+      "action_id": null,
+      "tags": ["help", "tutorial"]
+    },
+    {
+      "keys": "Ctrl+Shift+F12",
+      "label": "在线帮助",
+      "description": "打开在线帮助",
+      "action_id": null,
+      "tags": ["help", "online"]
+    }
+  ]
+}
+

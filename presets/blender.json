@@ -1,0 +1,851 @@
+{
+  "preset_id": "blender",
+  "name": "Blender 快捷键",
+  "app_name": "blender.exe",
+  "app_icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23F5792A'%3E%3Cpath d='M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z'/%3E%3Cpath d='M12 2v20c5.16-1.26 9-6.45 9-12V7l-9-5z' fill='%23FFFFFF' opacity='0.2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23FFFFFF'/%3E%3C/svg%3E",
+  "exe_path": "blender.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+N",
+      "label": "新建文件",
+      "description": "创建一个新文件",
+      "action_id": null,
+      "tags": ["file", "new"]
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开",
+      "description": "打开现有文件",
+      "action_id": null,
+      "tags": ["file", "open"]
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "description": "保存当前文件",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "description": "将文件保存为新文件",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "description": "撤销上一步操作",
+      "action_id": null,
+      "tags": ["edit", "undo"]
+    },
+    {
+      "keys": "Ctrl+Shift+Z",
+      "label": "重做",
+      "description": "重做刚才撤销的操作",
+      "action_id": null,
+      "tags": ["edit", "redo"]
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "删除",
+      "description": "删除选中对象",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "X",
+      "label": "删除",
+      "description": "删除选中对象",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "Delete",
+      "label": "删除",
+      "description": "删除选中对象",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "copy"]
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "description": "粘贴剪贴板内容",
+      "action_id": null,
+      "tags": ["edit", "paste"]
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Shift+D",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "description": "选择所有对象",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Alt+A",
+      "label": "取消选择",
+      "description": "取消所有选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Tab",
+      "label": "编辑模式切换",
+      "description": "在对象模式和编辑模式之间切换",
+      "action_id": null,
+      "tags": ["mode", "toggle"]
+    },
+    {
+      "keys": "G",
+      "label": "移动",
+      "description": "移动选中对象",
+      "action_id": null,
+      "tags": ["transform", "move"]
+    },
+    {
+      "keys": "R",
+      "label": "旋转",
+      "description": "旋转选中对象",
+      "action_id": null,
+      "tags": ["transform", "rotate"]
+    },
+    {
+      "keys": "S",
+      "label": "缩放",
+      "description": "缩放选中对象",
+      "action_id": null,
+      "tags": ["transform", "scale"]
+    },
+    {
+      "keys": "E",
+      "label": "挤出",
+      "description": "挤出选中元素",
+      "action_id": null,
+      "tags": ["edit", "extrude"]
+    },
+    {
+      "keys": "F",
+      "label": "创建面",
+      "description": "创建面",
+      "action_id": null,
+      "tags": ["edit", "face"]
+    },
+    {
+      "keys": "K",
+      "label": "切刀工具",
+      "description": "切换到切刀工具",
+      "action_id": null,
+      "tags": ["tool", "knife"]
+    },
+    {
+      "keys": "B",
+      "label": "框选",
+      "description": "切换到框选工具",
+      "action_id": null,
+      "tags": ["tool", "select"]
+    },
+    {
+      "keys": "C",
+      "label": "圆形选择",
+      "description": "切换到圆形选择工具",
+      "action_id": null,
+      "tags": ["tool", "select"]
+    },
+    {
+      "keys": "L",
+      "label": "选择链接",
+      "description": "选择链接的元素",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "选择链接",
+      "description": "选择链接的对象",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "1",
+      "label": "顶点选择",
+      "description": "切换到顶点选择模式",
+      "action_id": null,
+      "tags": ["mode", "vertex"]
+    },
+    {
+      "keys": "2",
+      "label": "边选择",
+      "description": "切换到边选择模式",
+      "action_id": null,
+      "tags": ["mode", "edge"]
+    },
+    {
+      "keys": "3",
+      "label": "面选择",
+      "description": "切换到面选择模式",
+      "action_id": null,
+      "tags": ["mode", "face"]
+    },
+    {
+      "keys": "4",
+      "label": "线框模式",
+      "description": "切换到线框显示模式",
+      "action_id": null,
+      "tags": ["view", "wireframe"]
+    },
+    {
+      "keys": "5",
+      "label": "实体模式",
+      "description": "切换到实体显示模式",
+      "action_id": null,
+      "tags": ["view", "solid"]
+    },
+    {
+      "keys": "6",
+      "label": "材质预览",
+      "description": "切换到材质预览模式",
+      "action_id": null,
+      "tags": ["view", "material"]
+    },
+    {
+      "keys": "7",
+      "label": "渲染预览",
+      "description": "切换到渲染预览模式",
+      "action_id": null,
+      "tags": ["view", "rendered"]
+    },
+    {
+      "keys": "NumPad1",
+      "label": "前视图",
+      "description": "切换到前视图",
+      "action_id": null,
+      "tags": ["view", "front"]
+    },
+    {
+      "keys": "NumPad3",
+      "label": "右视图",
+      "description": "切换到右视图",
+      "action_id": null,
+      "tags": ["view", "right"]
+    },
+    {
+      "keys": "NumPad7",
+      "label": "顶视图",
+      "description": "切换到顶视图",
+      "action_id": null,
+      "tags": ["view", "top"]
+    },
+    {
+      "keys": "NumPad5",
+      "label": "正交/透视切换",
+      "description": "在正交视图和透视视图之间切换",
+      "action_id": null,
+      "tags": ["view", "toggle"]
+    },
+    {
+      "keys": "NumPad0",
+      "label": "摄像机视图",
+      "description": "切换到摄像机视图",
+      "action_id": null,
+      "tags": ["view", "camera"]
+    },
+    {
+      "keys": "NumPad.",
+      "label": "适合视图",
+      "description": "使选中对象适合视图",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Home",
+      "label": "适合所有",
+      "description": "使所有对象适合视图",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Z",
+      "label": "切换着色模式",
+      "description": "在着色模式之间切换",
+      "action_id": null,
+      "tags": ["view", "shade"]
+    },
+    {
+      "keys": "Alt+Z",
+      "label": "切换X射线",
+      "description": "切换X射线模式",
+      "action_id": null,
+      "tags": ["view", "xray"]
+    },
+    {
+      "keys": "Shift+Z",
+      "label": "切换线框",
+      "description": "切换线框显示",
+      "action_id": null,
+      "tags": ["view", "wireframe"]
+    },
+    {
+      "keys": "Ctrl+Space",
+      "label": "最大化区域",
+      "description": "最大化当前区域",
+      "action_id": null,
+      "tags": ["view", "maximize"]
+    },
+    {
+      "keys": "Space",
+      "label": "播放动画",
+      "description": "播放或暂停动画",
+      "action_id": null,
+      "tags": ["animation", "playback"]
+    },
+    {
+      "keys": "F12",
+      "label": "渲染",
+      "description": "渲染当前场景",
+      "action_id": null,
+      "tags": ["render", "image"]
+    },
+    {
+      "keys": "Ctrl+F12",
+      "label": "渲染动画",
+      "description": "渲染动画序列",
+      "action_id": null,
+      "tags": ["render", "animation"]
+    },
+    {
+      "keys": "F11",
+      "label": "渲染预览",
+      "description": "在图像编辑器中预览渲染",
+      "action_id": null,
+      "tags": ["render", "preview"]
+    },
+    {
+      "keys": "Shift+A",
+      "label": "添加菜单",
+      "description": "打开添加对象菜单",
+      "action_id": null,
+      "tags": ["object", "add"]
+    },
+    {
+      "keys": "M",
+      "label": "移动到集合",
+      "description": "将对象移动到集合",
+      "action_id": null,
+      "tags": ["object", "collection"]
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "合并",
+      "description": "合并选中对象",
+      "action_id": null,
+      "tags": ["object", "join"]
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "设置父级",
+      "description": "设置对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "Alt+P",
+      "label": "清除父级",
+      "description": "清除对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "Ctrl+Alt+P",
+      "label": "断开父级",
+      "description": "断开对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "H",
+      "label": "隐藏",
+      "description": "隐藏选中对象",
+      "action_id": null,
+      "tags": ["object", "hide"]
+    },
+    {
+      "keys": "Alt+H",
+      "label": "显示全部",
+      "description": "显示所有隐藏的对象",
+      "action_id": null,
+      "tags": ["object", "show"]
+    },
+    {
+      "keys": "Shift+H",
+      "label": "隐藏未选中",
+      "description": "隐藏未选中的对象",
+      "action_id": null,
+      "tags": ["object", "hide"]
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "反选",
+      "description": "反选当前选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Plus",
+      "label": "选择更多",
+      "description": "扩展选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Minus",
+      "label": "选择更少",
+      "description": "收缩选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+NumpadPlus",
+      "label": "选择更多",
+      "description": "扩展选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+NumpadMinus",
+      "label": "选择更少",
+      "description": "收缩选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "W",
+      "label": "特殊菜单",
+      "description": "打开特殊菜单",
+      "action_id": null,
+      "tags": ["menu", "special"]
+    },
+    {
+      "keys": "U",
+      "label": "UV展开",
+      "description": "打开UV展开菜单",
+      "action_id": null,
+      "tags": ["edit", "uv"]
+    },
+    {
+      "keys": "P",
+      "label": "分离",
+      "description": "分离选中元素",
+      "action_id": null,
+      "tags": ["edit", "separate"]
+    },
+    {
+      "keys": "Y",
+      "label": "分割",
+      "description": "分割网格",
+      "action_id": null,
+      "tags": ["edit", "split"]
+    },
+    {
+      "keys": "V",
+      "label": "顶点滑移",
+      "description": "滑移顶点",
+      "action_id": null,
+      "tags": ["edit", "slide"]
+    },
+    {
+      "keys": "Shift+V",
+      "label": "顶点滑移",
+      "description": "滑移顶点",
+      "action_id": null,
+      "tags": ["edit", "slide"]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "环切",
+      "description": "环切工具",
+      "action_id": null,
+      "tags": ["tool", "loop"]
+    },
+    {
+      "keys": "Alt+R",
+      "label": "环切并滑移",
+      "description": "环切并滑移",
+      "action_id": null,
+      "tags": ["tool", "loop"]
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "倒角",
+      "description": "倒角工具",
+      "action_id": null,
+      "tags": ["tool", "bevel"]
+    },
+    {
+      "keys": "Ctrl+Shift+B",
+      "label": "顶点倒角",
+      "description": "顶点倒角工具",
+      "action_id": null,
+      "tags": ["tool", "bevel"]
+    },
+    {
+      "keys": "I",
+      "label": "内插面",
+      "description": "内插面工具",
+      "action_id": null,
+      "tags": ["tool", "inset"]
+    },
+    {
+      "keys": "O",
+      "label": "衰减编辑",
+      "description": "切换衰减编辑",
+      "action_id": null,
+      "tags": ["edit", "proportional"]
+    },
+    {
+      "keys": "Shift+O",
+      "label": "衰减编辑类型",
+      "description": "切换衰减编辑类型",
+      "action_id": null,
+      "tags": ["edit", "proportional"]
+    },
+    {
+      "keys": "N",
+      "label": "属性面板",
+      "description": "显示或隐藏属性面板",
+      "action_id": null,
+      "tags": ["view", "properties"]
+    },
+    {
+      "keys": "T",
+      "label": "工具面板",
+      "description": "显示或隐藏工具面板",
+      "action_id": null,
+      "tags": ["view", "toolbar"]
+    },
+    {
+      "keys": "Ctrl+Alt+Q",
+      "label": "四视图",
+      "description": "切换到四视图布局",
+      "action_id": null,
+      "tags": ["view", "quad"]
+    },
+    {
+      "keys": "Ctrl+Up",
+      "label": "最大化区域",
+      "description": "最大化当前区域",
+      "action_id": null,
+      "tags": ["view", "maximize"]
+    },
+    {
+      "keys": "Ctrl+Down",
+      "label": "最小化区域",
+      "description": "最小化当前区域",
+      "action_id": null,
+      "tags": ["view", "minimize"]
+    },
+    {
+      "keys": "Ctrl+Left",
+      "label": "最大化区域",
+      "description": "最大化当前区域",
+      "action_id": null,
+      "tags": ["view", "maximize"]
+    },
+    {
+      "keys": "Ctrl+Right",
+      "label": "最大化区域",
+      "description": "最大化当前区域",
+      "action_id": null,
+      "tags": ["view", "maximize"]
+    },
+    {
+      "keys": "F3",
+      "label": "搜索",
+      "description": "打开搜索菜单",
+      "action_id": null,
+      "tags": ["search", "menu"]
+    },
+    {
+      "keys": "F4",
+      "label": "上下文菜单",
+      "description": "打开上下文菜单",
+      "action_id": null,
+      "tags": ["menu", "context"]
+    },
+    {
+      "keys": "F9",
+      "label": "编辑最近操作",
+      "description": "编辑最近的操作",
+      "action_id": null,
+      "tags": ["edit", "last"]
+    },
+    {
+      "keys": "F10",
+      "label": "编辑最近操作",
+      "description": "编辑最近的操作",
+      "action_id": null,
+      "tags": ["edit", "last"]
+    },
+    {
+      "keys": "F11",
+      "label": "渲染预览",
+      "description": "在图像编辑器中预览渲染",
+      "action_id": null,
+      "tags": ["render", "preview"]
+    },
+    {
+      "keys": "F12",
+      "label": "渲染",
+      "description": "渲染当前场景",
+      "action_id": null,
+      "tags": ["render", "image"]
+    },
+    {
+      "keys": "Ctrl+F12",
+      "label": "渲染动画",
+      "description": "渲染动画序列",
+      "action_id": null,
+      "tags": ["render", "animation"]
+    },
+    {
+      "keys": "Shift+A",
+      "label": "添加",
+      "description": "打开添加对象菜单",
+      "action_id": null,
+      "tags": ["object", "add"]
+    },
+    {
+      "keys": "M",
+      "label": "移动到集合",
+      "description": "将对象移动到集合",
+      "action_id": null,
+      "tags": ["object", "collection"]
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "合并",
+      "description": "合并选中对象",
+      "action_id": null,
+      "tags": ["object", "join"]
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "设置父级",
+      "description": "设置对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "Alt+P",
+      "label": "清除父级",
+      "description": "清除对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "Ctrl+Alt+P",
+      "label": "断开父级",
+      "description": "断开对象父级",
+      "action_id": null,
+      "tags": ["object", "parent"]
+    },
+    {
+      "keys": "H",
+      "label": "隐藏",
+      "description": "隐藏选中对象",
+      "action_id": null,
+      "tags": ["object", "hide"]
+    },
+    {
+      "keys": "Alt+H",
+      "label": "显示全部",
+      "description": "显示所有隐藏的对象",
+      "action_id": null,
+      "tags": ["object", "show"]
+    },
+    {
+      "keys": "Shift+H",
+      "label": "隐藏未选中",
+      "description": "隐藏未选中的对象",
+      "action_id": null,
+      "tags": ["object", "hide"]
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "反选",
+      "description": "反选当前选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Plus",
+      "label": "选择更多",
+      "description": "扩展选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Minus",
+      "label": "选择更少",
+      "description": "收缩选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "W",
+      "label": "特殊菜单",
+      "description": "打开特殊菜单",
+      "action_id": null,
+      "tags": ["menu", "special"]
+    },
+    {
+      "keys": "U",
+      "label": "UV展开",
+      "description": "打开UV展开菜单",
+      "action_id": null,
+      "tags": ["edit", "uv"]
+    },
+    {
+      "keys": "P",
+      "label": "分离",
+      "description": "分离选中元素",
+      "action_id": null,
+      "tags": ["edit", "separate"]
+    },
+    {
+      "keys": "Y",
+      "label": "分割",
+      "description": "分割网格",
+      "action_id": null,
+      "tags": ["edit", "split"]
+    },
+    {
+      "keys": "V",
+      "label": "顶点滑移",
+      "description": "滑移顶点",
+      "action_id": null,
+      "tags": ["edit", "slide"]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "环切",
+      "description": "环切工具",
+      "action_id": null,
+      "tags": ["tool", "loop"]
+    },
+    {
+      "keys": "Alt+R",
+      "label": "环切并滑移",
+      "description": "环切并滑移",
+      "action_id": null,
+      "tags": ["tool", "loop"]
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "倒角",
+      "description": "倒角工具",
+      "action_id": null,
+      "tags": ["tool", "bevel"]
+    },
+    {
+      "keys": "Ctrl+Shift+B",
+      "label": "顶点倒角",
+      "description": "顶点倒角工具",
+      "action_id": null,
+      "tags": ["tool", "bevel"]
+    },
+    {
+      "keys": "I",
+      "label": "内插面",
+      "description": "内插面工具",
+      "action_id": null,
+      "tags": ["tool", "inset"]
+    },
+    {
+      "keys": "O",
+      "label": "衰减编辑",
+      "description": "切换衰减编辑",
+      "action_id": null,
+      "tags": ["edit", "proportional"]
+    },
+    {
+      "keys": "Shift+O",
+      "label": "衰减编辑类型",
+      "description": "切换衰减编辑类型",
+      "action_id": null,
+      "tags": ["edit", "proportional"]
+    },
+    {
+      "keys": "N",
+      "label": "属性面板",
+      "description": "显示或隐藏属性面板",
+      "action_id": null,
+      "tags": ["view", "properties"]
+    },
+    {
+      "keys": "T",
+      "label": "工具面板",
+      "description": "显示或隐藏工具面板",
+      "action_id": null,
+      "tags": ["view", "toolbar"]
+    },
+    {
+      "keys": "Ctrl+Alt+Q",
+      "label": "四视图",
+      "description": "切换到四视图布局",
+      "action_id": null,
+      "tags": ["view", "quad"]
+    },
+    {
+      "keys": "F3",
+      "label": "搜索",
+      "description": "打开搜索菜单",
+      "action_id": null,
+      "tags": ["search", "menu"]
+    },
+    {
+      "keys": "F4",
+      "label": "上下文菜单",
+      "description": "打开上下文菜单",
+      "action_id": null,
+      "tags": ["menu", "context"]
+    },
+    {
+      "keys": "F9",
+      "label": "编辑最近操作",
+      "description": "编辑最近的操作",
+      "action_id": null,
+      "tags": ["edit", "last"]
+    },
+    {
+      "keys": "F10",
+      "label": "编辑最近操作",
+      "description": "编辑最近的操作",
+      "action_id": null,
+      "tags": ["edit", "last"]
+    }
+  ]
+}
+

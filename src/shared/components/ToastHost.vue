@@ -19,7 +19,7 @@ const icons = { error: CircleAlert, info: Info, success: CircleCheck }
 </script>
 
 <style scoped>
-.toast-host { position: fixed; left: 50%; bottom: calc(var(--status-bar-height, 0px) + 16px); z-index: 10000; display: flex; flex-direction: column; gap: 8px; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); pointer-events: none; }
+.toast-host { position: fixed; left: 50%; bottom: calc(var(--status-bar-height, 0px) + var(--bottom-nav-height, 0px) + 16px); z-index: 10000; display: flex; flex-direction: column; gap: 8px; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); pointer-events: none; }
 .toast { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; background: var(--bg-elevated); border: 1px solid var(--border-hover); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); color: var(--text-primary); font-size: 0.8125rem; line-height: 1.55; pointer-events: auto; }
 .toast.error { border-color: rgba(var(--record-rgb), 0.55); }
 .toast-icon { flex-shrink: 0; margin-top: 2px; color: var(--accent); }

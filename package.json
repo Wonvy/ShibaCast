@@ -1,6 +1,6 @@
 {
   "name": "shibacast",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,9 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "installer:art": "node scripts/installer-art.mjs",
+    "release:local": "node scripts/release-local.mjs",
+    "test:release-smoke": "node scripts/smoke-test-release.mjs",
     "test:editor-ui": "playwright test"
   },
   "dependencies": {

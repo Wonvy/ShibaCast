@@ -33,6 +33,7 @@ export const SHAPE_PRESETS: LayerPreset[] = [
 ]
 
 export const MARK_PRESETS: LayerPreset[] = [
+  { id: 'card', nameKey: 'media.markCard', group: 'mark', clip: { kind: 'shape', shape: 'card', space: 'source', width: 0.56, height: 0.16, radius: 26, zoom: 1.28, blur: 18, fill: '#e2e8f0', fillOpacity: 0.14, animation: { in: 'fade', out: 'fade', duration: 0.28 } } },
   { id: 'highlight', nameKey: 'media.markHighlight', group: 'mark', clip: { kind: 'shape', shape: 'highlight', width: 0.2, height: 0.1, color: '#ffd43b', strokeWidth: 5, radius: 14, animation: { in: 'fade', out: 'fade', duration: 0.2 } } },
   { id: 'spotlight', nameKey: 'media.markSpotlight', group: 'mark', clip: { kind: 'shape', shape: 'spotlight', width: 0.3, height: 0.24, color: '#000000', fill: '#000000', fillOpacity: 0.62, radius: 12, animation: { in: 'fade', out: 'fade', duration: 0.3 } } },
   { id: 'spotlight-round', nameKey: 'media.markSpotlightRound', group: 'mark', clip: { kind: 'shape', shape: 'spotlight', width: 0.22, height: 0.39, color: '#000000', fill: '#000000', fillOpacity: 0.62, radius: 100, animation: { in: 'fade', out: 'fade', duration: 0.3 } } },
@@ -61,7 +62,7 @@ function persistCustomPresets() {
 export function presetTab(preset: LayerPreset): 'text' | 'shape' | 'mark' {
   const kind = preset.clip.kind ?? 'text'
   if (kind === 'text') return 'text'
-  return kind === 'shape' && ['highlight', 'spotlight', 'blur', 'mosaic', 'badge'].includes(preset.clip.shape ?? '') ? 'mark' : 'shape'
+  return kind === 'shape' && ['card', 'highlight', 'spotlight', 'blur', 'mosaic', 'badge'].includes(preset.clip.shape ?? '') ? 'mark' : 'shape'
 }
 /** 把一个片段的样子存成预设。图片依赖工程里的素材，不能存；返回 null。 */
 export function saveCustomPreset(name: string, source: AnnotationClip): LayerPreset | null {

@@ -1,26 +1,48 @@
 <template>
   <section class="recording-editor" :class="{ 'is-exporting': exporting, 'inspector-open': inspectorExpanded, 'navigation-open': navigationExpanded }">
-    <header class="editor-header">
-      <div class="editor-brand"><ShibaLogo :size="24" /><strong>ShibaCast</strong><span>{{ t('editor.editor') }}</span></div>
-      <div class="project-title"><strong>{{ project?.name || t('editor.recordingEditor') }}</strong><small>{{ project ? `${project.source.width} × ${project.source.height} · ${project.source.fps.toFixed(0)} fps` : t('editor.turnARecordingIntoA') }}{{ dirty ? t('editor.unsaved') : '' }}</small></div>
+    <header
+      class="editor-header"
+      data-tauri-drag-region
+      @mousedown="startWindowDrag"
+      @dblclick="handleTitlebarDblClick($event, true)"
+    >
+      <div class="editor-brand">
+        <ShibaLogo :size="20" />
+        <strong class="header-project-name">{{ project?.name || t('editor.recordingEditor') }}</strong>
+        <span v-if="dirty" class="unsaved-dot" :title="t('editor.unsavedChanges')" />
+        <span v-if="project" class="header-meta-pill">{{ canvasDims.width }}×{{ canvasDims.height }} · {{ Math.round(project.source.fps) }} fps</span>
+      </div>
       <div class="header-actions">
-        <div v-if="project" class="header-history" role="group" :aria-label="t('editor.undoAndRedo')"><button :title="t('editor.undoCtrlZ')" :aria-label="t('editor.undo')" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="16" /></button><button :title="t('editor.redoCtrlShiftZ')" :aria-label="t('editor.redo')" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="16" /></button></div>
-        <button v-if="project" :title="t('editor.toggleNavigator')" :aria-label="t('editor.toggleNavigator')" :class="{ active: showOverview }" @click="toggleNavigation"><Map :size="16" /></button>
-        <button :title="t('editor.openRecording')" :aria-label="t('editor.openRecording')" :disabled="busy || exporting" @click="openVideo"><Video :size="16" /></button>
-        <button :title="t('editor.openProject')" :aria-label="t('editor.openProject')" :disabled="busy || exporting" @click="openProject"><FolderOpen :size="16" /></button>
-        <button :title="t('editor.saveProjectCtrlS')" :aria-label="t('editor.saveProject')" :disabled="!project || busy || exporting" @click="saveProject"><Save :size="16" /></button>
-        <button :title="t('editor.exportMp4')" :aria-label="t('editor.exportMp4')" class="primary" :disabled="!project || busy || exporting" @click="exportDialog = true"><FileOutput :size="14" />{{ t('editor.export') }}</button>
+        <button v-if="project" type="button" class="header-pill" :title="t('editor.toggleNavigator')" :aria-label="t('editor.toggleNavigator')" :class="{ active: showOverview }" @click="toggleNavigation"><PanelLeft :size="15" /><span>{{ t('editor.assetsPanel') }}</span></button>
+        <div v-if="project" class="header-history" role="group" :aria-label="t('editor.undoAndRedo')">
+          <button type="button" :title="t('editor.undoCtrlZ')" :aria-label="t('editor.undo')" :disabled="!undoStack.length || exporting" @click="undo"><Undo2 :size="15" /></button>
+          <button type="button" :title="t('editor.redoCtrlShiftZ')" :aria-label="t('editor.redo')" :disabled="!redoStack.length || exporting" @click="redo"><Redo2 :size="15" /></button>
+        </div>
+        <button ref="fileMenuBtn" type="button" class="header-pill" :class="{ active: fileMenuOpen }" :aria-expanded="fileMenuOpen" aria-haspopup="menu" :disabled="busy || exporting" @click="toggleFileMenu">
+          <FolderOpen :size="14" /><span>{{ t('editor.fileMenu') }}</span><ChevronDown :size="13" />
+        </button>
+        <button type="button" :title="t('editor.exportMp4')" :aria-label="t('editor.exportMp4')" class="primary export-cta" :disabled="!project || busy || exporting" @click="exportDialog = true"><FileOutput :size="14" /><span>{{ t('editor.export') }}</span></button>
+        <WindowControls show-maximize />
       </div>
     </header>
-    <div v-if="!project" class="editor-empty"><MousePointer2 class="empty-symbol" :size="64" /><h2>{{ t('editor.startFromYourClicksAnd') }}</h2><p>{{ t('editor.openANewRecordingTo') }}<br>{{ t('editor.seeEveryClickAndShortcut') }}</p><button class="primary" :disabled="busy" @click="openVideo">{{ busy ? t('editor.loading') : t('editor.chooseRecording') }}</button></div>
+
+    <div v-if="!project" class="editor-empty">
+      <MousePointer2 class="empty-symbol" :size="52" />
+      <h2>{{ t('editor.startFromYourClicksAnd') }}</h2>
+      <p>{{ t('editor.openANewRecordingTo') }}<br>{{ t('editor.seeEveryClickAndShortcut') }}</p>
+      <button type="button" class="primary" :disabled="busy" @click="openVideo">{{ busy ? t('editor.loading') : t('editor.chooseRecording') }}</button>
+    </div>
+
     <template v-else>
       <div ref="workspace" class="editor-workspace" :class="{ 'navigation-collapsed': !showOverview }" :style="{ '--inspector-width': `${inspectorWidth}px`, '--navigation-width': `${navigationWidth}px` }">
         <aside v-show="showOverview" class="navigation-panel" :aria-label="t('editor.navigatorPanel')">
-          <div class="left-tabs" role="tablist" :aria-label="t('media.tabs')"><button v-for="item in leftTabs" :key="item.id" role="tab" :aria-selected="leftTab === item.id" :class="{ active: leftTab === item.id }" @click="leftTab = item.id">{{ t(item.label) }}</button></div>
+          <div class="left-tabs" role="tablist" :aria-label="t('media.tabs')">
+            <button v-for="item in leftTabs" :key="item.id" type="button" role="tab" :aria-selected="leftTab === item.id" :class="{ active: leftTab === item.id }" @click="leftTab = item.id">{{ t(item.label) }}</button>
+          </div>
           <MediaPanel v-if="leftTab !== 'navigator'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" :music="project.music" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" @import-music="importMusic" @remove-music="removeMusic" @remember="remember" @music="updateMusic" />
           <div v-show="leftTab === 'navigator'" class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
-          <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
-          <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ project.source.width }} × {{ project.source.height }}</output></div></div>
+            <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
+            <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ canvasDims.width }} × {{ canvasDims.height }}</output></div></div>
           </div>
           <div v-show="leftTab === 'navigator'" class="navigation-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeDoubleClick')" @pointerdown="resizeNavigationHeight" @dblclick="setNavigationHeight(200)" @keydown.up.prevent="setNavigationHeight(navigationPreviewHeight - 8)" @keydown.down.prevent="setNavigationHeight(navigationPreviewHeight + 8)"><Minus :size="20" /></div>
           <div v-show="leftTab === 'navigator'" class="inspector-body selection-properties" :aria-label="t('editor.selectedClipProperties')">
@@ -29,11 +51,14 @@
           </div>
         </aside>
         <div v-show="showOverview" class="navigation-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeNavigatorWidth')" aria-orientation="vertical" :title="t('editor.dragToResizeTheNavigator')" @pointerdown="resizeNavigation" @dblclick="setNavigationWidth(200)" @keydown.right.prevent="setNavigationWidth(navigationWidth + 8)" @keydown.left.prevent="setNavigationWidth(navigationWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
+
         <main class="preview-panel">
-          <div ref="previewStage" class="preview-stage">
+          <div ref="previewStage" class="preview-stage" :class="{ panning: isPanningView }" @wheel.prevent="onPreviewWheel" @pointerdown="onPreviewStagePointerDown">
             <div class="preview-frame" :style="previewFrameStyle">
               <video ref="video" class="decode-video" crossorigin="anonymous" :src="videoUrl" preload="auto" @loadeddata="onVideoReady" @timeupdate="onTimeUpdate" @play="playing = true" @pause="playing = false" @ended="playing = false" @seeked="onSeeked" @error="videoError" />
-              <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select' }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" @dblclick="canvasDoubleClick" />
+              <canvas ref="canvas" :aria-label="t('editor.previewWithTheZoomTool')" :class="{ drawing: tool !== 'select', orbitable: canOrbit3DInPreview && stageDragMode === 'orbit' && !isPanningView && !isMovingStage, orbiting: isOrbiting3D, movable: canOrbit3DInPreview && stageDragMode === 'move' && !isPanningView, moving: isMovingStage }" @pointerdown="canvasDown" @pointermove="canvasMove" @pointerup="canvasUp" @pointercancel="cancelDrawing" @dblclick="canvasDoubleClick" />
+              <div v-if="stageSnapGuides.x" class="stage-snap-line vertical" aria-hidden="true" />
+              <div v-if="stageSnapGuides.y" class="stage-snap-line horizontal" aria-hidden="true" />
               <svg v-if="penDraft" class="pen-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path :d="penPath" /><path class="preview" :d="penPreview" /><circle v-for="(node, index) in penDraft.nodes" :key="index" :cx="node.x * 1000" :cy="node.y * 1000" r="5" :class="{ first: index === 0 }" /></svg>
               <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="textEditStyle ? t('layer.boxText') : t('layer.box')" @pointerdown.stop.prevent="dragLayer" @dblclick.stop="startTextEdit" @keydown="nudgeLayer">
                 <textarea v-if="textEditing && selectedAnnotation" ref="textEditor" class="layer-text-editor" :style="textEditStyle ?? undefined" :value="selectedAnnotation.text" maxlength="2000" spellcheck="false" :aria-label="t('editor.textContent')" :title="t('layer.textEditTip')" @input="selectedAnnotation.text = ($event.target as HTMLTextAreaElement).value" @pointerdown.stop @dblclick.stop @keydown.stop="textEditKey" @blur="finishTextEdit()"></textarea>
@@ -45,9 +70,9 @@
                 <i v-for="(node, index) in pathNodes" :key="`node-${index}`" class="path-node" :style="{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }" role="button" :aria-label="t('layer.node', { n: index + 1 })" :title="t('layer.nodeTip', { n: index + 1 })" @pointerdown.stop.prevent="dragPathNode($event, index)" @dblclick.stop="removePathNode(index)" />
               </template>
               <div v-if="selectionBox" class="selection-box" :style="selectionBox" />
-              <div v-if="keyHintEditing && keyHintBox" class="key-hint-box" :style="keyHintBox" role="button" tabindex="0" :aria-label="t('editor.keyHintBox')" :title="t('editor.keyHintBox')" @pointerdown.stop.prevent="dragKeyHint" @wheel.prevent="wheelKeyHint" @keydown="nudgeKeyHint"><i class="key-hint-handle" role="button" :aria-label="t('editor.keyHintResize')" :title="t('editor.keyHintResize')" @pointerdown.stop.prevent="scaleKeyHint" /></div>
+              <div v-if="keyHintEditing && keyHintBox" class="key-hint-box" :style="keyHintBox" role="button" tabindex="0" :aria-label="t('editor.keyHintBox')" :title="t('editor.keyHintBox')" @pointerdown.stop.prevent="dragKeyHint" @wheel.stop.prevent="wheelKeyHint" @keydown="nudgeKeyHint"><i class="key-hint-handle" role="button" :aria-label="t('editor.keyHintResize')" :title="t('editor.keyHintResize')" @pointerdown.stop.prevent="scaleKeyHint" /></div>
               <div v-if="cameraEditing && cropBoxStyle" class="camera-crop-overlay">
-                <div class="camera-crop-region" :style="cropBoxStyle" role="button" tabindex="0" :aria-label="t('editor.moveTheCropFrame')" :title="t('editor.dragToMoveTheFrame')" @wheel="clipWheel($event, 'cameras', cameraEditing.id)" @pointerdown.stop.prevent="cropDown($event, 'move')" @keydown="cropKey($event, 'move')">
+                <div class="camera-crop-region" :style="cropBoxStyle" role="button" tabindex="0" :aria-label="t('editor.moveTheCropFrame')" :title="t('editor.dragToMoveTheFrame')" @wheel.stop.prevent="clipWheel($event, 'cameras', cameraEditing.id)" @pointerdown.stop.prevent="cropDown($event, 'move')" @keydown="cropKey($event, 'move')">
                   <button v-for="corner in cropCorners" :key="corner.handle" class="crop-handle" :class="corner.handle" :aria-label="t('editor.resizeCropCorner', { corner: corner.label })" :title="t('editor.dragCropCorner', { corner: corner.label })" @pointerdown.stop.prevent="cropDown($event, corner.handle)" @keydown="cropKey($event, corner.handle)" />
                   <output>{{ cameraEditing.zoom.toFixed(2) }}×</output>
                 </div>
@@ -55,146 +80,534 @@
               </div>
               <div v-if="!videoReady" class="preview-loading">{{ t('editor.decodingVideo') }}</div>
             </div>
-          </div>
-          <div class="transport">
-            <div class="transport-center" :aria-label="t('editor.playbackControls')">
-            <button class="transport-play" :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay"><Pause v-if="playing" :size="16" /><Play v-else :size="16" /></button>
-            <button :title="t('editor.stop')" :aria-label="t('editor.stop')" :disabled="!videoReady || exporting" @click="stopPlayback"><Square :size="14" /></button>
-            <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')"><span>{{ clock(time) }}</span><span class="transport-total"> / {{ clock(duration) }}</span><span v-if="hasRemoved" class="transport-trim" :title="t('editor.trimKeptTitle')">{{ t('editor.trimKept', { time: clock(keptDuration) }) }}</span></output>
-            </div>
-            <input class="transport-seek" :aria-label="t('editor.playbackPosition')" v-range-style type="range" :value="time" min="0" :max="duration" step="0.01" :disabled="exporting" @input="seek(Number(($event.target as HTMLInputElement).value))">
-            <div class="transport-right" :aria-label="t('editor.previewOptions')">
-            <label class="preview-quality preview-speed" :title="t('editor.playbackSpeed')"><select :aria-label="t('editor.playbackSpeed')" v-model.number="playbackRate"><option :value="0.5">0.5×</option><option :value="1">1×</option><option :value="1.5">1.5×</option><option :value="2">2×</option></select></label>
-            <label class="preview-quality" :title="t('editor.previewQuality')"><select :aria-label="t('editor.previewQuality')" v-model="previewQuality" @change="paint"><option value="source">{{ t('editor.source') }}</option><option value="360">360p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">2K</option><option value="2160">4K</option></select></label>
 
+            <!-- 左上角极简舞台交互胶囊：支持“旋转视角 / 移动录屏位置”、一键切换画布比例（横屏/竖屏/方形等）及检视倍率复位 -->
+            <div v-if="(project && tool === 'select') || isViewportTransformed" class="stage-top-left-bar" @pointerdown.stop>
+              <div v-if="project && tool === 'select'" class="stage-mode-switch" role="group">
+                <button
+                  type="button"
+                  :class="{ active: stageDragMode === 'orbit' }"
+                  :aria-label="t('editor.stageDragOrbitTip')"
+                  :title="t('editor.stageDragOrbitTip')"
+                  :disabled="exporting"
+                  @click="stageDragMode = 'orbit'"
+                ><Rotate3d :size="14" /></button>
+                <button
+                  type="button"
+                  :class="{ active: stageDragMode === 'move', offset: hasStageOffset }"
+                  :aria-label="t('editor.stageDragMoveTip')"
+                  :title="t('editor.stageDragMoveTip')"
+                  :disabled="exporting"
+                  @click="stageDragMode = 'move'"
+                  @dblclick.stop="resetStageOffset"
+                ><Move :size="14" /></button>
+              </div>
+              <button
+                v-if="project"
+                ref="canvasMenuBtn"
+                type="button"
+                class="stage-canvas-trigger"
+                :class="{ active: canvasMenuOpen || canvasPresetId !== 'source' }"
+                :aria-expanded="canvasMenuOpen"
+                aria-haspopup="dialog"
+                :aria-label="t('editor.canvasSize')"
+                :title="t('editor.canvasSizeTip')"
+                :disabled="exporting"
+                @click="toggleCanvasMenu"
+              >
+                <span class="stage-canvas-glyph" :style="stageCanvasGlyphStyle" aria-hidden="true" />
+                <span>{{ canvasTriggerLabel }}</span>
+                <ChevronDown :size="12" class="stage-canvas-chevron" :class="{ open: canvasMenuOpen }" />
+              </button>
+              <button
+                v-if="isViewportTransformed"
+                type="button"
+                class="view-zoom-badge"
+                :title="t('editor.resetViewZoomTip')"
+                @click="resetViewZoom"
+              >{{ Math.round(viewZoom * 100) }}%</button>
+            </div>
+
+            <!-- 右上角三维交互导航立方体（支持拖拽旋转、点击朝向面回正、点击三维顶点切换正交等轴测） -->
+            <ViewCube3D
+              v-if="showViewCube3D"
+              :rotate-x="cubeDisplayPose.rotateX"
+              :rotate-y="cubeDisplayPose.rotateY"
+              :rotate-z="cubeDisplayPose.rotateZ"
+              :orthographic="cubeDisplayPose.orthographic"
+              :enabled="cubeDisplayPose.enabled"
+              :disabled="exporting"
+              @remember="remember"
+              @drag-pose="applyInteractiveDragPose3D"
+              @snap-pose="tweenToPose3D"
+            />
+
+            <!-- 绘制/标注工具激活时的轻巧底部操作指引 -->
+            <div v-if="tool !== 'select'" class="stage-tool-hint" role="status" @pointerdown.stop>
+              <span class="stage-tool-dot" aria-hidden="true" />
+              <span>{{ toolHint }}</span>
+              <button type="button" class="stage-tool-exit" @click="setTool('select')">{{ t('editor.toolExit') }}</button>
+            </div>
+
+            <!-- 极简悬浮轻提示：仅在加载、导出或发生操作反馈时短暂浮现，平时零打扰 -->
+            <div v-if="busy || exporting || (message && toastVisible)" class="floating-toast" :class="{ error: messageError }" role="status">
+              <LoaderCircle v-if="busy || exporting" class="spin" :size="13" />
+              <CircleAlert v-else-if="messageError" :size="13" />
+              <CircleCheck v-else :size="13" />
+              <span>{{ busy ? t('editor.loadingSource') : exporting ? t('editor.exportingPercent', { percent: Math.floor(exportProgress * 100) }) : message }}</span>
+              <button v-if="message && !busy && !exporting" type="button" :aria-label="t('editor.dismissMessage')" @click="message = ''; toastVisible = false"><X :size="12" /></button>
             </div>
           </div>
         </main>
-        <div class="inspector-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizePropertiesPanel')" aria-orientation="vertical" :title="t('editor.dragToResizeThePanel')" @pointerdown="resizeInspector" @dblclick="setInspectorWidth(288)" @keydown.left.prevent="setInspectorWidth(inspectorWidth + 8)" @keydown.right.prevent="setInspectorWidth(inspectorWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
-        <aside class="inspector" :aria-label="t('editor.propertiesPanel')">
-          <div class="inspector-tabs"><button class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button><button :title="t('editor.zoom')" :aria-label="t('editor.zoom')" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="15" /><span>{{ t('editor.zoom') }}</span></button><button :title="t('editor.cursorMotion')" :aria-label="t('editor.cursorMotion')" :class="{ active: inspector === 'motion' }" @click="inspector = 'motion'"><MoveRight :size="15" /><span>{{ t('editor.cursorMotion') }}</span></button><button :title="t('editor.cursor')" :aria-label="t('editor.cursor')" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="15" /><span>{{ t('editor.cursor') }}</span></button><button :title="t('editor.shortcuts')" :aria-label="t('editor.shortcuts')" :class="{ active: inspector === 'keys' }" @click="inspector = 'keys'"><Keyboard :size="15" /><span>{{ t('editor.shortcuts') }}</span></button><button :title="t('layer.tab')" :aria-label="t('layer.tab')" :class="{ active: inspector === 'text' }" @click="inspector = 'text'"><Layers :size="15" /><span>{{ t('layer.tab') }}</span></button></div>
-          <div v-if="inspector === 'zoom' || inspector === 'motion'" class="inspector-section">
-            <div class="inspector-body animation-settings">
-              <div class="animation-settings-heading"><h3>{{ inspector === 'zoom' ? t('editor.zoom') : t('editor.cursorMotion') }}</h3><button :title="t('editor.discardPendingChanges')" :aria-label="t('editor.discardPendingChanges')" @click="resetAnimationDraft"><Undo2 :size="14" /></button></div>
-              <label><span class="parameter-label">{{ animationTarget === 'cameras' ? t('editor.zoomPreset') : t('editor.motionPreset') }}</span><select :aria-label="animationTarget === 'cameras' ? t('editor.zoomPreset') : t('editor.motionPreset')" v-model="animationDraft.style" @change="applyStyle"><option value="conservative">{{ animationTarget === 'cameras' ? t('editor.subtleZoom') : t('editor.slowMove') }}</option><option value="natural">{{ animationTarget === 'cameras' ? t('editor.standardZoom') : t('editor.standardSpeed') }}</option><option value="lively">{{ animationTarget === 'cameras' ? t('editor.strongZoomSpring') : t('editor.fastMoveSpring') }}</option></select></label>
-              <p class="draft-note preset-description">{{ animationTarget === 'cameras' ? t('editor.zoomSummary', { zoom: animationDraft.zoom.toFixed(1), ms: Math.round(animationDraft.transitionDuration * 1000) }) : t('editor.motionSummary', { ms: Math.round(animationDraft.movementDuration * 1000) }) }} · {{ { linear: t('editor.linear'), easeInOut: t('editor.easeInAndOut'), easeOut: t('editor.easeOut'), spring: t('editor.spring') }[animationDraft.easing] }}</p>
-              <section v-if="animationTarget === 'cameras'" class="animation-parameters" :aria-label="t('editor.cameraSettings')">
-                <ParameterBar :label="t('editor.zoomLevel')" :range-label="t('editor.automaticZoomLevel')" unit="×"    v-model="animationDraft.zoom" min="1" max="20" step="0.1" @input="markDraftField('zoom')"  />
-                <ParameterBar :label="t('editor.smoothing')" :range-label="t('editor.cameraSmoothingMs')" unit="ms"    v-model="cameraTransitionMs" min="0" :max="Math.max(3000, cameraTransitionMs)" step="50"  @input="markDraftField('transitionDuration')" />
-                <ParameterBar :label="t('editor.leadTime')" :range-label="t('editor.zoomLeadTimeMs')" unit="ms" v-model="cameraAdvanceMs" min="0" max="5000" step="50" />
-                <p class="draft-note">{{ t('editor.startZoomingBeforeTheClick') }}</p>
-                
-                  <ParameterBar :label="t('editor.safeZone')" :range-label="t('editor.cameraSafeZone')" unit="%"    v-model="cameraSafeZonePercent" min="0" max="90" step="5"  @input="markDraftField('cameraSafeZone')" />
-                  <label><span class="parameter-label">{{ t('editor.cameraMode') }}</span><select :aria-label="t('editor.cameraMode')" v-model="animationDraft.cameraMode" @change="markDraftField('cameraMode')"><option value="hold">{{ t('editor.stayZoomedIn') }}</option><option value="auto-return">{{ t('editor.zoomOutWhenIdle') }}</option></select></label>
-                  <template v-if="animationDraft.cameraMode === 'auto-return'"><ParameterBar :label="t('editor.holdTime')" :range-label="t('editor.cameraHoldTimeS')" unit="s"    v-model="animationDraft.holdDuration" min="0" :max="Math.max(10, animationDraft.holdDuration)" step="0.1" @input="markDraftField('holdDuration')"  /></template>
-                  <p class="draft-note">{{ t('editor.generationRulesUpdateAutomaticClips') }}</p>
-                
-              </section>
-              <section v-else class="animation-parameters" :aria-label="t('editor.cursorMotionSettings')">
-                <ParameterBar :label="t('editor.moveTime')" :range-label="t('editor.cursorMoveTime')" unit="s"    v-model="animationDraft.movementDuration" min="0.01" :max="Math.max(3, animationDraft.movementDuration)" step="0.01" @input="markDraftField('movementDuration')"  />
-                <ParameterBar :label="t('editor.moveSpeed')" :range-label="t('editor.cursorMoveSpeed')" unit="px/s"    v-model="animationDraft.movementSpeed" min="0" :max="Math.max(10000, animationDraft.movementSpeed)" step="100" @input="markDraftField('movementSpeed')"  />
-                <label class="check"><input type="checkbox" v-model="animationDraft.preserveOriginal" @change="markDraftField('preserveOriginal')"><span class="parameter-label">{{ t('editor.keepTheOriginalPath') }}</span></label><p class="draft-note">{{ t('editor.theOriginalPathModeChanges') }}</p>
-              </section>
-              <label><span class="parameter-label">{{ t('editor.easing') }}</span><select :aria-label="t('editor.animationEasing')" v-model="animationDraft.easing" @change="markDraftField('easing')"><option value="linear">{{ t('editor.linear') }}</option><option value="easeInOut">{{ t('editor.easeInAndOut') }}</option><option value="easeOut">{{ t('editor.easeOut') }}</option><option value="spring">{{ t('editor.spring') }}</option></select></label>
-            </div>
-            <footer class="animation-apply-footer"><output aria-live="polite">{{ activeDraftFields.length ? t('editor.pendingFields', { count: activeDraftFields.length }) : t('editor.changeASettingThenApply') }} · {{ t('editor.selectedOfKind', { count: selectedAnimationIds.length, kind: animationTarget === 'cameras' ? t('editor.cameraClips') : t('editor.motionClips') }) }}</output><div><button :disabled="!selectedAnimationIds.length || !selectedDraftFields.length || exporting" @click="applyAnimationSettings('selected')">{{ t('editor.applyToSelected') }}</button><button :title="t('editor.updatesOnlyAutomaticClipsOf')" :disabled="exporting" @click="applyAnimationSettings('all')">{{ t('editor.applyToAll') }}</button></div><span>{{ t('editor.applyToAllUpdatesAutomatic') }}</span></footer>
-          </div>
-          <div v-else-if="inspector === 'cursor'" class="inspector-section cursor-section">
-            <div class="cursor-style-preview"><canvas ref="cursorPreviewCanvas" :aria-label="t('editor.cursorStylePreview')" @pointerdown.prevent="previewMouseButton($event)" @contextmenu.prevent /><div><span>{{ t('editor.preview2') }}</span></div></div>
-            <div class="inspector-body cursor-properties">
 
-            <h4 class="inspector-group-title">{{ t('editor.pointerGroup') }}</h4>
-            <section class="parameter-group cursor-appearance" :aria-label="t('editor.cursorAppearance')">
-            <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showCursor') }}</span></label>
-            <label><span class="parameter-label">{{ t('editor.appearance') }}</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">{{ t('editor.recordedSystemCursor') }}</option><option value="arrow">{{ t('editor.arrow') }}</option><option value="circle">{{ t('editor.dot') }}</option><option value="crosshair">{{ t('editor.crosshair') }}</option></select></label>
-            <div class="field-pair"><ParameterBar :label="t('editor.size')" :range-label="t('editor.cursorSize')" unit="px" v-model="project.cursor.size" min="4" max="256" step="1" @focus="remember" /><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.color" @focus="remember"></label></div>
-            <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">{{ t('editor.cursorShadow') }}</span></label>
-            </section>
-            <h4 class="inspector-group-title">{{ t('editor.clickEffects') }}</h4>
-            <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">{{ t('editor.clickRipple') }}</span></label>
-            <template v-if="project.cursor.clickEffects">
-              <div class="click-effect-tabs" role="tablist" :aria-label="t('editor.mouseButtonStyle')"><button v-for="side in clickEffectSides" :key="side.value" :id="`click-style-tab-${side.value}`" role="tab" :aria-selected="cursorPreviewSide === side.value" :aria-controls="`click-style-panel-${side.value}`" :tabindex="cursorPreviewSide === side.value ? 0 : -1" :class="{ active: cursorPreviewSide === side.value }" @click="cursorPreviewSide = side.value" @keydown.right.prevent="switchClickStyleTab" @keydown.left.prevent="switchClickStyleTab">{{ side.label }}</button></div>
-              <section v-for="side in clickEffectSides.filter(side => side.value === cursorPreviewSide)" :key="side.value" :id="`click-style-panel-${side.value}`" role="tabpanel" :aria-labelledby="`click-style-tab-${side.value}`" class="click-effect-settings">
-                <div class="effect-heading"><h3>{{ t('editor.sideEffect', { side: side.label }) }}</h3><label class="check"><input type="checkbox" v-model="project.cursor.clickEffects[side.value].enabled" @pointerdown="remember"><span class="sr-only">{{ t('editor.enableSideEffect', { side: side.label }) }}</span></label></div>
-                <label><span class="parameter-label">{{ t('editor.style') }}</span><select :aria-label="t('editor.style')" v-model="project.cursor.clickEffects[side.value].style" @focus="remember"><option value="ring">{{ t('editor.expandingRing') }}</option><option value="filled">{{ t('editor.filledHighlight') }}</option><option value="pulse">{{ t('editor.pulsingRing') }}</option></select></label>
-                <div class="field-pair"><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.clickEffects[side.value].color" @focus="remember"></label><ParameterBar  :label="t('editor.size')"  v-model="project.cursor.clickEffects[side.value].size" min="4" max="256" @focus="remember" /></div>
-                <div class="field-pair"><ParameterBar  :label="t('editor.duration')" :input-label="t('editor.durationS')" unit="s"  v-model="project.cursor.clickEffects[side.value].duration" min="0.05" max="5" step="0.05" @focus="remember" /><ParameterBar  :label="t('editor.opacity')"  v-model="project.cursor.clickEffects[side.value].opacity" min="0" max="1" step="0.05" @focus="remember" /></div>
+        <div class="inspector-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizePropertiesPanel')" aria-orientation="vertical" :title="t('editor.dragToResizeThePanel')" @pointerdown="resizeInspector" @dblclick="setInspectorWidth(300)" @keydown.left.prevent="setInspectorWidth(inspectorWidth + 8)" @keydown.right.prevent="setInspectorWidth(inspectorWidth - 8)"><Minus class="divider-line vertical" :size="20" /></div>
+
+        <aside class="inspector" :aria-label="t('editor.propertiesPanel')">
+          <div class="inspector-tabs">
+            <button type="button" class="properties-toggle inspector-dismiss" :title="t('editor.hidePropertiesPanel')" :aria-label="t('editor.hidePropertiesPanel')" @click="inspectorExpanded = false"><X :size="15" /></button>
+            <button type="button" :class="{ active: inspector === 'scene3d' }" @click="inspector = 'scene3d'"><Box :size="14" /><span>{{ t('editor.scene3d') }}</span></button>
+            <button type="button" :class="{ active: inspector === 'zoom' }" @click="inspector = 'zoom'"><ZoomIn :size="14" /><span>{{ t('editor.tabCamera') }}</span></button>
+            <button type="button" :class="{ active: inspector === 'cursor' }" @click="inspector = 'cursor'"><MousePointer2 :size="14" /><span>{{ t('editor.tabCursor') }}</span></button>
+            <button type="button" :class="{ active: inspector === 'overlay' }" @click="inspector = 'overlay'"><Layers :size="14" /><span>{{ t('editor.tabOverlay') }}</span></button>
+          </div>
+
+          <!-- 1. 三维舞台与自动运镜（含画布比例设置） -->
+          <Scene3DInspector
+            v-if="inspector === 'scene3d'"
+            :scene="scene3d"
+            :canvas="project.canvas"
+            :canvas-dims="canvasDims"
+            :active-preset="activeScene3DPreset"
+            :selected-clip="selectedScene3DClip"
+            :has-clips="Boolean(project.scene3dClips?.length)"
+            :backdrop-image-name="backdropImageName"
+            :outro-card="outroCard"
+            :disabled="exporting"
+            @remember="remember"
+            @update="updateScene3D"
+            @update-canvas="updateCanvas"
+            @select-canvas-preset="selectCanvasPreset"
+            @swap-canvas="swapCanvasOrientation"
+            @preset="chooseScene3DPreset"
+            @reset="resetScene3D"
+            @add-clip="addScene3DClipAtPlayhead"
+            @update-clip="updateSelectedScene3DClip"
+            @clip-preset="applySelectedScene3DClipPreset"
+            @remove-clip="deleteSelection"
+            @pick-backdrop-image="chooseScene3DBackdropImage"
+            @clear-backdrop-image="clearScene3DBackdropImage"
+            @update-outro="updateOutroCard"
+          />
+
+          <!-- 2. 镜头与缩放（即时生效，并集成选中的变速片段与剪切平滑转场） -->
+          <div v-else-if="inspector === 'zoom'" class="inspector-section">
+            <div class="inspector-body">
+              <div v-if="selectedSpeedClip" class="speed-editor-card">
+                <div class="speed-card-header">
+                  <strong>{{ t('editor.speedRate') }} · {{ selectedSpeedClip.speed }}×</strong>
+                  <button type="button" class="micro-clear-btn" :disabled="exporting" @click="deleteSelection">{{ t('common.delete') }}</button>
+                </div>
+                <div class="pill-segments" role="radiogroup" :aria-label="t('editor.speedRate')">
+                  <button
+                    v-for="rate in [1.5, 2, 3, 4, 8]"
+                    :key="rate"
+                    type="button"
+                    :class="{ active: Math.abs(selectedSpeedClip.speed - rate) < 0.05 }"
+                    :disabled="exporting"
+                    @click="updateSelectedSpeedClip({ speed: rate })"
+                  >{{ rate }}×</button>
+                </div>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedSpeedClip.motionBlur !== false"
+                    :disabled="exporting"
+                    @pointerdown="remember"
+                    @change="updateSelectedSpeedClip({ motionBlur: ($event.target as HTMLInputElement).checked })"
+                  >
+                  <span class="parameter-label">{{ t('editor.speedMotionBlur') }}</span>
+                </label>
+              </div>
+
+              <section class="inspector-card">
+                <div class="inspector-card-title">{{ t('editor.cameraSectionBasic') }}</div>
+                <div class="pill-segments" role="radiogroup" :aria-label="t('editor.zoomPreset')">
+                  <button v-for="preset in cameraStyleOptions" :key="preset.value" type="button" :class="{ active: project.settings.style === preset.value }" @click="applyCameraStyleLive(preset.value)">{{ t(preset.label) }}</button>
+                </div>
+                <ParameterBar :label="t('editor.zoomLevel')" :range-label="t('editor.automaticZoomLevel')" unit="×" :model-value="activeCameraZoom" min="1" max="6" step="0.1" @focus="remember" @update:model-value="updateCameraZoomLive" />
+                <label class="check">
+                  <input type="checkbox" :checked="project.settings.cameraMode === 'auto-return'" @pointerdown="remember" @change="updateCameraPatchLive({ cameraMode: ($event.target as HTMLInputElement).checked ? 'auto-return' : 'hold' })">
+                  <span class="parameter-label">{{ t('editor.autoReturnIdle') }}</span>
+                </label>
               </section>
+
+              <section v-if="cuts.length" class="inspector-card">
+                <div class="inspector-card-title">{{ t('editor.cutTransition') }}</div>
+                <div class="pill-segments" role="radiogroup" :aria-label="t('editor.cutTransition')">
+                  <button
+                    v-for="tr in cutTransitionChoices"
+                    :key="tr.id"
+                    type="button"
+                    :class="{ active: (project.cutTransition ?? 'none') === tr.id }"
+                    :disabled="exporting"
+                    @click="setCutTransition(tr.id)"
+                  >{{ t(tr.label) }}</button>
+                </div>
+              </section>
+
+              <details class="more-details">
+                <summary>{{ t('editor.moreSettings') }}</summary>
+                <div class="more-details-body">
+                  <ParameterBar :label="t('editor.smoothing')" :range-label="t('editor.cameraSmoothingMs')" unit="ms" :model-value="Math.round(project.settings.transitionDuration * 1000)" min="0" max="2000" step="50" @focus="remember" @update:model-value="updateCameraPatchLive({ transitionDuration: $event / 1000 })" />
+                  <ParameterBar :label="t('editor.leadTime')" :range-label="t('editor.zoomLeadTimeMs')" unit="ms" :model-value="Math.round((project.settings.cameraAdvance ?? 0) * 1000)" min="0" max="2000" step="50" @focus="remember" @update:model-value="updateCameraPatchLive({ cameraAdvance: $event / 1000 })" />
+                  <ParameterBar :label="t('editor.safeZone')" :range-label="t('editor.cameraSafeZone')" unit="%" :model-value="Math.round((project.settings.cameraSafeZone ?? 0.6) * 100)" min="0" max="90" step="5" @focus="remember" @update:model-value="updateCameraPatchLive({ cameraSafeZone: $event / 100 })" />
+                  <ParameterBar v-if="project.settings.cameraMode === 'auto-return'" :label="t('editor.holdTime')" :range-label="t('editor.cameraHoldTimeS')" unit="s" :model-value="project.settings.holdDuration" min="0" max="10" step="0.1" @focus="remember" @update:model-value="updateCameraPatchLive({ holdDuration: $event })" />
+                  <label><span class="parameter-label">{{ t('editor.easing') }}</span><select :aria-label="t('editor.animationEasing')" :value="project.settings.easing" @focus="remember" @change="updateCameraPatchLive({ easing: ($event.target as HTMLSelectElement).value as any })"><option value="easeInOut">{{ t('editor.easeInAndOut') }}</option><option value="easeOut">{{ t('editor.easeOut') }}</option><option value="spring">{{ t('editor.spring') }}</option><option value="linear">{{ t('editor.linear') }}</option></select></label>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- 3. 光标与轨迹平滑（合并原“鼠标”与“鼠标运动”两页） -->
+          <div v-else-if="inspector === 'cursor'" class="inspector-section cursor-section">
+            <div class="cursor-style-preview"><canvas ref="cursorPreviewCanvas" :aria-label="t('editor.cursorStylePreview')" @pointerdown.prevent="previewMouseButton($event)" @contextmenu.prevent /></div>
+            <div class="inspector-body cursor-properties">
+              <section class="inspector-card">
+                <div class="inspector-card-title">{{ t('editor.cursorSectionPointer') }}</div>
+                <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showCursor') }}</span></label>
+                <ParameterBar :label="t('editor.size')" :range-label="t('editor.cursorSize')" unit="px" v-model="project.cursor.size" min="8" max="120" step="1" @focus="remember" />
+                <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">{{ t('editor.clickRipple') }}</span></label>
+              </section>
+
+              <section class="inspector-card">
+                <div class="inspector-card-title">{{ t('editor.smoothMove') }}</div>
+                <div class="pill-segments" role="radiogroup" :aria-label="t('editor.motionPreset')">
+                  <button v-for="mode in motionModeOptions" :key="mode.id" type="button" :class="{ active: activeMotionMode === mode.id }" @click="applyMotionModeLive(mode.id)">{{ t(mode.label) }}</button>
+                </div>
+              </section>
+
+              <section class="inspector-card">
+                <div class="inspector-card-title">{{ t('editor.sfxGroup') }}</div>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    :checked="autoSfx.enabled"
+                    :disabled="exporting"
+                    @pointerdown="remember"
+                    @change="updateAutoSfx({ enabled: ($event.target as HTMLInputElement).checked })"
+                  >
+                  <span class="parameter-label">{{ t('editor.sfxEnable') }}</span>
+                </label>
+                <template v-if="autoSfx.enabled">
+                  <div class="pill-segments" role="group" :aria-label="t('editor.sfxGroup')">
+                    <button
+                      type="button"
+                      :class="{ active: autoSfx.typing }"
+                      :aria-pressed="autoSfx.typing"
+                      @click="remember(); updateAutoSfx({ typing: !autoSfx.typing })"
+                    >{{ t('editor.sfxTyping') }}</button>
+                    <button
+                      type="button"
+                      :class="{ active: autoSfx.clicks }"
+                      :aria-pressed="autoSfx.clicks"
+                      @click="remember(); updateAutoSfx({ clicks: !autoSfx.clicks })"
+                    >{{ t('editor.sfxClicks') }}</button>
+                    <button
+                      type="button"
+                      :class="{ active: autoSfx.whoosh }"
+                      :aria-pressed="autoSfx.whoosh"
+                      @click="remember(); updateAutoSfx({ whoosh: !autoSfx.whoosh })"
+                    >{{ t('editor.sfxWhoosh') }}</button>
+                  </div>
+                  <ParameterBar
+                    :label="t('editor.sfxVolume')"
+                    unit="%"
+                    :model-value="Math.round(autoSfx.volume * 100)"
+                    min="5"
+                    max="120"
+                    step="5"
+                    @focus="remember"
+                    @update:model-value="updateAutoSfx({ volume: $event / 100 })"
+                  />
+                </template>
+              </section>
+
+              <details class="more-details">
+                <summary>{{ t('editor.moreSettings') }}</summary>
+                <div class="more-details-body">
+                  <label><span class="parameter-label">{{ t('editor.appearance') }}</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">{{ t('editor.recordedSystemCursor') }}</option><option value="arrow">{{ t('editor.arrow') }}</option><option value="circle">{{ t('editor.dot') }}</option><option value="crosshair">{{ t('editor.crosshair') }}</option></select></label>
+                  <label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.color" @focus="remember"></label>
+                  <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">{{ t('editor.cursorShadow') }}</span></label>
+                  <ParameterBar v-if="!project.settings.preserveOriginal" :label="t('editor.moveTime')" :range-label="t('editor.cursorMoveTime')" unit="s" :model-value="project.settings.movementDuration" min="0.05" max="1.5" step="0.05" @focus="remember" @update:model-value="updateMotionPatchLive({ movementDuration: $event, movementSpeed: 0 })" />
+
+                  <template v-if="project.cursor.ripple && project.cursor.clickEffects">
+                    <div class="click-effect-tabs" role="tablist" :aria-label="t('editor.mouseButtonStyle')">
+                      <button v-for="side in clickEffectSides" :key="side.value" :id="`click-style-tab-${side.value}`" type="button" role="tab" :aria-selected="cursorPreviewSide === side.value" :class="{ active: cursorPreviewSide === side.value }" @click="cursorPreviewSide = side.value">{{ side.label }}</button>
+                    </div>
+                    <section v-for="side in clickEffectSides.filter(side => side.value === cursorPreviewSide)" :key="side.value" class="click-effect-settings">
+                      <div class="effect-heading"><h3>{{ t('editor.sideEffect', { side: side.label }) }}</h3><label class="check"><input type="checkbox" v-model="project.cursor.clickEffects[side.value].enabled" @pointerdown="remember"></label></div>
+                      <label><span class="parameter-label">{{ t('editor.style') }}</span><select v-model="project.cursor.clickEffects[side.value].style" @focus="remember"><option value="ring">{{ t('editor.expandingRing') }}</option><option value="filled">{{ t('editor.filledHighlight') }}</option><option value="pulse">{{ t('editor.pulsingRing') }}</option></select></label>
+                      <div class="field-pair"><label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.clickEffects[side.value].color" @focus="remember"></label><ParameterBar :label="t('editor.size')" v-model="project.cursor.clickEffects[side.value].size" min="8" max="160" @focus="remember" /></div>
+                      <div class="field-pair"><ParameterBar :label="t('editor.duration')" unit="s" v-model="project.cursor.clickEffects[side.value].duration" min="0.05" max="3" step="0.05" @focus="remember" /><ParameterBar :label="t('editor.opacity')" v-model="project.cursor.clickEffects[side.value].opacity" min="0" max="1" step="0.05" @focus="remember" /></div>
+                    </section>
+                  </template>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- 4. 叠加元素（合并“文字与标注”和“快捷键提示”） -->
+          <div v-else-if="inspector === 'overlay'" class="inspector-section layer-section">
+            <div class="overlay-subtabs">
+              <div class="pill-segments">
+                <button type="button" :class="{ active: overlaySubTab === 'layer' }" @click="overlaySubTab = 'layer'">{{ t('editor.overlayLayer') }}</button>
+                <button type="button" :class="{ active: overlaySubTab === 'keys' }" @click="overlaySubTab = 'keys'">{{ t('editor.overlayKeys') }}</button>
+              </div>
+            </div>
+
+            <template v-if="overlaySubTab === 'layer'">
+              <LayerInspector v-if="selectedAnnotation" :clip="selectedAnnotation" :locked="selectedTextLocked || exporting" :track-name="selectedTextTrackName" :selected-count="selectedLayerClips.length" @remember="remember" @space="setSpace(selectedAnnotation, $event)" @align="alignSelected" @save-preset="savePreset" />
+              <div v-else class="overlay-empty-actions">
+                <div class="overlay-empty-card">
+                  <p class="draft-note">{{ t('layer.noSelection') }}</p>
+                  <button type="button" class="quick-action-btn emphasis" :disabled="exporting" @click="addTextToTrack(activeTrackId ?? undefined)"><Type :size="14" /><span>{{ t('editor.quickAddText') }}</span></button>
+                  <button type="button" class="quick-action-btn" :disabled="exporting" @click="showOverview = true; leftTab = 'text'"><Sparkles :size="14" /><span>{{ t('editor.openMediaPresets') }}</span></button>
+                  <button type="button" class="quick-action-btn" :disabled="exporting" @click="addOverlayTrack"><Plus :size="14" /><span>{{ t('editor.addTrack') }}</span></button>
+                </div>
+              </div>
             </template>
 
-          </div>
-          </div>
-          <div v-else-if="inspector === 'text'" class="inspector-section layer-section">
-            <LayerInspector v-if="selectedAnnotation" :clip="selectedAnnotation" :locked="selectedTextLocked || exporting" :track-name="selectedTextTrackName" :selected-count="selectedLayerClips.length" @remember="remember" @space="setSpace(selectedAnnotation, $event)" @align="alignSelected" @save-preset="savePreset" />
-            <p v-else class="draft-note layer-empty">{{ t('layer.noSelection') }}</p>
-          </div>
-          <div v-else-if="inspector === 'keys'" class="inspector-body shortcut-properties">
-            
-            <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
-            <p class="key-hint-target" role="status">{{ selectedKeyIds.length ? t('editor.keyHintTargetSelected', { count: selectedKeyIds.length }) : t('editor.keyHintTargetAll') }}</p>
-            <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
-              <button v-for="style in shortcutStyles" :key="style.value" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)">
-                <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
-                <span>{{ style.label }}<Check v-if="activeKeyStyle === style.value" :size="13" /></span>
-              </button>
+            <div v-else class="inspector-body shortcut-properties">
+              <div v-if="selectedKeyIds.length" class="key-hint-target-bar">
+                <span class="key-hint-target">{{ t('editor.keyHintTargetSelected', { count: selectedKeyIds.length }) }}</span>
+                <button type="button" class="micro-clear-btn" @click="clearSelection">{{ t('editor.clearSelection') }}</button>
+              </div>
+              <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
+              <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
+                <button v-for="style in shortcutStyles" :key="style.value" type="button" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)">
+                  <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
+                  <span>{{ style.label }}<Check v-if="activeKeyStyle === style.value" :size="13" /></span>
+                </button>
+              </div>
+              <ParameterBar :label="t('editor.keyHintSize')" :range-label="t('editor.keyHintSizeLabel')" unit="%" v-model="keyHintScalePercent" :min="KEY_HINT_SCALE_MIN * 100" :max="KEY_HINT_SCALE_MAX * 100" step="5" @focus="remember" />
+              <button type="button" class="key-hint-reset" :disabled="exporting" @click="resetKeyHint">{{ t('editor.keyHintReset') }}</button>
             </div>
-            <ParameterBar :label="t('editor.keyHintSize')" :range-label="t('editor.keyHintSizeLabel')" unit="%" v-model="keyHintScalePercent" :min="KEY_HINT_SCALE_MIN * 100" :max="KEY_HINT_SCALE_MAX * 100" step="5" @focus="remember" />
-            <button class="key-hint-reset" :disabled="exporting" @click="resetKeyHint">{{ t('editor.keyHintReset') }}</button>
-            <p class="draft-note">{{ t('editor.keyHintHelp') }}</p>
           </div>
         </aside>
       </div>
-        <div class="timeline-resizer" role="separator" :aria-label="t('editor.resizeTimelineHeight')" aria-orientation="horizontal" @pointerdown="resizeTimeline"><Minus class="divider-line" :size="22" /></div>
+
+      <div class="timeline-resizer" role="separator" :aria-label="t('editor.resizeTimelineHeight')" aria-orientation="horizontal" @pointerdown="resizeTimeline"><Minus class="divider-line" :size="20" /></div>
+
+      <!-- 极简时间轴：单行融合控制条 + 清爽秒级刻度 + 默认双核心轨（画面 + 镜头） -->
       <section class="timeline" :style="{ '--timeline-height': `${timelineHeight}px` }" :aria-label="t('editor.editingTimeline')">
-        <div class="timeline-toolbar"><span class="timeline-timecode" aria-hidden="true"></span><div class="preview-toolstrip" :aria-label="t('editor.previewTools')">
-          <div class="preview-tools">
-            <div class="tool-group" role="toolbar" :aria-label="t('editor.frameTools')">
-            <button :title="t('editor.splitTheZoomClipAt')" :aria-label="t('editor.splitZoomClip')" :disabled="!splitCameraTarget || exporting" @click="splitSelectedCamera"><Scissors :size="15" /></button>
-            <button :title="t('editor.trimStartHere')" :aria-label="t('editor.trimStartHere')" :disabled="exporting" @click="trimAtPlayhead('start')"><ArrowLeftToLine :size="15" /><span>{{ t('editor.trimStart') }}</span></button>
-            <button :title="t('editor.trimEndHere')" :aria-label="t('editor.trimEndHere')" :disabled="exporting" @click="trimAtPlayhead('end')"><ArrowRightToLine :size="15" /><span>{{ t('editor.trimEnd') }}</span></button>
-            <button :title="t('editor.cutAdd')" :aria-label="t('editor.cutAdd')" :disabled="exporting" @click="addCut"><ScissorsLineDashed :size="15" /><span>{{ t('editor.cut') }}</span></button>
-            <button v-if="trimmed" :title="t('editor.trimClear')" :aria-label="t('editor.trimClear')" :disabled="exporting" @click="clearTrim"><Undo2 :size="15" /></button>
-            <button :title="t('editor.preview')" :aria-label="t('editor.preview')" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="15" /><span>{{ t('editor.preview') }}</span></button>
-            <button :title="t('editor.zoomArea')" :aria-label="t('editor.zoomArea')" :class="{ active: tool === 'zoom' }" @click="setTool('zoom')"><Scan :size="15" /><span>{{ t('editor.zoomArea') }}</span></button>
-            <button :title="t('editor.addText')" :aria-label="t('editor.addText')" :class="{ active: tool === 'text' }" @click="setTool('text')"><Type :size="15" /><span>{{ t('editor.text') }}</span></button>
-            <span class="tool-separator" aria-hidden="true"></span>
-            <button v-for="item in drawTools" :key="item.id" :title="item.id === 'pen' ? t('tool.penTip') : t('tool.drawTip', { name: t(item.label) })" :aria-label="t(item.label)" :class="{ active: tool === item.id }" :disabled="exporting" @click="setTool(item.id)"><component :is="item.icon" :size="15" /></button>
-            </div>
-            <div class="preview-options">
-            <button :title="t('editor.propertiesPanel')" :aria-label="t('editor.properties')" class="properties-toggle" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
+        <div class="timeline-toolbar">
+          <div class="toolbar-left" role="toolbar" :aria-label="t('editor.frameTools')">
+            <button type="button" class="tool-pill" :title="`${t('editor.preview')} (V)`" :class="{ active: tool === 'select' }" @click="setTool('select')"><MousePointer2 :size="14" /><span>{{ t('editor.preview') }}</span></button>
+            <button type="button" class="tool-pill" :title="`${t('editor.zoomArea')} (Z)`" :class="{ active: tool === 'zoom' }" @click="setTool(tool === 'zoom' ? 'select' : 'zoom')"><Scan :size="14" /><span>{{ t('editor.zoomArea') }}</span></button>
+            <button type="button" class="tool-pill" :title="`${t('editor.addText')} (T)`" :class="{ active: tool === 'text' }" @click="setTool(tool === 'text' ? 'select' : 'text')"><Type :size="14" /><span>{{ t('editor.text') }}</span></button>
+
+            <button ref="drawMenuBtn" type="button" class="tool-pill" :class="{ active: isDrawToolActive || drawMenuOpen }" :aria-expanded="drawMenuOpen" aria-haspopup="menu" :disabled="exporting" @click="toggleDrawMenu">
+              <component :is="activeDrawToolIcon" :size="14" /><span>{{ t('editor.annotateMenu') }}</span><ChevronDown :size="12" />
+            </button>
+
+            <span class="tool-separator" aria-hidden="true" />
+            <button type="button" class="icon-tool" :title="t('editor.cutAdd')" :aria-label="t('editor.cutAdd')" :disabled="exporting" @click="addCut"><ScissorsLineDashed :size="14" /></button>
+            <button type="button" class="icon-tool" :title="t('editor.speedAddTip')" :aria-label="t('editor.speedAdd')" :disabled="exporting" @click="addSpeedClipAtPlayhead"><FastForward :size="14" /></button>
+            <button v-if="splitCameraTarget" type="button" class="icon-tool" :title="t('editor.splitTheZoomClipAt')" :aria-label="t('editor.splitZoomClip')" :disabled="exporting" @click="splitSelectedCamera"><Scissors :size="14" /></button>
+            <button v-if="trimmed" type="button" class="icon-tool" :title="t('editor.trimClear')" :aria-label="t('editor.trimClear')" :disabled="exporting" @click="clearTrim"><Undo2 :size="14" /></button>
+            <button v-if="hasDeletableSelection" type="button" class="icon-tool danger" :title="`${t('editor.keyDelete')} (Del)`" :aria-label="t('editor.keyDelete')" :disabled="exporting" @click="deleteSelection"><Trash2 :size="14" /></button>
+          </div>
+
+          <div class="toolbar-center" :aria-label="t('editor.playbackControls')">
+            <button type="button" class="play-pill" :title="playing ? t('editor.pauseSpace') : t('editor.playSpace')" :aria-label="playing ? t('editor.pause') : t('editor.play')" :disabled="!videoReady || exporting" @click="togglePlay">
+              <Pause v-if="playing" :size="15" /><Play v-else :size="15" />
+            </button>
+            <output class="transport-time" :aria-label="t('editor.currentTimeAndTotalDuration')">
+              <span>{{ shortClock(time) }}</span><span class="transport-total"> / {{ shortClock(duration) }}</span>
+              <span v-if="hasRemoved" class="transport-trim" :title="t('editor.trimKeptTitle')">{{ t('editor.trimKept', { time: shortClock(keptDuration) }) }}</span>
+            </output>
+            <button type="button" class="speed-pill" :title="t('editor.playbackSpeed')" @click="cyclePlaybackRate">{{ playbackRate }}×</button>
+          </div>
+
+          <div class="toolbar-right">
+            <button type="button" class="chip-toggle" :class="{ active: showEventTracks }" :title="t('editor.eventTracksTip')" @click="showEventTracks = !showEventTracks">
+              <MousePointerClick :size="13" /><span>{{ t('editor.eventTracks') }}</span>
+            </button>
+            <button v-if="hasVisibleAnnotations" type="button" class="chip-toggle" :title="t('editor.addTrackTip')" :disabled="exporting" @click="addOverlayTrack">
+              <Plus :size="13" /><span>{{ t('editor.trackShort') }}</span>
+            </button>
+            <label class="zoom-slider-wrap" :title="t('editor.timelineZoom')">
+              <ZoomIn :size="13" />
+              <input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="20" max="600" step="5">
+            </label>
+            <button type="button" :title="t('editor.propertiesPanel')" :aria-label="t('editor.properties')" class="properties-toggle icon-tool" :class="{ active: inspectorExpanded }" @click="inspectorExpanded = !inspectorExpanded"><PanelRight :size="15" /></button>
+          </div>
+        </div>
+
+        <div class="track-column-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrackNameColumn')" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" :title="t('editor.dragToResizeTheName')" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(88)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
+
+        <div ref="timelineRuler" class="timeline-ruler-viewport" :style="{ width: timelineViewport ? `${timelineViewport}px` : '100%' }" @wheel.prevent="timelineWheel">
+          <div :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
+            <div class="track ruler">
+              <div class="track-label" aria-hidden="true"></div>
+              <div class="track-content" @pointerdown="scrub">
+                <i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" />
+                <span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span>
+                <div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" />
+                <button class="trim-handle start" :style="{ left: `${trimRange.start / duration * 100}%` }" :title="t('editor.trimDragStart')" :aria-label="t('editor.trimDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'start')" />
+                <button class="trim-handle end" :style="{ left: `${trimRange.end / duration * 100}%` }" :title="t('editor.trimDragEnd')" :aria-label="t('editor.trimDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'end')" />
+                <template v-for="cut in cuts" :key="cut.id">
+                  <button class="trim-handle cut" :style="{ left: `${cut.start / duration * 100}%` }" :title="t('editor.cutDragStart')" :aria-label="t('editor.cutDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'start')" />
+                  <button class="trim-handle cut" :style="{ left: `${cut.end / duration * 100}%` }" :title="t('editor.cutDragEnd')" :aria-label="t('editor.cutDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'end')" />
+                  <button class="cut-restore" :style="{ left: `${(cut.start + cut.end) / 2 / duration * 100}%` }" :title="t('editor.cutRestore')" :aria-label="t('editor.cutRestore')" :disabled="exporting" @pointerdown.stop @click.stop="removeCut(cut.id)"><X :size="11" /></button>
+                </template>
+                <div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" />
+                <div class="playhead" :style="playheadStyle" />
+              </div>
             </div>
           </div>
-        </div><div class="timeline-right-controls"><button class="add-track" :title="t('editor.addTrackTip')" :aria-label="t('editor.addTrack')" :disabled="exporting" @click="addOverlayTrack"><Plus :size="14" /><span>{{ t('editor.trackShort') }}</span></button><label :title="t('editor.timelineZoom')"><input :aria-label="t('editor.timelineZoom')" v-model.number="timelineZoom" v-range-style type="range" min="5" max="800" step="5"><output>{{ Math.round(timelineZoom) }}%</output></label></div></div>
-        <div class="track-column-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrackNameColumn')" aria-orientation="vertical" :aria-valuenow="trackLabelWidth" :style="{ left: `${trackLabelWidth - 3}px` }" :title="t('editor.dragToResizeTheName')" @pointerdown.stop="resizeTrackLabels" @dblclick="setTrackLabelWidth(112)" @keydown.left.stop.prevent="setTrackLabelWidth(trackLabelWidth - 8)" @keydown.right.stop.prevent="setTrackLabelWidth(trackLabelWidth + 8)"><Minus class="vertical" :size="18" /></div>
-        <div ref="timelineRuler" class="timeline-ruler-viewport" :style="{ width: timelineViewport ? `${timelineViewport}px` : '100%' }" @wheel.prevent="timelineWheel"><div :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
-          <div class="track ruler"><div class="track-label" aria-hidden="true"></div><div class="track-content" @pointerdown="scrub"><i v-for="tick in minorTicks" :key="`minor-${tick}`" class="minor-tick" :style="{ left: `${tick / duration * 100}%` }" /><span v-for="tick in ticks" :key="tick" class="tick" :style="{ left: `${tick / duration * 100}%` }">{{ rulerTime(tick) }}</span><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><button class="trim-handle start" :style="{ left: `${trimRange.start / duration * 100}%` }" :title="t('editor.trimDragStart')" :aria-label="t('editor.trimDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'start')" /><button class="trim-handle end" :style="{ left: `${trimRange.end / duration * 100}%` }" :title="t('editor.trimDragEnd')" :aria-label="t('editor.trimDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragTrim($event, 'end')" /><template v-for="cut in cuts" :key="cut.id"><button class="trim-handle cut" :style="{ left: `${cut.start / duration * 100}%` }" :title="t('editor.cutDragStart')" :aria-label="t('editor.cutDragStart')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'start')" /><button class="trim-handle cut" :style="{ left: `${cut.end / duration * 100}%` }" :title="t('editor.cutDragEnd')" :aria-label="t('editor.cutDragEnd')" :disabled="exporting" @pointerdown.stop.prevent="dragCut($event, cut.id, 'end')" /><button class="cut-restore" :style="{ left: `${(cut.start + cut.end) / 2 / duration * 100}%` }" :title="t('editor.cutRestore')" :aria-label="t('editor.cutRestore')" :disabled="exporting" @pointerdown.stop @click.stop="removeCut(cut.id)"><X :size="11" /></button></template><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div></div>
-        </div></div>
-        <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" :title="t('editor.dragOnEmptySpaceTo')" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel"><div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
+        </div>
 
-          <div v-for="row in rows" :key="row.key" :data-track="row.key" class="track" :class="[row.kind, { 'track-disabled': !rowEnabled(row), 'track-active': row.kind === 'annotations' && activeTrackId === (row.trackId ?? null), 'track-locked': row.locked }]" :style="{ height: `${trackHeight(row.key)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="t('editor.toggleTrackEffect', { action: rowEnabled(row) ? t('editor.hide') : t('editor.show'), name: row.name })" :title="`${row.name} · ${rowEnabled(row) ? t('editor.onClickToTurnOff') : t('editor.offClickToTurnOn')}`" :aria-pressed="rowEnabled(row)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleRow(row)" @contextmenu.prevent.stop="openTrackMenu($event, row)"><component :is="row.locked ? Lock : trackIcons[row.kind]" :size="14" /><span>{{ row.name }}</span></button><div class="track-content">
-            <button v-for="item in row.items" :key="item.id" class="timeline-clip" @contextmenu.prevent.stop="openKeyMenu($event, row.kind, item.id)" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
-              <i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle left" @pointerdown.stop="clipDown($event, row.kind, item.id, 'start')" /><span><MoveRight v-if="row.kind === 'motions'" :size="14" /><template v-else>{{ item.label }}</template></span><i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle right" @pointerdown.stop="clipDown($event, row.kind, item.id, 'end')" />
-            </button><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" :title="t('editor.dragResizeTrack', { name: row.name })" @pointerdown.stop="resizeTrack($event, row.key)" @dblclick="resetTrackHeight(row.key)" @keydown.up.prevent="setTrackHeight(row.key, trackHeight(row.key) - 4)" @keydown.down.prevent="setTrackHeight(row.key, trackHeight(row.key) + 4)" /></div>
-          <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }"><button class="track-label track-toggle" :style="{ '--track-color': '#67bba6' }" :aria-label="t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })" :title="`${t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })} · ${t('editor.audioPreviewNote')}`" :aria-pressed="!audioSetting(audio.index).muted" :disabled="exporting" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="setAudio(audio.index, { muted: !audioSetting(audio.index).muted })"><VolumeX v-if="audioSetting(audio.index).muted" :size="14" /><AudioLines v-else :size="14" /><span>{{ audio.label }}</span></button><div class="track-content" @pointerdown="scrub"><div class="audio-source-clip" :class="{ muted: audioSetting(audio.index).muted }" :title="t('editor.audioTrackTip', { label: audio.label, duration: clock(duration), index: audio.index + 1 })"><AudioLines :size="13" /><span>{{ audio.label }}</span><label class="audio-volume" :title="t('editor.audioPreviewNote')" @pointerdown.stop><input type="range" v-range-style min="0" max="200" step="5" :aria-label="t('editor.audioVolume', { label: audio.label })" :value="Math.round(audioSetting(audio.index).volume * 100)" :disabled="exporting || audioSetting(audio.index).muted" @pointerdown="remember" @input="setAudio(audio.index, { volume: Number(($event.target as HTMLInputElement).value) / 100 }, false)"><output>{{ Math.round(audioSetting(audio.index).volume * 100) }}%</output></label></div><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: audio.label })" aria-orientation="horizontal" :title="t('editor.dragToResizeTheAudio')" @pointerdown.stop="resizeTrack($event, `audio-${audio.index}`)" @dblclick="resetTrackHeight(`audio-${audio.index}`)" @keydown.up.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) - 4)" @keydown.down.prevent="setTrackHeight(`audio-${audio.index}`, trackHeight(`audio-${audio.index}`) + 4)" /></div>
-          <div v-if="!audioTracks.length" class="track audio empty-audio" data-track="audio-empty" :style="{ height: `${trackHeight('audio-empty')}px` }"><div class="track-label"><AudioLines :size="14" /><span>{{ t('editor.audio') }}</span></div><div class="track-content"><span>{{ t('editor.noAudioRecorded') }}</span></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeAudioTrackHeight')" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, 'audio-empty')" @dblclick="resetTrackHeight('audio-empty')" @keydown.up.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') - 4)" @keydown.down.prevent="setTrackHeight('audio-empty', trackHeight('audio-empty') + 4)" /></div>
-          <div v-if="project.music" class="track audio music-lane" data-track="music" :style="{ height: `${trackHeight('audio-music')}px` }"><div class="track-label"><Music :size="14" /><span>{{ t('editor.music') }}</span></div><div class="track-content"><div class="music-bar" :style="musicBarStyle" :title="project.music.name"><span>{{ project.music.name }}</span></div><div class="playhead" :style="playheadStyle" /></div></div>
-          <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }"><div class="track-label"><Monitor :size="14" /><span>{{ t('editor.screen') }}</span></div><div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)"><div class="filmstrip"><img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false"><span v-if="!thumbnails.length">{{ project.name }} · {{ clock(duration) }}</span></div><div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" /><div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" /><div class="playhead" :style="playheadStyle" /></div><div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeScreenTrackHeight')" aria-orientation="horizontal" :title="t('editor.dragToResizeTheScreen')" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" @keydown.up.prevent="setTrackHeight('footage', trackHeight('footage') - 4)" @keydown.down.prevent="setTrackHeight('footage', trackHeight('footage') + 4)" /></div>
-        </div><div v-if="marqueeStyle" class="timeline-marquee" :style="marqueeStyle" /></div>
+        <div ref="timelineScroll" class="timeline-scroll" @scroll="syncTimelineRuler" tabindex="0" :title="t('editor.dragOnEmptySpaceTo')" @pointerdown="timelineBackgroundDown" @wheel.prevent="timelineWheel">
+          <div class="timeline-inner" :style="{ width: `${timelineWidth + trackLabelWidth + 10}px`, '--track-label-width': `${trackLabelWidth}px` }">
+            <!-- 1. 主画面胶片轨置顶 -->
+            <div class="track footage" data-track="footage" :style="{ height: `${trackHeight('footage')}px` }">
+              <div class="track-label"><Monitor :size="13" /><span>{{ t('editor.screen') }}</span></div>
+              <div class="track-content" @pointermove="previewFootage" @pointerleave="hideFootagePreview" @pointerdown="hideFootagePreview(); scrub($event)">
+                <div class="filmstrip">
+                  <img v-for="(thumb, i) in thumbnails" :key="thumb.id" :src="thumb.src" :style="{ left: `${thumb.time / duration * 100}%`, width: `${Math.max(1, Math.min((trackHeight('footage') - 8) * project.source.width / project.source.height, ((thumbnails[i + 1]?.time ?? duration) - thumb.time) / duration * timelineWidth))}px` }" :alt="t('editor.thumbnailAlt', { time: clock(thumb.time) })" draggable="false">
+                  <span v-if="!thumbnails.length">{{ project.name }} · {{ shortClock(duration) }}</span>
+                </div>
+                <div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" />
+                <div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" />
+                <div class="playhead" :style="playheadStyle" />
+              </div>
+              <div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeScreenTrackHeight')" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, 'footage')" @dblclick="resetTrackHeight('footage')" />
+            </div>
+
+            <!-- 2. 镜头与按需显示的标注 / 键鼠事件轨 -->
+            <div v-for="row in visibleRows" :key="row.key" :data-track="row.key" class="track" :class="[row.kind, { 'track-disabled': !rowEnabled(row), 'track-active': row.kind === 'annotations' && activeTrackId === (row.trackId ?? null), 'track-locked': row.locked }]" :style="{ height: `${trackHeight(row.key)}px` }">
+              <button class="track-label track-toggle" :style="{ '--track-color': row.color }" :aria-label="t('editor.toggleTrackEffect', { action: rowEnabled(row) ? t('editor.hide') : t('editor.show'), name: row.name })" :title="`${row.name} · ${rowEnabled(row) ? t('editor.onClickToTurnOff') : t('editor.offClickToTurnOn')}`" :aria-pressed="rowEnabled(row)" @pointerdown.stop @keydown.space.stop @keydown.enter.stop @click.stop="toggleRow(row)" @contextmenu.prevent.stop="openTrackMenu($event, row)">
+                <component :is="row.locked ? Lock : trackIcons[row.kind]" :size="13" /><span>{{ row.name }}</span>
+              </button>
+              <div class="track-content">
+                <button v-for="item in row.items" :key="item.id" class="timeline-clip" @contextmenu.prevent.stop="openKeyMenu($event, row.kind, item.id)" :data-gesture="'gesture' in item ? item.gesture : undefined" :data-kind="row.kind" :data-id="item.id" :data-button="row.kind === 'clicks' && 'button' in item ? (item.button || 'left') : undefined" :class="{ marker: item.marker, chosen: isSelected(row.kind, item.id), muted: !item.enabled, manual: item.origin === 'manual', 'modifier-key': row.kind === 'keys' && isModifier(item.label) }" :style="{ top: row.kind === 'keys' ? `${keyboardLayout.top[item.id] + Math.max(0, trackHeight('keys') - keyboardLayout.height) / 2}px` : undefined, left: `${item.start / duration * 100}%`, width: row.kind === 'keys' ? `${(item.end - item.start) / duration * 100}%` : item.marker ? undefined : `${Math.max(0.2, (item.end - item.start) / duration * 100)}%`, '--clip-color': item.markerColor || row.color }" :title="row.kind === 'keys' ? `${item.label} · ${clock(item.start)} – ${clock(item.end)} · ${Math.round((item.end - item.start) * 1000)} ms` : `${item.label} · ${clock(item.start)}`" :aria-label="`${row.name} ${item.label} ${clock(item.start)}`" @pointerdown.stop="clipDown($event, row.kind, item.id, 'move')" @click.stop="clipClick($event, row.kind, item.id)" @wheel="clipWheel($event, row.kind, item.id)">
+                  <i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle left" @pointerdown.stop="clipDown($event, row.kind, item.id, 'start')" /><span><MoveRight v-if="row.kind === 'motions'" :size="14" /><template v-else>{{ item.label }}</template></span><i v-if="!item.marker && row.kind !== 'motions'" class="resize-handle right" @pointerdown.stop="clipDown($event, row.kind, item.id, 'end')" />
+                </button>
+                <div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" />
+                <div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" />
+                <div class="playhead" :style="playheadStyle" />
+              </div>
+              <div class="track-height-resizer" role="separator" tabindex="0" :aria-label="t('editor.resizeTrack', { name: row.name })" aria-orientation="horizontal" @pointerdown.stop="resizeTrack($event, row.key)" @dblclick="resetTrackHeight(row.key)" />
+            </div>
+
+            <!-- 3. 音轨与背景音乐：仅在真有音频或音乐时才展示，彻底告别空白“未录制音频”占位行 -->
+            <div v-for="audio in audioTracks" :key="audio.index" :data-track="`audio-${audio.index}`" class="track audio" :style="{ height: `${trackHeight(`audio-${audio.index}`)}px` }">
+              <button class="track-label track-toggle" :style="{ '--track-color': '#67bba6' }" :aria-label="t(audioSetting(audio.index).muted ? 'editor.audioUnmute' : 'editor.audioMute', { label: audio.label })" :aria-pressed="!audioSetting(audio.index).muted" :disabled="exporting" @pointerdown.stop @click.stop="setAudio(audio.index, { muted: !audioSetting(audio.index).muted })">
+                <VolumeX v-if="audioSetting(audio.index).muted" :size="13" /><AudioLines v-else :size="13" /><span>{{ audio.label }}</span>
+              </button>
+              <div class="track-content" @pointerdown="scrub">
+                <div class="audio-source-clip" :class="{ muted: audioSetting(audio.index).muted }">
+                  <AudioLines :size="13" /><span>{{ audio.label }}</span>
+                  <label class="audio-volume" @pointerdown.stop>
+                    <input type="range" v-range-style min="0" max="200" step="5" :aria-label="t('editor.audioVolume', { label: audio.label })" :value="Math.round(audioSetting(audio.index).volume * 100)" :disabled="exporting || audioSetting(audio.index).muted" @pointerdown="remember" @input="setAudio(audio.index, { volume: Number(($event.target as HTMLInputElement).value) / 100 }, false)">
+                    <output>{{ Math.round(audioSetting(audio.index).volume * 100) }}%</output>
+                  </label>
+                </div>
+                <div v-for="gap in removedRanges" :key="gap.start" class="trim-shade" :style="{ left: `${gap.start / duration * 100}%`, width: `${(gap.end - gap.start) / duration * 100}%` }" />
+                <div v-if="snapGuide !== null" class="snap-guide" :style="{ left: `${snapGuide / duration * 100}%` }" />
+                <div class="playhead" :style="playheadStyle" />
+              </div>
+            </div>
+
+            <div v-if="project.music" class="track audio music-lane" data-track="music" :style="{ height: `${trackHeight('audio-music')}px` }">
+              <div class="track-label"><Music :size="13" /><span>{{ t('editor.music') }}</span></div>
+              <div class="track-content"><div class="music-bar" :style="musicBarStyle" :title="project.music.name"><span>{{ project.music.name }}</span></div><div class="playhead" :style="playheadStyle" /></div>
+            </div>
+          </div>
+          <div v-if="marqueeStyle" class="timeline-marquee" :style="marqueeStyle" />
+        </div>
       </section>
     </template>
-    <footer class="editor-statusbar" :aria-label="t('editor.editorStatusBar')">
-      <div class="status-feedback" :class="{ error: messageError && message }" role="status" :title="message || toolHint">
-        <LoaderCircle v-if="busy || exporting || savingDraft" class="spin" :size="13" /><CircleCheck v-else-if="!messageError" :size="13" /><CircleAlert v-else :size="13" />
-        <span v-if="busy || exporting">{{ busy ? t('editor.loadingSource') : t('editor.exportingPercent', { percent: Math.floor(exportProgress * 100) }) }}</span><span v-else-if="message">{{ message }}</span><span v-else>{{ project ? toolHint : t('editor.readyOpenARecordingTo') }}</span>
-        <button v-if="message" :aria-label="t('editor.dismissMessage')" @click="message = ''; messageError = false"><X :size="12" /></button>
+    <Teleport to="body">
+      <div v-if="fileMenuOpen" class="editor-context-backdrop" @pointerdown="fileMenuOpen = false" @contextmenu.prevent="fileMenuOpen = false">
+        <div class="floating-popover" role="menu" :aria-label="t('editor.fileMenu')" :style="popoverPos" @pointerdown.stop>
+          <button type="button" role="menuitem" @click="fileMenuOpen = false; openVideo()"><Video :size="14" /><span>{{ t('editor.openRecording') }}</span></button>
+          <button type="button" role="menuitem" @click="fileMenuOpen = false; openProject()"><FolderOpen :size="14" /><span>{{ t('editor.openProject') }}</span></button>
+          <button type="button" role="menuitem" :disabled="!project" @click="fileMenuOpen = false; saveProject()"><Save :size="14" /><span>{{ t('editor.saveProject') }}</span><kbd>Ctrl+S</kbd></button>
+          <div class="popover-divider" />
+          <label class="popover-select-row">
+            <span>{{ t('editor.previewQuality') }}</span>
+            <select :aria-label="t('editor.previewQuality')" v-model="previewQuality" @change="paint">
+              <option value="source">{{ t('editor.source') }}</option>
+              <option value="720">720p</option>
+              <option value="1080">1080p</option>
+              <option value="360">360p</option>
+            </select>
+          </label>
+          <button type="button" role="menuitem" @click="fileMenuOpen = false; shortcutHelp = true"><Keyboard :size="14" /><span>{{ t('editor.shortcutList') }}</span></button>
+        </div>
       </div>
-      <span v-if="selectedItems.length" class="selection-summary">{{ t('editor.selectedCount', { count: selectedItems.length }) }}<button :title="t('editor.clearSelectionEsc')" :aria-label="t('editor.clearSelection')" @click="clearSelection"><X :size="12" /></button></span>
-      <div v-if="project" class="status-metrics">
-        <span class="status-camera" :title="t('editor.currentZoomLevel')"><ZoomIn :size="12" />{{ overviewZoom.toFixed(2) }}×</span>
+    </Teleport>
+    <Teleport to="body">
+      <div v-if="canvasMenuOpen && project" class="editor-context-backdrop" @pointerdown="canvasMenuOpen = false" @contextmenu.prevent="canvasMenuOpen = false">
+        <div class="floating-popover canvas-popover" role="dialog" :aria-label="t('editor.canvasSize')" :style="popoverPos" @pointerdown.stop>
+          <div class="canvas-pop-header">
+            <strong>{{ t('editor.canvasSize') }}</strong>
+            <div class="canvas-pop-meta">
+              <output>{{ canvasDims.width }} × {{ canvasDims.height }}</output>
+              <button type="button" class="canvas-pop-swap" :title="t('editor.canvasSwap')" :aria-label="t('editor.canvasSwap')" @click="swapCanvasOrientation">
+                <RefreshCw :size="12" />
+              </button>
+            </div>
+          </div>
+          <div class="canvas-pop-grid" role="radiogroup" :aria-label="t('editor.canvasSize')">
+            <button
+              v-for="item in stageCanvasPresets"
+              :key="item.id"
+              type="button"
+              role="radio"
+              class="canvas-pop-card"
+              :class="{ active: canvasPresetId === item.id }"
+              :aria-checked="canvasPresetId === item.id"
+              @click="selectCanvasPreset(item.id)"
+            >
+              <span class="canvas-pop-glyph" :style="{ width: `${item.gw}px`, height: `${item.gh}px` }" aria-hidden="true" />
+              <span>{{ t(item.label) }}</span>
+              <small>{{ item.dims }}</small>
+            </button>
+          </div>
+          <div class="popover-divider" />
+          <div class="canvas-pop-row">
+            <span>{{ t('editor.canvasFitMode') }}</span>
+            <div class="canvas-pop-fit" role="radiogroup" :aria-label="t('editor.canvasFitMode')">
+              <button type="button" role="radio" :aria-checked="canvasDims.fit === 'contain'" :class="{ active: canvasDims.fit === 'contain' }" @click="remember(); updateCanvas({ fit: 'contain' })">{{ t('editor.canvasFitContain') }}</button>
+              <button type="button" role="radio" :aria-checked="canvasDims.fit === 'cover'" :class="{ active: canvasDims.fit === 'cover' }" @click="remember(); updateCanvas({ fit: 'cover' })">{{ t('editor.canvasFitCover') }}</button>
+            </div>
+          </div>
+          <div class="canvas-pop-custom">
+            <label>
+              <span>{{ t('editor.canvasWidth') }}</span>
+              <input type="number" min="256" max="7680" step="2" :value="canvasDims.width" :aria-label="t('editor.canvasWidth')" @focus="remember" @change="setCustomCanvasDim('width', ($event.target as HTMLInputElement).value)">
+            </label>
+            <span class="canvas-pop-x" aria-hidden="true">×</span>
+            <label>
+              <span>{{ t('editor.canvasHeight') }}</span>
+              <input type="number" min="256" max="7680" step="2" :value="canvasDims.height" :aria-label="t('editor.canvasHeight')" @focus="remember" @change="setCustomCanvasDim('height', ($event.target as HTMLInputElement).value)">
+            </label>
+          </div>
+        </div>
       </div>
-      <span v-if="project" class="status-save" :class="{ pending: dirty && !draftSaved }"><span class="save-dot" />{{ savingDraft ? t('editor.autosaving') : dirty ? draftSaved ? t('editor.autosaved') : t('editor.unsavedChanges') : t('editor.projectReady') }}</span>
-      <button class="status-shortcuts" :title="t('editor.shortcutList')" :aria-label="t('editor.shortcutList')" aria-haspopup="dialog" @click="shortcutHelp = true"><Keyboard :size="13" />{{ t('editor.shortcuts') }}</button>
-    </footer>
+    </Teleport>
+    <Teleport to="body">
+      <div v-if="drawMenuOpen" class="editor-context-backdrop" @pointerdown="drawMenuOpen = false" @contextmenu.prevent="drawMenuOpen = false">
+        <div class="floating-popover draw-popover" role="menu" :aria-label="t('editor.annotateMenu')" :style="popoverPos" @pointerdown.stop>
+          <button v-for="item in drawTools" :key="item.id" type="button" role="menuitem" :class="{ active: tool === item.id }" @click="drawMenuOpen = false; setTool(item.id)">
+            <component :is="item.icon" :size="14" /><span>{{ t(item.label) }}</span>
+          </button>
+        </div>
+      </div>
+    </Teleport>
     <Teleport to="body"><div v-if="footageHover" class="footage-hover-preview" role="img" :aria-label="t('editor.screenTrackPreview')" :style="{ left: `${footageHover.x}px`, top: `${footageHover.y}px`, width: `${footageHover.width}px` }"><canvas ref="footageHoverCanvas" :style="{ aspectRatio: `${project?.source.width || 16} / ${project?.source.height || 9}`, visibility: footageHoverReady ? 'visible' : 'hidden' }" /><span v-if="!footageHoverReady" class="hover-loading">{{ t('editor.loadingFrame') }}</span><output>{{ clock(footageHover.time) }}</output></div></Teleport>
     <Teleport to="body"><div v-if="keyMenu" class="editor-context-backdrop" @pointerdown="keyMenu = null" @contextmenu.prevent="keyMenu = null"><div class="editor-context-menu" role="menu" :aria-label="t('editor.keyMenu')" :style="{ left: `${keyMenu.x}px`, top: `${keyMenu.y}px` }" @pointerdown.stop>
       <button role="menuitem" :disabled="selectedKeyIds.length < 2" @click="syncKeyHint('selected')">{{ t('editor.keyMenuSyncSelected', { count: selectedKeyIds.length }) }}</button>
@@ -220,7 +633,7 @@
       <h2>{{ exporting ? t('editor.exporting') : t('editor.exportTitle') }}</h2>
       <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><button @click="abortExport">{{ t('editor.cancelExport') }}</button></template>
       <template v-else><div class="export-presets" role="group" :aria-label="t('editor.exportPresets')"><button v-for="preset in exportPresets" :key="preset.id" type="button" :class="{ active: activePreset === preset.id }" @click="applyExportPreset(preset)"><strong>{{ t(preset.label) }}</strong><small>{{ preset.resolution === 'source' ? t('editor.sourceSize') : preset.resolution + 'p' }} · {{ preset.fps }} fps</small></button></div>
-      <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p v-if="project?.music && exportFormat !== 'gif' && exportAudio !== 'none'" class="muted">{{ t('editor.musicMixNote') }}</p><p class="muted">{{ t('editor.keepsTheOriginalAspectRatio') }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
+      <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p v-if="project?.music && exportFormat !== 'gif' && exportAudio !== 'none'" class="muted">{{ t('editor.musicMixNote') }}</p><p class="muted">{{ t('editor.exportCanvasNote', { width: exportOutputDims.width, height: exportOutputDims.height }) }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
     </div></div>
   </section>
 </template>
@@ -229,14 +642,17 @@
 import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3 } from '@lucide/vue'
+import { Box, ChevronDown, PanelLeft, Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, FastForward, Focus, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, Move, Rotate3d, RefreshCw, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3, Trash2 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
 import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
-import { createProject, regenerate, renderFrame, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle } from '@/shared/editor/engine'
-import { clamp, makeId, validateProject, keptSegments, segmentsDuration, outputToSourceTime, musicPlayLength, audioVolumes, allAnnotations, findAnnotation, MAX_OVERLAY_TRACKS, type AnnotationClip, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/model'
+import WindowControls from '@/shared/components/WindowControls.vue'
+import { handleTitlebarDblClick, startWindowDrag } from '@/shared/windowFrame'
+import { createProject, regenerate, renderFrame, renderOutroFrame, applyCutTransitionComposite, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle, applyScene3DPreset, createScene3DClip, applyScene3DClipPreset, frameProjector3D, displayToSourceNormalized } from '@/shared/editor/engine'
+import { clamp, makeId, validateProject, keptSegments, expandTimedSegments, playbackSpeedAt, segmentsDuration, outputToSourceTime, sourceToOutputTime, musicPlayLength, audioVolumes, allAnnotations, findAnnotation, MAX_OVERLAY_TRACKS, type AnnotationClip, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent, defaultScene3D, defaultAutoSfx, defaultOutroCard, defaultCanvas, resolveCanvasDimensions, computeVideoContentRect, CANVAS_PRESET_DIMENSIONS, type AutoSfxSettings, type CanvasPresetId, type CanvasSettings, type CutTransition, type OutroCardSettings, type Scene3DClip, type Scene3DClipPreset, type Scene3DPresetId, type Scene3DSettings, type SpeedClip } from '@/shared/editor/model'
+import { buildExportSfxWavBase64, collectProjectSfxEvents, createLiveSfxPlayer } from '@/shared/editor/sfx'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
 import { useTrimCutsSnap } from '../editor/trimCutsSnap'
@@ -245,11 +661,13 @@ import { saveCustomPreset } from '../editor/presets'
 import { useBackgroundMusic } from '../editor/backgroundMusic'
 import MediaPanel from '../editor/MediaPanel.vue'
 import LayerInspector from '../editor/LayerInspector.vue'
+import Scene3DInspector from '../editor/Scene3DInspector.vue'
+import ViewCube3D, { type CubeSnapPose } from '../editor/ViewCube3D.vue'
 import { bindVideoFrameClock, sourceFrameTime } from '@/shared/editor/video-clock'
 
 const props = withDefaults(defineProps<{ videoPath?: string; mouseDataPath?: string | null }>(), { videoPath: '', mouseDataPath: null })
-const trackIcons = { clicks: MousePointerClick, motions: MousePointer2, cameras: ZoomIn, annotations: Type, keys: Keyboard }
-type TrackKind = 'clicks' | 'motions' | 'cameras' | 'annotations' | 'keys'
+const trackIcons = { clicks: MousePointerClick, motions: MousePointer2, cameras: ZoomIn, scene3d: Box, speed: FastForward, annotations: Type, keys: Keyboard }
+type TrackKind = 'clicks' | 'motions' | 'cameras' | 'scene3d' | 'speed' | 'annotations' | 'keys'
 type Selection = { kind: TrackKind; id: string }
 const project = ref<EditorProject | null>(null)
 const projectPath = ref('')
@@ -259,22 +677,633 @@ const previewQuality = ref(localStorage.getItem('editor_preview_quality') || '72
 const previewStage = ref<HTMLElement | null>(null), stageSize = ref({ width: 640, height: 360 })
 let stageObserver: ResizeObserver | undefined
 const time = ref(0), playing = ref(false), videoReady = ref(false), busy = ref(false), dirty = ref(false)
-const presentedTime = ref(0)
+const presentedTime = ref(0), displayRenderTime = ref(0)
 let stopFrameClock: (() => void) | undefined
-const message = ref(''), messageError = ref(false)
-const inspector = ref<'zoom' | 'motion' | 'cursor' | 'keys' | 'text'>('zoom')
-const inspectorExpanded = ref(false), timelineHeight = ref(272), savingDraft = ref(false), draftSaved = ref(false)
+let lastPresentedWallMs = 0
+let playbackSmoothRaf = 0
+const message = ref(''), messageError = ref(false), toastVisible = ref(false)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+const inspector = ref<'scene3d' | 'zoom' | 'cursor' | 'overlay'>('scene3d')
+const overlaySubTab = ref<'layer' | 'keys'>('layer')
+const fileMenuOpen = ref(false), drawMenuOpen = ref(false), canvasMenuOpen = ref(false)
+const fileMenuBtn = ref<HTMLButtonElement | null>(null), drawMenuBtn = ref<HTMLButtonElement | null>(null), canvasMenuBtn = ref<HTMLButtonElement | null>(null)
+const popoverPos = ref<Record<string, string>>({})
+const showEventTracks = ref(false)
+function closePopovers() { fileMenuOpen.value = false; drawMenuOpen.value = false; canvasMenuOpen.value = false }
+function toggleFileMenu() {
+  drawMenuOpen.value = false; canvasMenuOpen.value = false
+  if (fileMenuOpen.value) { fileMenuOpen.value = false; return }
+  const rect = fileMenuBtn.value?.getBoundingClientRect()
+  if (rect) {
+    popoverPos.value = {
+      top: `${Math.round(rect.bottom + 6)}px`,
+      right: `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`,
+    }
+  }
+  fileMenuOpen.value = true
+}
+function toggleCanvasMenu() {
+  fileMenuOpen.value = false; drawMenuOpen.value = false
+  if (canvasMenuOpen.value) { canvasMenuOpen.value = false; return }
+  const rect = canvasMenuBtn.value?.getBoundingClientRect()
+  if (rect) {
+    popoverPos.value = {
+      top: `${Math.round(rect.bottom + 6)}px`,
+      left: `${Math.max(8, Math.min(window.innerWidth - 310, Math.round(rect.left)))}px`,
+    }
+  }
+  canvasMenuOpen.value = true
+}
+function toggleDrawMenu() {
+  fileMenuOpen.value = false; canvasMenuOpen.value = false
+  if (drawMenuOpen.value) { drawMenuOpen.value = false; return }
+  const rect = drawMenuBtn.value?.getBoundingClientRect()
+  if (rect) {
+    popoverPos.value = {
+      bottom: `${Math.max(8, Math.round(window.innerHeight - rect.top + 6))}px`,
+      left: `${Math.max(8, Math.round(rect.left))}px`,
+    }
+  }
+  drawMenuOpen.value = true
+}
+
+// ---------- 输出画布大小与比例（横屏 / 竖屏 / 方形 / 经典 / 超宽 / 自定义） ----------
+const canvasDims = computed(() =>
+  project.value
+    ? resolveCanvasDimensions(project.value)
+    : { width: 1920, height: 1080, aspect: 16 / 9, isCustomAspect: false, fit: 'contain' as const },
+)
+const canvasPresetId = computed<CanvasPresetId>(() => project.value?.canvas?.preset ?? 'source')
+const stageCanvasPresets = computed<Array<{ id: CanvasPresetId; label: string; dims: string; gw: number; gh: number }>>(() => {
+  const srcW = Math.round(project.value?.source.width || 1920)
+  const srcH = Math.round(project.value?.source.height || 1080)
+  return [
+    { id: 'source', label: 'editor.canvasPresetSourceFull', dims: `${srcW}×${srcH}`, gw: 15, gh: 10 },
+    { id: '16:9', label: 'editor.canvasPreset16x9', dims: '1920×1080', gw: 16, gh: 9 },
+    { id: '9:16', label: 'editor.canvasPreset9x16', dims: '1080×1920', gw: 9, gh: 16 },
+    { id: '1:1', label: 'editor.canvasPreset1x1', dims: '1080×1080', gw: 12, gh: 12 },
+    { id: '4:3', label: 'editor.canvasPreset4x3', dims: '1440×1080', gw: 14, gh: 10 },
+    { id: '3:4', label: 'editor.canvasPreset3x4', dims: '1080×1440', gw: 10, gh: 14 },
+    { id: '21:9', label: 'editor.canvasPreset21x9', dims: '2560×1080', gw: 18, gh: 8 },
+  ]
+})
+const canvasTriggerLabel = computed(() => {
+  const id = canvasPresetId.value
+  if (id === 'source') return t('editor.canvasPresetSource')
+  if (id === '16:9') return t('editor.canvasPreset16x9')
+  if (id === '9:16') return t('editor.canvasPreset9x16')
+  if (id === '1:1') return t('editor.canvasPreset1x1')
+  if (id === '4:3') return t('editor.canvasPreset4x3')
+  if (id === '3:4') return t('editor.canvasPreset3x4')
+  if (id === '21:9') return t('editor.canvasPreset21x9')
+  return `${canvasDims.value.width}×${canvasDims.value.height}`
+})
+const stageCanvasGlyphStyle = computed(() => {
+  const a = canvasDims.value.aspect
+  if (a >= 1) return { width: `${Math.round(clamp(10 * a, 10, 16))}px`, height: '10px' }
+  return { width: `${Math.round(clamp(13 * a, 7, 11))}px`, height: '13px' }
+})
+function updateCanvas(patch: Partial<CanvasSettings>) {
+  const p = project.value
+  if (!p || exporting.value) return
+  const base = p.canvas ?? defaultCanvas(p.source)
+  const next: CanvasSettings = { ...base, ...patch }
+  next.width = clamp(Math.round(next.width / 2) * 2, 256, 7680)
+  next.height = clamp(Math.round(next.height / 2) * 2, 256, 7680)
+  p.canvas = next
+  paint()
+}
+function selectCanvasPreset(preset: CanvasPresetId) {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  if (preset === 'source') {
+    p.canvas = defaultCanvas(p.source)
+  } else if (preset === 'custom') {
+    const dims = canvasDims.value
+    p.canvas = { ...(p.canvas ?? defaultCanvas(p.source)), preset: 'custom', width: dims.width, height: dims.height }
+  } else {
+    const dim = CANVAS_PRESET_DIMENSIONS[preset]
+    p.canvas = { ...(p.canvas ?? defaultCanvas(p.source)), preset, width: dim.width, height: dim.height }
+  }
+  paint()
+}
+function swapCanvasOrientation() {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  const { width, height, fit } = canvasDims.value
+  const nextW = height, nextH = width
+  const matched = (Object.entries(CANVAS_PRESET_DIMENSIONS) as Array<[Exclude<CanvasPresetId, 'source' | 'custom'>, { width: number; height: number }]>)
+    .find(([, d]) => d.width === nextW && d.height === nextH)?.[0]
+  p.canvas = {
+    preset: matched ?? 'custom',
+    width: clamp(Math.round(nextW / 2) * 2, 256, 7680),
+    height: clamp(Math.round(nextH / 2) * 2, 256, 7680),
+    fit,
+  }
+  paint()
+}
+function setCustomCanvasDim(field: 'width' | 'height', raw: string) {
+  const num = Number(raw)
+  if (!Number.isFinite(num)) return
+  const clamped = clamp(Math.round(num / 2) * 2, 256, 7680)
+  updateCanvas({
+    preset: 'custom',
+    width: field === 'width' ? clamped : canvasDims.value.width,
+    height: field === 'height' ? clamped : canvasDims.value.height,
+  })
+}
+function computeExportSize(p: EditorProject, resolution: string): { width: number; height: number } {
+  const dims = resolveCanvasDimensions(p)
+  if (resolution === 'source') {
+    return {
+      width: Math.max(2, Math.floor(dims.width / 2) * 2),
+      height: Math.max(2, Math.floor(dims.height / 2) * 2),
+    }
+  }
+  const target = Number(resolution) || Math.min(dims.width, dims.height)
+  const shortEdge = Math.min(dims.width, dims.height)
+  const maxLong = 7680
+  const rawScale = target / Math.max(1, shortEdge)
+  const scale = Math.min(rawScale, maxLong / Math.max(1, Math.max(dims.width, dims.height)))
+  return {
+    width: Math.max(2, Math.floor((dims.width * scale) / 2) * 2),
+    height: Math.max(2, Math.floor((dims.height * scale) / 2) * 2),
+  }
+}
+const exportOutputDims = computed(() =>
+  project.value ? computeExportSize(project.value, exportResolution.value) : { width: 1920, height: 1080 },
+)
+
+const scene3d = computed<Scene3DSettings>(() => project.value?.scene3d ?? defaultScene3D())
+const backdropImageName = computed(() => {
+  const id = project.value?.scene3d?.backgroundImage
+  if (!id) return ''
+  return project.value?.assets?.find(asset => asset.id === id)?.name ?? ''
+})
+const activeScene3DPreset = computed<Scene3DPresetId>(() => {
+  const s = project.value?.scene3d
+  if (!s || !s.enabled) return 'off'
+  return s.preset ?? 'custom'
+})
+function updateScene3D(patch: Partial<Scene3DSettings>) {
+  const p = project.value
+  if (!p || exporting.value) return
+  p.scene3d = { ...(p.scene3d ?? defaultScene3D()), ...patch }
+  paint()
+}
+async function chooseScene3DBackdropImage() {
+  const p = project.value
+  if (!p || exporting.value) return
+  const asset = await importSingleImageAsset()
+  if (!asset) return
+  const base = p.scene3d ?? defaultScene3D()
+  const wasEnabled = base.enabled
+  p.scene3d = {
+    ...base,
+    enabled: true,
+    preset: wasEnabled ? base.preset : 'custom',
+    motion: wasEnabled ? base.motion : 'none',
+    rotateX: wasEnabled ? base.rotateX : 0,
+    rotateY: wasEnabled ? base.rotateY : 0,
+    rotateZ: wasEnabled ? base.rotateZ : 0,
+    scale: wasEnabled ? base.scale : Math.min(base.scale || 0.88, 0.88),
+    backdrop: 'image',
+    backgroundImage: asset.id,
+  }
+  paint()
+}
+function clearScene3DBackdropImage() {
+  const p = project.value
+  if (!p?.scene3d || exporting.value) return
+  remember()
+  delete p.scene3d.backgroundImage
+  if (p.scene3d.backdrop === 'image') p.scene3d.backdrop = 'obsidian'
+  paint()
+}
+function chooseScene3DPreset(id: Exclude<Scene3DPresetId, 'custom'>) {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  p.scene3d = applyScene3DPreset(p.scene3d, id)
+  paint()
+}
+const outroCard = computed<OutroCardSettings>(() => project.value?.outroCard ?? defaultOutroCard(project.value?.name || 'ShibaCast'))
+const autoSfx = computed<AutoSfxSettings>(() => project.value?.sfx ?? defaultAutoSfx())
+const cutTransitionChoices: Array<{ id: CutTransition; label: string }> = [
+  { id: 'none', label: 'editor.cutTransNone' },
+  { id: 'slide', label: 'editor.cutTransSlide' },
+  { id: 'fade', label: 'editor.cutTransFade' },
+  { id: 'zoom', label: 'editor.cutTransZoom' },
+]
+
+let outroPreviewRaf = 0
+const outroPreviewProgress = ref<number | null>(null)
+
+function updateOutroCard(patch: Partial<OutroCardSettings>) {
+  const p = project.value
+  if (!p || exporting.value) return
+  const prevEnabled = Boolean(p.outroCard?.enabled)
+  const next = { ...(p.outroCard ?? defaultOutroCard(p.name)), ...patch }
+  p.outroCard = next
+  cancelAnimationFrame(outroPreviewRaf)
+  if (next.enabled && (!prevEnabled || patch.style !== undefined)) {
+    // 刚开启或切换片尾动画风格时，在预览画布上即时播放一次片尾 3D 演示
+    video.value?.pause()
+    const startAt = performance.now()
+    const durMs = Math.min(2400, Math.max(1200, next.duration * 750))
+    const step = (now: number) => {
+      if (unmounted || !project.value?.outroCard?.enabled) { outroPreviewProgress.value = null; return }
+      const u = clamp((now - startAt) / durMs, 0, 1)
+      outroPreviewProgress.value = u
+      paint()
+      if (u < 1) outroPreviewRaf = requestAnimationFrame(step)
+    }
+    outroPreviewRaf = requestAnimationFrame(step)
+  } else if (!next.enabled) {
+    outroPreviewProgress.value = null
+    paint()
+  } else {
+    if (outroPreviewProgress.value !== null) outroPreviewProgress.value = 0.85
+    paint()
+  }
+}
+
+function updateAutoSfx(patch: Partial<AutoSfxSettings>) {
+  const p = project.value
+  if (!p || exporting.value) return
+  p.sfx = { ...(p.sfx ?? defaultAutoSfx()), ...patch }
+}
+
+function setCutTransition(mode: CutTransition) {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  p.cutTransition = mode
+  paint()
+}
+
+function addSpeedClipAtPlayhead() {
+  const p = project.value
+  if (!p || exporting.value) return
+  video.value?.pause()
+  remember()
+  const start = clamp(time.value, 0, Math.max(0, duration.value - 0.3))
+  const len = Math.max(0.3, Math.min(2.2, duration.value - start))
+  const clip: SpeedClip = {
+    id: makeId(),
+    start,
+    end: start + len,
+    speed: 3,
+    motionBlur: true,
+    origin: 'manual',
+    enabled: true,
+  }
+  ;(p.speedClips ??= []).push(clip)
+  p.speedClips.sort((a, b) => a.start - b.start)
+  if (p.trackVisibility?.speed === false) p.trackVisibility.speed = true
+  selectedItems.value = [{ kind: 'speed', id: clip.id }]
+  selection.value = selectedItems.value[0]
+  inspector.value = 'zoom'
+  inspectorExpanded.value = true
+  paint()
+}
+
+function updateSelectedSpeedClip(patch: Partial<SpeedClip>) {
+  const clip = selectedSpeedClip.value
+  if (!clip || exporting.value) return
+  remember()
+  Object.assign(clip, patch, { origin: 'manual' as const })
+  paint()
+}
+
+const liveSfxPlayer = createLiveSfxPlayer()
+const compiledLiveSfxEvents = computed(() =>
+  project.value ? collectProjectSfxEvents(project.value, segments.value) : [],
+)
+let lastSfxOutTime = -1
+let previewTrailCanvas: HTMLCanvasElement | null = null
+let previewTrailReady = false
+let previewCutOutgoingCanvas: HTMLCanvasElement | null = null
+let previewCutJumpAt = -Infinity
+
+function resetScene3D() {
+  const p = project.value
+  if (!p || exporting.value) return
+  remember()
+  delete p.scene3d
+  paint()
+}
+function scene3DClipLabel(clip: Scene3DClip) {
+  const key = clip.preset && clip.preset !== 'custom'
+    ? ({ left: 'editor.scene3dClipLeft', right: 'editor.scene3dClipRight', isometric: 'editor.scene3dClipIso', float: 'editor.scene3dClipFloat', flat: 'editor.scene3dClipFlat' }[clip.preset])
+    : null
+  return key ? t(key) : `${Math.round(clip.rotateY)}° / ${Math.round(clip.rotateX)}°`
+}
+function addScene3DClipAtPlayhead() {
+  const p = project.value
+  if (!p || exporting.value) return
+  video.value?.pause()
+  remember()
+  const start = clamp(time.value, 0, Math.max(0, duration.value - 0.3))
+  const len = Math.max(0.3, Math.min(2.4, duration.value - start))
+  // 根据已有片段交替左右视角，让连续添加的三维片段自带丰富节奏
+  const count = p.scene3dClips?.length ?? 0
+  const preset: Exclude<Scene3DClipPreset, 'custom'> = count % 2 === 0 ? 'left' : 'right'
+  const clip = createScene3DClip(start, len, preset)
+  ;(p.scene3dClips ??= []).push(clip)
+  p.scene3dClips.sort((a, b) => a.start - b.start)
+  if (p.trackVisibility?.scene3d === false) p.trackVisibility.scene3d = true
+  selectedItems.value = [{ kind: 'scene3d', id: clip.id }]
+  selection.value = selectedItems.value[0]
+  inspector.value = 'scene3d'
+  paint()
+}
+function updateSelectedScene3DClip(patch: Partial<Scene3DClip>) {
+  const clip = selectedScene3DClip.value
+  if (!clip || exporting.value) return
+  Object.assign(clip, patch, { origin: 'manual' as const })
+  const maxHalf = (clip.end - clip.start) / 2
+  clip.transitionIn = clamp(clip.transitionIn, 0, maxHalf)
+  clip.transitionOut = clamp(clip.transitionOut, 0, maxHalf)
+  paint()
+}
+function applySelectedScene3DClipPreset(preset: Exclude<Scene3DClipPreset, 'custom'>) {
+  const clip = selectedScene3DClip.value
+  if (!clip || exporting.value) return
+  remember()
+  Object.assign(clip, applyScene3DClipPreset(clip, preset))
+  paint()
+}
+
+// ---------- 预览区直接拖拽三维旋转 / 录屏位置移动 & 三维导航立方体（ViewCube）交互 ----------
+const stageDragMode = ref<'orbit' | 'move'>('orbit')
+const isOrbiting3D = ref(false)
+const isMovingStage = ref(false)
+const stageSnapGuides = ref({ x: false, y: false })
+let cubeTweenRaf = 0
+
+const showViewCube3D = computed(() =>
+  Boolean(project.value) &&
+  (inspector.value === 'scene3d' || Boolean(project.value?.scene3d?.enabled) || Boolean(project.value?.scene3dClips?.length)),
+)
+
+const canOrbit3DInPreview = computed(() =>
+  tool.value === 'select' &&
+  !cropEditing.value &&
+  !exporting.value &&
+  videoReady.value &&
+  (stageDragMode.value === 'move' || inspector.value === 'scene3d' || Boolean(project.value?.scene3d?.enabled) || Boolean(selectedScene3DClip.value)),
+)
+
+const editableClipAtPlayhead3D = computed(() => {
+  const clip = selectedScene3DClip.value
+  if (!clip || !clip.enabled) return undefined
+  return presentedTime.value >= clip.start && presentedTime.value <= clip.end ? clip : undefined
+})
+
+const cubeDisplayPose = computed(() => {
+  const p = project.value
+  if (!p) return { rotateX: 0, rotateY: 0, rotateZ: 0, orthographic: false, enabled: false }
+  const proj = frameProjector3D(p, displayRenderTime.value, 1920, 1080)
+  if (proj) {
+    return {
+      rotateX: proj.pose.rotateX,
+      rotateY: proj.pose.rotateY,
+      rotateZ: proj.pose.rotateZ,
+      orthographic: proj.pose.orthographic,
+      enabled: true,
+    }
+  }
+  return {
+    rotateX: 0,
+    rotateY: 0,
+    rotateZ: 0,
+    orthographic: Boolean(p.scene3d?.orthographic),
+    enabled: false,
+  }
+})
+
+function writeInteractivePose3D(next: { rotateX: number; rotateY: number; rotateZ?: number; orthographic?: boolean; stopAutoMotion?: boolean }) {
+  const p = project.value
+  if (!p || exporting.value) return
+  const clip = editableClipAtPlayhead3D.value
+  if (clip) {
+    clip.preset = 'custom'
+    clip.origin = 'manual'
+    clip.rotateX = clamp(next.rotateX, -45, 45)
+    clip.rotateY = clamp(next.rotateY, -45, 45)
+    if (next.rotateZ !== undefined) clip.rotateZ = clamp(next.rotateZ, -30, 30)
+    if (next.orthographic !== undefined) clip.orthographic = next.orthographic
+    paint()
+    return
+  }
+  const base = p.scene3d ?? defaultScene3D()
+  const motion = next.stopAutoMotion
+    ? 'none'
+    : (base.motion === 'orbit' ? 'orbit' : 'none')
+  p.scene3d = {
+    ...base,
+    enabled: true,
+    preset: 'custom',
+    motion,
+    rotateX: clamp(next.rotateX, -45, 45),
+    rotateY: clamp(next.rotateY, -45, 45),
+    rotateZ: next.rotateZ !== undefined ? clamp(next.rotateZ, -30, 30) : base.rotateZ,
+    orthographic: next.orthographic !== undefined ? next.orthographic : base.orthographic,
+  }
+  paint()
+}
+
+function applyInteractiveDragPose3D(pose: { rotateX: number; rotateY: number }) {
+  cancelAnimationFrame(cubeTweenRaf)
+  writeInteractivePose3D({ rotateX: pose.rotateX, rotateY: pose.rotateY })
+}
+
+function tweenToPose3D(target: CubeSnapPose) {
+  const p = project.value
+  if (!p || exporting.value) return
+  cancelAnimationFrame(cubeTweenRaf)
+  video.value?.pause()
+  remember()
+  const from = cubeDisplayPose.value
+  const startX = from.enabled ? from.rotateX : 0
+  const startY = from.enabled ? from.rotateY : 0
+  const startZ = from.enabled ? from.rotateZ : 0
+  const startAt = performance.now()
+  const dur = 190
+
+  const step = (now: number) => {
+    if (unmounted) return
+    const raw = clamp((now - startAt) / dur, 0, 1)
+    const eased = 1 - Math.pow(1 - raw, 3)
+    writeInteractivePose3D({
+      rotateX: Number((startX + (target.rotateX - startX) * eased).toFixed(2)),
+      rotateY: Number((startY + (target.rotateY - startY) * eased).toFixed(2)),
+      rotateZ: Number((startZ + (target.rotateZ - startZ) * eased).toFixed(2)),
+      orthographic: target.orthographic,
+      stopAutoMotion: true,
+    })
+    if (raw < 1) cubeTweenRaf = requestAnimationFrame(step)
+  }
+  cubeTweenRaf = requestAnimationFrame(step)
+}
+
+function startPreview3DOrbit(e: PointerEvent) {
+  const p = project.value
+  if (!p || exporting.value || e.button !== 0) return
+  cancelAnimationFrame(cubeTweenRaf)
+  const startClientX = e.clientX
+  const startClientY = e.clientY
+  const initial = cubeDisplayPose.value
+  const baseX = initial.enabled ? initial.rotateX : 0
+  const baseY = initial.enabled ? initial.rotateY : 0
+  let moved = false
+
+  startPointerOperation(
+    ev => {
+      const dx = ev.clientX - startClientX
+      const dy = ev.clientY - startClientY
+      if (!moved && Math.hypot(dx, dy) < 3) return
+      if (!moved) {
+        moved = true
+        isOrbiting3D.value = true
+        video.value?.pause()
+        remember()
+      }
+      let nextY = clamp(baseY + dx * 0.22, -45, 45)
+      let nextX = clamp(baseX - dy * 0.22, -45, 45)
+      if (ev.shiftKey) {
+        nextY = Math.round(nextY / 5) * 5
+        nextX = Math.round(nextX / 5) * 5
+      } else {
+        nextY = Math.round(nextY * 2) / 2
+        nextX = Math.round(nextX * 2) / 2
+      }
+      writeInteractivePose3D({ rotateX: nextX, rotateY: nextY })
+    },
+    () => {
+      isOrbiting3D.value = false
+    },
+  )
+}
+
+const hasStageOffset = computed(() => {
+  const p = project.value
+  if (!p) return false
+  const clip = editableClipAtPlayhead3D.value
+  const ox = clip?.offsetX ?? p.scene3d?.offsetX ?? 0
+  const oy = clip?.offsetY ?? p.scene3d?.offsetY ?? 0
+  return Math.abs(ox) > 0.004 || Math.abs(oy) > 0.004
+})
+
+function writeInteractiveStageOffset(offsetX: number, offsetY: number) {
+  const p = project.value
+  if (!p || exporting.value) return
+  const clip = editableClipAtPlayhead3D.value
+  if (clip) {
+    clip.preset = 'custom'
+    clip.origin = 'manual'
+    clip.offsetX = clamp(Number(offsetX.toFixed(4)), -0.75, 0.75)
+    clip.offsetY = clamp(Number(offsetY.toFixed(4)), -0.75, 0.75)
+    paint()
+    return
+  }
+  const base = p.scene3d ?? defaultScene3D()
+  const wasEnabled = base.enabled
+  p.scene3d = {
+    ...base,
+    enabled: true,
+    preset: wasEnabled ? base.preset : 'custom',
+    motion: wasEnabled ? base.motion : 'none',
+    rotateX: wasEnabled ? base.rotateX : 0,
+    rotateY: wasEnabled ? base.rotateY : 0,
+    rotateZ: wasEnabled ? base.rotateZ : 0,
+    offsetX: clamp(Number(offsetX.toFixed(4)), -0.75, 0.75),
+    offsetY: clamp(Number(offsetY.toFixed(4)), -0.75, 0.75),
+  }
+  paint()
+}
+
+function resetStageOffset() {
+  if (!project.value || exporting.value || !hasStageOffset.value) return
+  video.value?.pause()
+  remember()
+  writeInteractiveStageOffset(0, 0)
+}
+
+function startPreviewStageMove(e: PointerEvent) {
+  const p = project.value, el = canvas.value
+  if (!p || !el || exporting.value) return
+  cancelAnimationFrame(cubeTweenRaf)
+  const rect = el.getBoundingClientRect()
+  if (rect.width < 10 || rect.height < 10) return
+  const startClientX = e.clientX
+  const startClientY = e.clientY
+  const clip = editableClipAtPlayhead3D.value
+  const baseOx = clip?.offsetX ?? p.scene3d?.offsetX ?? 0
+  const baseOy = clip?.offsetY ?? p.scene3d?.offsetY ?? 0
+  let moved = false
+
+  startPointerOperation(
+    ev => {
+      const dx = ev.clientX - startClientX
+      const dy = ev.clientY - startClientY
+      if (!moved && Math.hypot(dx, dy) < 3) return
+      if (!moved) {
+        moved = true
+        isMovingStage.value = true
+        video.value?.pause()
+        remember()
+      }
+      let nextX = clamp(baseOx + dx / rect.width, -0.75, 0.75)
+      let nextY = clamp(baseOy + dy / rect.height, -0.75, 0.75)
+      if (ev.shiftKey) {
+        if (Math.abs(dx) >= Math.abs(dy)) nextY = baseOy
+        else nextX = baseOx
+      }
+      let snapX = false, snapY = false
+      if (!ev.altKey) {
+        if (Math.abs(nextX) < 0.014) { nextX = 0; snapX = true }
+        if (Math.abs(nextY) < 0.014) { nextY = 0; snapY = true }
+      }
+      stageSnapGuides.value = { x: snapX, y: snapY }
+      writeInteractiveStageOffset(nextX, nextY)
+    },
+    () => {
+      isMovingStage.value = false
+      stageSnapGuides.value = { x: false, y: false }
+    },
+  )
+}
+function toggleScene3DQuick() {
+  const p = project.value
+  if (!p || exporting.value) return
+  inspector.value = 'scene3d'
+  inspectorExpanded.value = true
+  remember()
+  if (p.scene3d?.enabled) {
+    p.scene3d.enabled = false
+    p.scene3d.preset = 'off'
+  } else {
+    const preset = p.scene3d?.preset && p.scene3d.preset !== 'off' && p.scene3d.preset !== 'custom' ? p.scene3d.preset : 'left'
+    p.scene3d = p.scene3d?.preset === 'custom' ? { ...p.scene3d, enabled: true } : applyScene3DPreset(p.scene3d, preset)
+  }
+  paint()
+}
+const inspectorExpanded = ref(false), timelineHeight = ref(204), savingDraft = ref(false), draftSaved = ref(false)
 const workspace = ref<HTMLElement | null>(null), workspaceHeight = ref(window.innerHeight * .5)
 const navigationPreviewHeight = ref(clamp(Number(localStorage.getItem('editor_navigation_height')) || 200, 120, 600))
 const navigationOverviewHeight = computed(() => clamp(navigationPreviewHeight.value, 120, Math.max(120, (compactWorkspace.value ? window.innerHeight - 140 : workspaceHeight.value) - 150)))
 const navigationWidth = ref(clamp(Number(localStorage.getItem('editor_navigation_width')) || 200, 150, 360))
 const navigationExpanded = ref(false), compactWorkspace = ref(window.innerWidth <= 800)
 let workspaceObserver: ResizeObserver | undefined
-const inspectorWidth = ref(clamp(Number(localStorage.getItem('editor_inspector_width')) || 288, 220, 560))
+const inspectorWidth = ref(clamp(Number(localStorage.getItem('editor_inspector_width')) || 300, 220, 560))
 const selection = ref<Selection | null>(null), selectedItems = ref<Selection[]>([])
 const marquee = ref<{ startX: number; startY: number; endX: number; endY: number } | null>(null)
 let cancelMarquee: (() => void) | undefined
-const animationTarget = computed<AnimationTarget>(() => inspector.value === 'motion' ? 'motions' : 'cameras')
+const animationTarget = computed<AnimationTarget>(() => inspector.value === 'cursor' ? 'motions' : 'cameras')
 const animationDraft = ref<EditorProject['settings']>({ style: 'natural', zoom: 1.8, transitionDuration: .45, cameraSafeZone: .6, cameraMode: 'hold', holdDuration: 1.5, movementDuration: .4, movementSpeed: 0, easing: 'easeInOut', preserveOriginal: false })
 const draftFields = ref<Set<keyof AnimationPatch>>(new Set())
 const activeDraftFields = computed(() => [...draftFields.value].filter(key => (animationTarget.value === 'cameras' ? ['style', 'zoom', 'transitionDuration', 'cameraAdvance', 'easing', 'cameraSafeZone', 'cameraMode', 'holdDuration'] : ['style', 'movementDuration', 'movementSpeed', 'easing', 'preserveOriginal']).includes(key)))
@@ -285,9 +1314,70 @@ const cropEditing = ref(false)
 const tool = ref<'select' | 'zoom' | 'text' | ShapeTool | 'pen'>('select')
 // 预览区上方的绘制工具（更多形状和标注在左侧媒体栏里）
 const drawTools: { id: ShapeTool | 'pen'; label: string; icon: typeof Square }[] = [
+  { id: 'card', label: 'tool.card', icon: Focus },
   { id: 'rect', label: 'tool.rect', icon: Square }, { id: 'ellipse', label: 'tool.ellipse', icon: Circle }, { id: 'arrow', label: 'tool.arrow', icon: MoveUpRight },
   { id: 'highlight', label: 'tool.highlight', icon: Highlighter }, { id: 'mosaic', label: 'tool.mosaic', icon: Grid3x3 }, { id: 'pen', label: 'tool.pen', icon: PenTool },
 ]
+const isDrawToolActive = computed(() => drawTools.some(item => item.id === tool.value))
+const activeDrawToolIcon = computed(() => drawTools.find(item => item.id === tool.value)?.icon ?? PenTool)
+
+const cameraStyleOptions = [
+  { value: 'conservative' as const, label: 'editor.styleGentle' },
+  { value: 'natural' as const, label: 'editor.styleStandard' },
+  { value: 'lively' as const, label: 'editor.styleDynamic' },
+]
+const motionModeOptions = [
+  { id: 'conservative' as const, label: 'editor.styleGentle' },
+  { id: 'natural' as const, label: 'editor.styleStandard' },
+  { id: 'lively' as const, label: 'editor.styleDynamic' },
+  { id: 'original' as const, label: 'editor.pathOriginal' },
+]
+const activeMotionMode = computed(() => project.value?.settings.preserveOriginal ? 'original' : (project.value?.settings.style ?? 'natural'))
+const selectedCameraIds = computed(() => selectedItems.value.filter(item => item.kind === 'cameras' && project.value?.cameras.some(c => c.id === item.id)).map(item => item.id))
+const activeCameraZoom = computed(() => selectedCamera.value?.zoom ?? project.value?.settings.zoom ?? 1.8)
+
+function applyCameraStyleLive(style: 'conservative' | 'natural' | 'lively') {
+  const presets = {
+    conservative: { style, zoom: 1.4, transitionDuration: 0.6, holdDuration: 1.5, easing: 'easeInOut' as const },
+    natural: { style, zoom: 1.8, transitionDuration: 0.45, holdDuration: 1.8, easing: 'easeInOut' as const },
+    lively: { style, zoom: 2.2, transitionDuration: 0.3, holdDuration: 1.1, easing: 'spring' as const },
+  }
+  remember()
+  updateCameraPatchLive(presets[style], true)
+}
+function updateCameraZoomLive(zoom: number) {
+  updateCameraPatchLive({ zoom })
+}
+function updateCameraPatchLive(patch: AnimationPatch, forceAll = false) {
+  const p = project.value
+  if (!p || exporting.value) return
+  try {
+    const scope = !forceAll && selectedCameraIds.value.length ? selectedCameraIds.value : undefined
+    project.value = applyAnimationPatch(p, 'cameras', patch, scope)
+    paint()
+  } catch (error) { notify(String(error), true) }
+}
+function applyMotionModeLive(mode: 'conservative' | 'natural' | 'lively' | 'original') {
+  remember()
+  if (mode === 'original') {
+    updateMotionPatchLive({ preserveOriginal: true })
+    return
+  }
+  const presets = {
+    conservative: { style: mode, preserveOriginal: false, movementDuration: 0.45, movementSpeed: 0, easing: 'easeInOut' as const },
+    natural: { style: mode, preserveOriginal: false, movementDuration: 0.35, movementSpeed: 0, easing: 'easeInOut' as const },
+    lively: { style: mode, preserveOriginal: false, movementDuration: 0.22, movementSpeed: 0, easing: 'spring' as const },
+  }
+  updateMotionPatchLive(presets[mode])
+}
+function updateMotionPatchLive(patch: AnimationPatch) {
+  const p = project.value
+  if (!p || exporting.value) return
+  try {
+    project.value = applyAnimationPatch(p, 'motions', patch, undefined)
+    paint()
+  } catch (error) { notify(String(error), true) }
+}
 // 左侧面板的标签：导航（原来的全景和选中信息）和媒体栏的四页
 type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets'
 const leftTabs: { id: LeftTab; label: string }[] = [
@@ -297,7 +1387,7 @@ const leftTab = ref<LeftTab>('navigator')
 watch(leftTab, () => nextTick(paint))
 const drawing = ref<{ start: Point; end: Point } | null>(null)
 const timelineZoom = ref(100), thumbnails = ref<{ id: string; time: number; src: string }[]>([])
-const trackLabelWidth = ref(clamp(Number(localStorage.getItem('editor_track_label_width')) || 112, 80, 320))
+const trackLabelWidth = ref(clamp(Number(localStorage.getItem('editor_track_label_width')) || 88, 72, 260))
 const trackHeights = ref<Record<string, number>>(readTrackHeights())
 const timelineScroll = ref<HTMLElement | null>(null)
 const timelineRuler = ref<HTMLDivElement | null>(null)
@@ -328,7 +1418,7 @@ const shownKeyOwner = ref<string | undefined>()
 const keyHintOwner = computed(() => selectedKeyIds.value[0] ?? shownKeyOwner.value)
 const activeKeyStyle = computed(() => project.value ? resolveKeyHint(project.value, selectedKeyIds.value[0]).style : 'dark')
 const keyHintEditing = computed(() => !!project.value?.cursor.keyHints && tool.value === 'select' && !cropEditing.value && !exporting.value
-  && (inspector.value === 'keys' || selectedKeyIds.value.length > 0))
+  && ((inspector.value === 'overlay' && overlaySubTab.value === 'keys') || selectedKeyIds.value.length > 0))
 /** 提示在预览画面里的位置（百分比），用来摆放可拖动的框。 */
 const keyHintBox = ref<{ left: string; top: string; width: string; height: string } | null>(null)
 function currentKeyHintLayout(): KeyHintLayout {
@@ -358,9 +1448,9 @@ const keyHintScalePercent = computed({
   set: value => applyKeyHint({ scale: value / 100 }),
 })
 /** 在画完一帧之后调用：算出提示框的位置；当前没有按键时画一个半透明的示例，方便摆位置。 */
-function updateKeyHintBox(ctx: CanvasRenderingContext2D, p: EditorProject, width: number, height: number) {
+function updateKeyHintBox(ctx: CanvasRenderingContext2D, p: EditorProject, width: number, height: number, renderTime = presentedTime.value) {
   if (!keyHintEditing.value) { keyHintBox.value = null; return }
-  const frame = sampleFrame(p, presentedTime.value)
+  const frame = sampleFrame(p, renderTime)
   shownKeyOwner.value = frame.keyOwner
   const owner = frame.keys.length ? frame.keyOwner : keyHintOwner.value, hint = resolveKeyHint(p, owner)
   let rect
@@ -508,6 +1598,8 @@ const shortcutRows = computed(() => {
   const mod = isMac ? '⌘' : 'Ctrl'
   return [
     { label: t('editor.keyPlay'), keys: ['Space'] },
+    { label: t('editor.keyViewZoom'), keys: [t('editor.keyScroll'), '+', '-', '0'] },
+    { label: t('editor.keyQuickTools'), keys: ['V', 'M', 'Z', 'T'] },
     { label: t('editor.keyStep'), keys: ['←', '→'] },
     { label: t('editor.keyJump'), keys: ['Home', 'End'] },
     { label: t('editor.keyTrim'), keys: ['I', 'O'] },
@@ -523,12 +1615,102 @@ const shortcutRows = computed(() => {
     { label: t('editor.keySnapOff'), keys: [`${isMac ? '⌥' : 'Alt'}+${t('editor.keyDrag')}`] },
   ]
 })
-// 预览播放速度（只影响预览）
+// 预览播放速度（叠加区间变速片段倍速）
 const playbackRate = ref(1)
-watch([playbackRate, video], () => { if (video.value) video.value.playbackRate = playbackRate.value })
+const effectivePreviewPlaybackRate = computed(() => {
+  const p = project.value
+  const speeds = p?.trackVisibility?.speed === false ? [] : (p?.speedClips ?? [])
+  const segSpeed = playbackSpeedAt(time.value, speeds).speed
+  return clamp(playbackRate.value * segSpeed, 0.25, 16)
+})
+watch([effectivePreviewPlaybackRate, video], () => {
+  if (video.value) video.value.playbackRate = effectivePreviewPlaybackRate.value
+})
+function cyclePlaybackRate() {
+  const steps = [1, 1.5, 2, 0.5]
+  playbackRate.value = steps[(steps.indexOf(playbackRate.value) + 1) % steps.length]
+}
+
+// ---------- 预览视图画布缩放与平移（仅放大检视窗口，不破坏原片构图；Alt+滚轮调整三维舞台占比） ----------
+const viewZoom = ref(1)
+const viewPan = ref({ x: 0, y: 0 })
+const isPanningView = ref(false)
+const isViewportTransformed = computed(() => Math.abs(viewZoom.value - 1) > 0.01 || Math.hypot(viewPan.value.x, viewPan.value.y) > 1.5)
+
+function clampViewPan(zoom: number, panX: number, panY: number) {
+  const maxX = Math.max(120, stageSize.value.width * Math.max(0.45, (zoom - 1) * 0.65))
+  const maxY = Math.max(90, stageSize.value.height * Math.max(0.45, (zoom - 1) * 0.65))
+  return { x: clamp(panX, -maxX, maxX), y: clamp(panY, -maxY, maxY) }
+}
+
+function zoomPreviewViewport(nextRaw: number, offsetX = 0, offsetY = 0) {
+  const prev = viewZoom.value
+  const next = Math.abs(nextRaw - 1) < 0.03 ? 1 : clamp(Number(nextRaw.toFixed(3)), 0.5, 4)
+  if (next === prev) return
+  const ratio = next / prev
+  const panX = offsetX - ratio * (offsetX - viewPan.value.x)
+  const panY = offsetY - ratio * (offsetY - viewPan.value.y)
+  viewZoom.value = next
+  viewPan.value = next === 1 ? { x: 0, y: 0 } : clampViewPan(next, panX, panY)
+}
+
+function resetViewZoom() {
+  viewZoom.value = 1
+  viewPan.value = { x: 0, y: 0 }
+}
+
+function onPreviewWheel(e: WheelEvent) {
+  const p = project.value
+  if (!p || exporting.value) return
+  // Alt + 滚轮：在三维模式下直接无级调节三维屏幕在成片舞台中的占比（50%–105%）
+  if (e.altKey && (p.scene3d?.enabled || inspector.value === 'scene3d')) {
+    const base = p.scene3d ?? defaultScene3D()
+    const delta = -Math.sign(e.deltaY || e.deltaX) * 0.03
+    if (!delta) return
+    updateScene3D({ enabled: true, preset: 'custom', scale: clamp(Number((base.scale + delta).toFixed(2)), 0.5, 1.05) })
+    return
+  }
+  // 框选编辑单个镜头片段时，不带 Ctrl 的滚轮直接调整该片段放大倍率
+  if (cameraEditing.value && !e.ctrlKey && !e.metaKey) {
+    clipWheel(e, 'cameras', cameraEditing.value.id)
+    return
+  }
+  const stage = previewStage.value
+  if (!stage) return
+  const rect = stage.getBoundingClientRect()
+  const ox = e.clientX - (rect.left + rect.width / 2)
+  const oy = e.clientY - (rect.top + rect.height / 2)
+  const factor = Math.exp(-clamp(e.deltaY || e.deltaX, -120, 120) * 0.0022)
+  zoomPreviewViewport(viewZoom.value * factor, ox, oy)
+}
+
+function onPreviewStagePointerDown(e: PointerEvent) {
+  if (exporting.value || !project.value) return
+  // 鼠标中键拖拽，或按住 Alt + 左键拖拽：任意倍率下自由平移预览检视窗口
+  if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX, startY = e.clientY
+    const originPan = { ...viewPan.value }
+    isPanningView.value = true
+    startPointerOperation(
+      ev => {
+        viewPan.value = clampViewPan(viewZoom.value, originPan.x + (ev.clientX - startX), originPan.y + (ev.clientY - startY))
+      },
+      () => { isPanningView.value = false },
+    )
+  }
+}
+
 const previewFrameStyle = computed(() => {
-  const aspect = project.value ? project.value.source.width / project.value.source.height : 16 / 9
-  return { width: `${Math.max(1, Math.min(stageSize.value.width - 24, (stageSize.value.height - 24) * aspect))}px`, aspectRatio: String(aspect) }
+  const aspect = canvasDims.value.aspect
+  const baseW = Math.max(1, Math.min(stageSize.value.width - 24, (stageSize.value.height - 24) * aspect))
+  const transformed = Math.abs(viewZoom.value - 1) > 0.001 || Math.abs(viewPan.value.x) > 0.5 || Math.abs(viewPan.value.y) > 0.5
+  return {
+    width: `${baseW}px`,
+    aspectRatio: String(aspect),
+    transform: transformed ? `translate(${viewPan.value.x}px, ${viewPan.value.y}px) scale(${viewZoom.value})` : undefined,
+  }
 })
 const videoUrl = computed(() => project.value ? convertFileSrc(project.value.source.path) : '')
 const timelineWidth = computed(() => Math.max(20, (timelineViewport.value - trackLabelWidth.value - 10) * timelineZoom.value / 100))
@@ -536,7 +1718,13 @@ const playheadStyle = computed(() => ({ left: `${time.value / duration.value * 1
 const rulerStep = computed(() => { const raw = 110 * duration.value / timelineWidth.value, unit = 10 ** Math.floor(Math.log10(Math.max(.0001, raw))); return ([1, 2, 5, 10].find(n => n * unit >= raw) || 10) * unit })
 const ticks = computed(() => Array.from({ length: Math.floor(duration.value / rulerStep.value) + 1 }, (_, i) => i * rulerStep.value))
 const minorTicks = computed(() => Array.from({ length: Math.min(10000, Math.floor(duration.value / (rulerStep.value / 10))) + 1 }, (_, i) => i * rulerStep.value / 10).filter((_, i) => i % 10 !== 0))
-function rulerTime(seconds: number) { const fps = Math.round(project.value?.source.fps || 30), frames = Math.round(seconds * fps), sec = Math.floor(frames / fps); return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60, frames % fps].map(n => String(n).padStart(2, '0')).join(':') }
+function rulerTime(seconds: number) {
+  const step = rulerStep.value
+  const m = Math.floor(seconds / 60)
+  const s = seconds - m * 60
+  if (step < 1) return `${m}:${s.toFixed(1).padStart(4, '0')}`
+  return `${m}:${Math.round(s).toString().padStart(2, '0')}`
+}
 const toolHint = computed(() => tool.value === 'pen' ? t('tool.penTip') : isShapeTool(tool.value) ? t('tool.drawTip', { name: t(`layer.shape.${tool.value}`) }) : ({ select: t('editor.clickTheTimelineToJump'), zoom: t('editor.dragToSelectAnArea'), text: t('editor.clickThePictureToPlace') })[tool.value])
 const selectionBox = computed(() => {
   const d = drawing.value
@@ -547,13 +1735,21 @@ const mouseEventsForTrack = computed(() => project.value ? mouseTrackEvents(proj
 const selectedClick = computed(() => selection.value?.kind === 'clicks' ? mouseEventsForTrack.value.find(x => x.id === selection.value!.id) : undefined)
 const selectedMotion = computed(() => selection.value?.kind === 'motions' ? project.value?.motions.find(x => x.id === selection.value!.id) : undefined)
 const selectedCamera = computed(() => selection.value?.kind === 'cameras' ? project.value?.cameras.find(x => x.id === selection.value!.id) : undefined)
+const selectedScene3DClip = computed(() => selection.value?.kind === 'scene3d' ? project.value?.scene3dClips?.find(x => x.id === selection.value!.id) : undefined)
+const selectedSpeedClip = computed(() => selection.value?.kind === 'speed' ? project.value?.speedClips?.find(x => x.id === selection.value!.id) : undefined)
 const cameraEditing = computed(() => cropEditing.value && selectedItems.value.length <= 1 && !marquee.value && tool.value === 'select' && !playing.value && !exporting.value && project.value?.trackVisibility?.cameras !== false ? selectedCamera.value : undefined)
 const cropCorners: { handle: CropHandle; label: string }[] = [{ handle: 'nw', label: t('editor.topLeft') }, { handle: 'ne', label: t('editor.topRight') }, { handle: 'sw', label: t('editor.bottomLeft') }, { handle: 'se', label: t('editor.bottomRight') }]
 const cropBoxStyle = computed(() => {
-  const camera = cameraEditing.value
-  if (!camera) return null
+  const camera = cameraEditing.value, p = project.value
+  if (!camera || !p) return null
   const r = cameraCropRect(camera)
-  return { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }
+  const dims = canvasDims.value
+  const content = computeVideoContentRect(dims.width, dims.height, p.source.width / Math.max(1, p.source.height), dims.fit)
+  const left = (content.x + r.x * content.w) / dims.width
+  const top = (content.y + r.y * content.h) / dims.height
+  const width = (r.width * content.w) / dims.width
+  const height = (r.height * content.h) / dims.height
+  return { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }
 })
 const selectedAnnotationHome = computed(() => selection.value?.kind === 'annotations' && project.value ? findAnnotation(project.value, selection.value.id) : null)
 const selectedAnnotation = computed(() => selectedAnnotationHome.value?.clip)
@@ -563,14 +1759,15 @@ const selectedTextTrackName = computed(() => selectedAnnotationHome.value?.track
 const textXPercent = computed({ get: () => Math.round((selectedAnnotation.value?.x ?? 0.5) * 100), set: value => { if (selectedAnnotation.value) selectedAnnotation.value.x = clamp(value / 100) } })
 const textYPercent = computed({ get: () => Math.round((selectedAnnotation.value?.y ?? 0.5) * 100), set: value => { if (selectedAnnotation.value) selectedAnnotation.value.y = clamp(value / 100) } })
 const selectedKey = computed(() => selection.value?.kind === 'keys' ? keyboardMarkers.value.find(x => x.id === selection.value!.id) : undefined)
-const selectedClip = computed(() => selectedMotion.value || selectedCamera.value || selectedAnnotation.value)
+const selectedClip = computed(() => selectedMotion.value || selectedCamera.value || selectedScene3DClip.value || selectedSpeedClip.value || selectedAnnotation.value)
+const hasDeletableSelection = computed(() => selectedItems.value.some(item => item.kind !== 'keys' && item.kind !== 'clicks' && item.kind !== 'motions'))
 const selectedItem = computed(() => selectedClick.value || selectedClip.value || selectedKey.value)
-const selectedLabel = computed(() => ({ clicks: t('editor.mouseClick'), motions: t('editor.cursorMotion'), cameras: t('editor.cameraZoom'), annotations: t('editor.textCaption'), keys: t('editor.shortcuts') })[selection.value?.kind || 'clicks'])
+const selectedLabel = computed(() => ({ clicks: t('editor.mouseClick'), motions: t('editor.cursorMotion'), cameras: t('editor.cameraZoom'), scene3d: t('editor.scene3dClipLabel'), speed: t('editor.speedTrack'), annotations: t('editor.textCaption'), keys: t('editor.shortcuts') })[selection.value?.kind || 'clicks'])
 const selectionDetails = computed(() => {
   const details: { label: string; value: string }[] = []
   const add = (label: string, value: string) => details.push({ label, value })
   if (selectedItems.value.length > 1) {
-    for (const [kind, label] of [['cameras', t('editor.zoom')], ['clicks', t('editor.cursor')], ['keys', t('editor.shortcuts')], ['annotations', t('editor.text')]] as const) {
+    for (const [kind, label] of [['cameras', t('editor.zoom')], ['scene3d', t('editor.scene3d')], ['clicks', t('editor.cursor')], ['keys', t('editor.shortcuts')], ['annotations', t('editor.text')]] as const) {
       const count = selectedItems.value.filter(item => item.kind === kind).length
       if (count) add(label, t('editor.countUnit', { count }))
     }
@@ -623,6 +1820,8 @@ const rows = computed(() => {
   const fixed = { trackId: undefined as string | undefined, locked: false }
   return [
     { ...fixed, kind: 'cameras' as TrackKind, key: 'cameras', name: t('editor.zoom'), color: '#a78bfa', items: p.cameras.map(x => clip(x, `${x.zoom.toFixed(1)}×`)) },
+    { ...fixed, kind: 'scene3d' as TrackKind, key: 'scene3d', name: t('editor.scene3dTrack'), color: '#38bdf8', items: (p.scene3dClips ?? []).map(x => clip(x, scene3DClipLabel(x))) },
+    { ...fixed, kind: 'speed' as TrackKind, key: 'speed', name: t('editor.speedTrack'), color: '#34d399', items: (p.speedClips ?? []).map(x => clip(x, `${x.speed}×`)) },
     { ...fixed, key: 'clicks', kind: 'clicks' as TrackKind, name: t('editor.cursor'), color: '#5f93ff', items: mouseEventsForTrack.value.map(x => ({ ...x, start: x.time, end: x.time, label: clickLabel(x), marker: true, markerColor: mouseTrackColor(x) })) },
     { ...fixed, key: 'keys', kind: 'keys' as TrackKind, name: t('editor.shortcuts'), color: '#f0c575', items: keyboardMarkers.value.map(x => ({ ...x, start: x.time, end: x.end, enabled: true, origin: 'source', label: formatShortcut(x.key), marker: true, markerColor: isModifier(x.key) ? '#91b4d9' : '' })) },
     // 用户添加的图层轨道：越靠上的行越在上层，都在内置“文字”轨道之上
@@ -630,11 +1829,24 @@ const rows = computed(() => {
     { ...fixed, key: 'annotations', kind: 'annotations' as TrackKind, name: t('editor.text'), color: '#f28cb9', items: p.annotations.map(x => clip(x, layerLabel(x, t))) },
   ]
 })
+const hasVisibleAnnotations = computed(() => {
+  const p = project.value
+  if (!p) return false
+  return allAnnotations(p).length > 0 || (p.overlayTracks?.length ?? 0) > 0 || tool.value === 'text' || isDrawToolActive.value || (inspector.value === 'overlay' && overlaySubTab.value === 'layer')
+})
+const visibleRows = computed(() => rows.value.filter(row => {
+  if (row.kind === 'cameras') return true
+  if (row.kind === 'scene3d') return (project.value?.scene3dClips?.length ?? 0) > 0
+  if (row.kind === 'speed') return (project.value?.speedClips?.length ?? 0) > 0
+  if (row.kind === 'annotations') return hasVisibleAnnotations.value
+  if (row.kind === 'clicks' || row.kind === 'keys') return showEventTracks.value || (inspector.value === 'overlay' && overlaySubTab.value === 'keys' && row.kind === 'keys')
+  return true
+}))
 function readTrackHeights(): Record<string, number> {
   try {
     const saved = JSON.parse(localStorage.getItem('editor_track_heights') || '{}')
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
-    return Object.fromEntries(Object.entries(saved).filter(([key, value]) => /^(cameras|clicks|motions|keys|annotations|footage|audio-(\d+|empty)|overlay:[\w-]+)$/.test(key) && typeof value === 'number' && Number.isFinite(value)).map(([key, value]) => [key, clamp(value as number, 30, 320)]))
+    return Object.fromEntries(Object.entries(saved).filter(([key, value]) => /^(cameras|scene3d|speed|clicks|motions|keys|annotations|footage|audio-(\d+|empty)|overlay:[\w-]+)$/.test(key) && typeof value === 'number' && Number.isFinite(value)).map(([key, value]) => [key, clamp(value as number, 30, 320)]))
   } catch { return {} }
 }
 function trackHeight(kind: string) {
@@ -800,7 +2012,7 @@ function addTextToTrack(trackId: string | undefined) {
   annotationTarget(trackId ?? null).push(clip)
   activeTrackId.value = trackId ?? null
   selectedItems.value = [{ kind: 'annotations', id: clip.id }]; selection.value = selectedItems.value[0]
-  inspector.value = 'text'; inspectorExpanded.value = true; paint()
+  inspector.value = 'overlay'; overlaySubTab.value = 'layer'; inspectorExpanded.value = true; paint()
 }
 // 图层片段在预览区里的编辑（添加、点选、变换、画形状、钢笔、图片素材）：逻辑在 ../editor/layerEditing.ts
 /** 所有选中的图层片段（锁定轨道上的不算） */
@@ -811,7 +2023,7 @@ const selectedLayerClips = computed(() => {
 })
 const { addPreset, setSpace, layerBox, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
   alignSelected, pathHandles, dragPathHandle, removePathNode,
-  penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, addAsset, removeAsset } = useLayerEditing({
+  penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addAsset, removeAsset } = useLayerEditing({
   project, time, presentedTime, duration, exporting, canvas,
   selected: computed(() => selectedAnnotation.value), selectedLocked: computed(() => selectedTextLocked.value), selectedClips: selectedLayerClips,
   target: (start, end) => freeAnnotationTarget(start, end), select: id => selectLayer(id), seek: value => seek(value),
@@ -886,7 +2098,7 @@ function pasteClips(): boolean {
     return copy
   })
   selectedItems.value = copies.map(copy => ({ kind: 'annotations' as TrackKind, id: copy.id })); selection.value = selectedItems.value[0]
-  inspector.value = 'text'
+  inspector.value = 'overlay'; overlaySubTab.value = 'layer'
   notify(t('editor.pasted', { count: copies.length })); paint()
   return true
 }
@@ -928,8 +2140,17 @@ function sourceAudioTracks(info: EditorSourceInfo) {
     return { index, label: label === 'system' ? t('editor.systemAudio') : label === 'microphone' ? t('editor.microphone') : label }
   })
 }
-function notify(text: string, error = false) { message.value = text; messageError.value = error }
+function notify(text: string, error = false) {
+  message.value = text
+  messageError.value = error
+  toastVisible.value = Boolean(text)
+  clearTimeout(toastTimer)
+  if (text && !error) {
+    toastTimer = setTimeout(() => { toastVisible.value = false }, 2600)
+  }
+}
 function clock(seconds: number, precise = true) { const s = Math.max(0, seconds); return `${Math.floor(s / 60).toString().padStart(2, '0')}:${(precise ? (s % 60).toFixed(2) : Math.floor(s % 60).toString()).padStart(precise ? 5 : 2, '0')}` }
+function shortClock(seconds: number) { const s = Math.max(0, Math.floor(seconds)); return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}` }
 function timelineWheel(e: WheelEvent) {
   const el = timelineScroll.value
   if (!el) return
@@ -969,8 +2190,10 @@ function selectItem(kind: TrackKind, id: string, additive = false) {
   else if (!isSelected(kind, id) || selectedItems.value.length <= 1) selectedItems.value = [{ kind, id }]
   selection.value = selectedItems.value.find(item => item.kind === kind && item.id === id) || selectedItems.value[0] || null
   cropEditing.value = kind === 'cameras' && selectedItems.value.length === 1
-  if (kind === 'cameras') tool.value = 'select'
-  if (kind === 'annotations' && project.value) { activeTrackId.value = findAnnotation(project.value, id)?.track?.id ?? null; inspector.value = 'text' }
+  if (kind === 'cameras' || kind === 'speed') { tool.value = 'select'; inspector.value = 'zoom' }
+  if (kind === 'scene3d') { tool.value = 'select'; inspector.value = 'scene3d' }
+  if (kind === 'keys') { inspector.value = 'overlay'; overlaySubTab.value = 'keys' }
+  if (kind === 'annotations' && project.value) { activeTrackId.value = findAnnotation(project.value, id)?.track?.id ?? null; inspector.value = 'overlay'; overlaySubTab.value = 'layer' }
   navigationExpanded.value = true
   const item = selectedItem.value
   if (item && !additive) seek('time' in item ? item.time : item.start)
@@ -985,10 +2208,26 @@ function deleteSelection() {
   if (!editable.length) { if (deletable.length) notify(t('editor.trackLockedTip'), true); return }
   remember()
   for (const selected of editable) {
-    if (selected.kind === 'keys') continue
+    if (selected.kind === 'keys' || selected.kind === 'clicks' || selected.kind === 'motions') continue
     if (selected.kind === 'annotations') {
       const home = findAnnotation(p, selected.id)
       if (home && !home.track?.locked) home.list.splice(home.list.indexOf(home.clip), 1)
+      continue
+    }
+    if (selected.kind === 'scene3d') {
+      if (p.scene3dClips) {
+        const idx = p.scene3dClips.findIndex(item => item.id === selected.id)
+        if (idx >= 0) p.scene3dClips.splice(idx, 1)
+        if (!p.scene3dClips.length) delete p.scene3dClips
+      }
+      continue
+    }
+    if (selected.kind === 'speed') {
+      if (p.speedClips) {
+        const idx = p.speedClips.findIndex(item => item.id === selected.id)
+        if (idx >= 0) p.speedClips.splice(idx, 1)
+        if (!p.speedClips.length) delete p.speedClips
+      }
       continue
     }
     const list = p[selected.kind], index = list.findIndex(item => item.id === selected.id)
@@ -1028,7 +2267,7 @@ function applyAnimationSettings(scope: 'selected' | 'all') {
     const next = applyAnimationPatch(p, animationTarget.value, patch, scope === 'selected' ? selectedAnimationIds.value : undefined)
     remember(); project.value = next
     draftFields.value = new Set([...draftFields.value].filter(key => !fields.includes(key)))
-    selectedItems.value = selectedItems.value.filter(item => item.kind === 'keys' ? next.originalKeys.some(key => key.id === item.id) : next[item.kind].some(clip => clip.id === item.id))
+    selectedItems.value = selectedItems.value.filter(item => item.kind === 'keys' ? next.originalKeys.some(key => key.id === item.id) : item.kind === 'scene3d' ? (next.scene3dClips ?? []).some(clip => clip.id === item.id) : item.kind === 'speed' ? (next.speedClips ?? []).some(clip => clip.id === item.id) : next[item.kind].some(clip => clip.id === item.id))
     selection.value = selectedItems.value.find(item => item.id === selection.value?.id && item.kind === selection.value.kind) || selectedItems.value[0] || null
     notify(scope === 'selected' ? t('editor.appliedToTheSelectedClips') : t('editor.updatedTheAutomaticClipsOf'))
     paint()
@@ -1052,7 +2291,15 @@ function splitSelectedCamera() {
   cropEditing.value = false; paint()
 }
 function setTool(value: typeof tool.value) { cropEditing.value = false; video.value?.pause(); tool.value = value; drawing.value = null; cancelPen() }
-function seek(value: number) { time.value = clamp(value, 0, duration.value); if (video.value && Number.isFinite(time.value)) video.value.currentTime = Math.min(time.value, Math.max(0, duration.value - 0.00001)); paint() }
+function seek(value: number) {
+  cancelAnimationFrame(outroPreviewRaf)
+  outroPreviewProgress.value = null
+  previewTrailReady = false
+  previewCutJumpAt = -Infinity
+  time.value = clamp(value, 0, duration.value)
+  if (video.value && Number.isFinite(time.value)) video.value.currentTime = Math.min(time.value, Math.max(0, duration.value - 0.00001))
+  paint()
+}
 function onTimeUpdate() { if (video.value && !playing.value && !video.value.seeking) time.value = video.value.currentTime }
 function onSeeked() { if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
 function stopPlayback() { video.value?.pause(); cropEditing.value = false; seek(trimRange.value.start) }
@@ -1134,16 +2381,59 @@ function paintCursorPreview(now: number) {
 function resetCursorPreview() { cursorPreviewEpoch = -Infinity; cancelAnimationFrame(cursorPreviewRaf); if (cursorPreviewCanvas.value) cursorPreviewRaf = requestAnimationFrame(paintCursorPreview) }
 watch([() => project.value?.cursor, cursorPreviewSide, cursorPreviewState, inspectorWidth], resetCursorPreview, { deep: true })
 watch(cursorPreviewCanvas, resetCursorPreview)
-function paint() {
+function paint(renderTime?: number | Event) {
   const p = project.value, el = canvas.value, v = video.value
   if (!p || !el || !v || v.readyState < 2 || v.seeking) return
-  const target = Number(previewQuality.value) || Math.min(p.source.width, p.source.height)
-  const scale = Math.min(1, target / Math.min(p.source.width, p.source.height))
-  const width = Math.round(p.source.width * scale), height = Math.round(p.source.height * scale)
+  const sampleTime = typeof renderTime === 'number' && Number.isFinite(renderTime) ? renderTime : presentedTime.value
+  displayRenderTime.value = sampleTime
+  const dims = resolveCanvasDimensions(p)
+  const target = Number(previewQuality.value) || Math.min(dims.width, dims.height)
+  const scale = Math.min(1, target / Math.min(dims.width, dims.height))
+  const width = Math.max(2, Math.round(dims.width * scale)), height = Math.max(2, Math.round(dims.height * scale))
   if (el.width !== width || el.height !== height) { el.width = width; el.height = height }
   const ctx = el.getContext('2d')
-  if (ctx) { renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, presentedTime.value); updateKeyHintBox(ctx, p, width, height); updateLayerBox(ctx, width, height) }
-  const overview = overviewCanvas.value, camera = cameraEditing.value ? { x: cameraCropRect(cameraEditing.value).x + .5 / cameraEditing.value.zoom, y: cameraCropRect(cameraEditing.value).y + .5 / cameraEditing.value.zoom, zoom: cameraEditing.value.zoom } : sampleFrame(p, presentedTime.value).camera
+  if (ctx) {
+    if (outroPreviewProgress.value !== null && p.outroCard?.enabled) {
+      renderOutroFrame(ctx, p, outroPreviewProgress.value, width, height)
+      keyHintBox.value = null
+      layerBox.value = null
+    } else {
+      renderFrame(ctx, v, cameraEditing.value ? { ...p, cameras: [] } : p, sampleTime)
+      // 实时预览剪切转场（跨越被剪掉的区间后 0.28s 内平滑衔接）
+      const cutElapsed = (performance.now() - previewCutJumpAt) / 1000
+      if (playing.value && previewCutOutgoingCanvas && p.cutTransition && p.cutTransition !== 'none' && cutElapsed >= 0 && cutElapsed < 0.28) {
+        applyCutTransitionComposite(ctx, previewCutOutgoingCanvas, p.cutTransition, cutElapsed / 0.28, width, height)
+      }
+      // 实时预览区间快进动态模糊
+      const speeds = p.trackVisibility?.speed === false ? [] : (p.speedClips ?? [])
+      const spd = playbackSpeedAt(sampleTime, speeds)
+      if (playing.value && spd.speed > 1.35 && spd.motionBlur) {
+        previewTrailCanvas ??= document.createElement('canvas')
+        if (previewTrailCanvas.width !== width || previewTrailCanvas.height !== height) {
+          previewTrailCanvas.width = width
+          previewTrailCanvas.height = height
+          previewTrailReady = false
+        }
+        const tCtx = previewTrailCanvas.getContext('2d')
+        if (tCtx) {
+          if (previewTrailReady) {
+            ctx.save()
+            ctx.globalAlpha = clamp((spd.speed - 1.2) * 0.12, 0.14, 0.38)
+            ctx.drawImage(previewTrailCanvas, 0, 0)
+            ctx.restore()
+          }
+          tCtx.clearRect(0, 0, width, height)
+          tCtx.drawImage(el, 0, 0)
+          previewTrailReady = true
+        }
+      } else {
+        previewTrailReady = false
+      }
+      updateKeyHintBox(ctx, p, width, height, sampleTime)
+      updateLayerBox(ctx, width, height)
+    }
+  }
+  const overview = overviewCanvas.value, camera = cameraEditing.value ? { x: cameraCropRect(cameraEditing.value).x + .5 / cameraEditing.value.zoom, y: cameraCropRect(cameraEditing.value).y + .5 / cameraEditing.value.zoom, zoom: cameraEditing.value.zoom } : sampleFrame(p, sampleTime).camera
   overviewZoom.value = camera.zoom
   if (overview && showOverview.value) {
     const w = 240, h = Math.max(40, Math.round(w * p.source.height / p.source.width))
@@ -1173,16 +2463,20 @@ function finishCropEditing() {
   else paint()
 }
 function cropDown(e: PointerEvent, handle: CropHandle) {
-  const clip = cameraEditing.value, element = canvas.value
-  if (!clip || !element || !videoReady.value || e.button !== 0) return
+  const clip = cameraEditing.value, element = canvas.value, p = project.value
+  if (!clip || !element || !p || !videoReady.value || e.button !== 0) return
   video.value?.pause()
   const bounds = element.getBoundingClientRect(), initial = { x: clip.x, y: clip.y, zoom: clip.zoom }
+  const dims = canvasDims.value
+  const content = computeVideoContentRect(dims.width, dims.height, p.source.width / Math.max(1, p.source.height), dims.fit)
+  const contentW = bounds.width * (content.w / dims.width)
+  const contentH = bounds.height * (content.h / dims.height)
   const startX = e.clientX, startY = e.clientY
   let changed = false
   startPointerOperation(event => {
     if (Math.hypot(event.clientX - startX, event.clientY - startY) < 2) return
     if (!changed) { remember(); changed = true }
-    Object.assign(clip, adjustCameraCrop(initial, handle, { x: (event.clientX - startX) / bounds.width, y: (event.clientY - startY) / bounds.height }), { origin: 'manual' })
+    Object.assign(clip, adjustCameraCrop(initial, handle, { x: (event.clientX - startX) / Math.max(1, contentW), y: (event.clientY - startY) / Math.max(1, contentH) }), { origin: 'manual' })
     paint()
   })
 }
@@ -1199,16 +2493,28 @@ function cropKey(e: KeyboardEvent, handle: CropHandle) {
 function displayPoint(e: PointerEvent): Point { const r = canvas.value!.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) } }
 function sourcePoint(point: Point): Point {
   if (!project.value || cameraEditing.value) return point
-  const c = sampleFrame(project.value, presentedTime.value).camera
-  return { x: clamp(c.x + (point.x - 0.5) / c.zoom), y: clamp(c.y + (point.y - 0.5) / c.zoom) }
+  const p = displayToSourceNormalized(project.value, presentedTime.value, point)
+  return { x: clamp(p.x), y: clamp(p.y) }
 }
 function canvasDown(e: PointerEvent) {
   if (exporting.value || !videoReady.value) return
+  if (e.button === 1 || (e.button === 0 && e.altKey)) return
   if (tool.value === 'select') {
-    // 选择工具：点中画面上的图层片段就选中它，并可以直接拖动
     if (cropEditing.value) return
+    // 右键拖拽，或 Ctrl/⌘ + 左键拖拽：随时在成片舞台中直接移动录屏画面的位置
+    if (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey))) {
+      e.preventDefault()
+      startPreviewStageMove(e)
+      return
+    }
+    if (e.button !== 0) return
+    // 选择工具：点中画面上的图层片段就选中它，并可以直接拖动；空白区域按当前模式旋转三维或移动录屏位置
     const id = hitTest(e)
-    if (id) { selectLayer(id); nextTick(() => { paint(); if (layerBox.value) dragLayer(e) }) }
+    if (id) { selectLayer(id); nextTick(() => { paint(); if (layerBox.value) dragLayer(e) }); return }
+    if (canOrbit3DInPreview.value) {
+      if (stageDragMode.value === 'move') startPreviewStageMove(e)
+      else startPreview3DOrbit(e)
+    }
     return
   }
   video.value?.pause()
@@ -1222,7 +2528,7 @@ function canvasDoubleClick() { if (tool.value === 'pen' && finishPen()) tool.val
 function selectLayer(id: string) {
   selectedItems.value = [{ kind: 'annotations', id }]; selection.value = selectedItems.value[0]
   if (project.value) activeTrackId.value = findAnnotation(project.value, id)?.track?.id ?? null
-  cropEditing.value = false; inspector.value = 'text'; inspectorExpanded.value = true
+  cropEditing.value = false; inspector.value = 'overlay'; overlaySubTab.value = 'layer'; inspectorExpanded.value = true
 }
 function nudgeLayer(e: KeyboardEvent) {
   const clip = selectedAnnotation.value, step = e.shiftKey ? 0.05 : 0.005
@@ -1254,7 +2560,7 @@ function canvasUp(e: PointerEvent) {
   } else {
     const start = Math.min(time.value, duration.value - 0.01)
     const c = { id: makeId(), start, end: Math.min(duration.value, start + 3), ...b, text: t('editor.typeYourCaptionHere'), color: '#ffffff', fontSize: 36, origin: 'manual' as const, enabled: true }
-    freeAnnotationTarget(c.start, c.end).push(c); selection.value = { kind: 'annotations', id: c.id }; inspector.value = 'text'; inspectorExpanded.value = true
+    freeAnnotationTarget(c.start, c.end).push(c); selection.value = { kind: 'annotations', id: c.id }; inspector.value = 'overlay'; overlaySubTab.value = 'layer'; inspectorExpanded.value = true
   }
   drawing.value = null; tool.value = 'select'; cropEditing.value = !!selectedCamera.value; navigationExpanded.value = true; paint()
 }
@@ -1319,12 +2625,20 @@ function clipDown(e: PointerEvent, kind: TrackKind, id: string, edge: 'move' | '
   if (kind === 'keys' || kind === 'clicks' || kind === 'motions' || additive) return
   video.value?.pause()
   const p = project.value!
-  type DragItem = { clip: AnnotationClip | EditorProject['cameras'][number]; start: number; end: number }
+  type DragItem = { clip: AnnotationClip | EditorProject['cameras'][number] | Scene3DClip | SpeedClip; start: number; end: number }
   const items = (edge === 'move' ? selectedItems.value : [{ kind, id }]).flatMap((selected): DragItem[] => {
     if (selected.kind === 'keys' || selected.kind === 'clicks' || selected.kind === 'motions') return []
     if (selected.kind === 'annotations') {
       const home = findAnnotation(p, selected.id)
       return home && !home.track?.locked ? [{ clip: home.clip, start: home.clip.start, end: home.clip.end }] : []
+    }
+    if (selected.kind === 'scene3d') {
+      const clip = p.scene3dClips?.find(item => item.id === selected.id)
+      return clip ? [{ clip, start: clip.start, end: clip.end }] : []
+    }
+    if (selected.kind === 'speed') {
+      const clip = p.speedClips?.find(item => item.id === selected.id)
+      return clip ? [{ clip, start: clip.start, end: clip.end }] : []
     }
     const clip = p[selected.kind].find(item => item.id === selected.id)
     return clip ? [{ clip, start: clip.start, end: clip.end }] : []
@@ -1434,7 +2748,7 @@ async function installProject(p: EditorProject) {
   await prepareCursorImages(p)
   // 工程里用到的图片素材要先加载好才能画出来
   void prepareImages(p)
-  suppressWatch = true; cropEditing.value = false; timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; if (!exportSettingsRestored) exportFps.value = p.source.fps > 30 ? 60 : 30
+  suppressWatch = true; cropEditing.value = false; resetViewZoom(); timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; if (!exportSettingsRestored) exportFps.value = p.source.fps > 30 ? 60 : 30
   nextTick(() => { suppressWatch = false; if (video.value?.readyState && video.value.readyState >= 2) { video.value.currentTime = 0; onVideoReady() } })
 }
 async function openVideo() { const path = await open({ title: t('editor.chooseAShibacastRecording'), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] }); if (typeof path === 'string') await loadVideo(path) }
@@ -1512,21 +2826,52 @@ async function runExport() {
   const path = await save({ title: t(gif ? 'editor.exportGifChooseANew' : 'editor.exportMp4ChooseANew'), defaultPath: p.source.path.replace(/\.[^.]+$/, '') + (gif ? '-edited.gif' : '-edited.mp4'), filters: [{ name: t(gif ? 'editor.gifImage' : 'editor.mp4Video'), extensions: [gif ? 'gif' : 'mp4'] }] })
   if (!path) return
   video.value?.pause(); exportDialog.value = false; exporting.value = true; exportProgress.value = 0; exportStartedAt.value = Date.now(); exportController = new AbortController()
-  const target = Number(exportResolution.value)
-  const landscape = p.source.width >= p.source.height
-  const maxWidth = landscape ? target * 16 / 9 : target, maxHeight = landscape ? target : target * 16 / 9
-  const scale = exportResolution.value === 'source' ? 1 : Math.min(maxWidth / p.source.width, maxHeight / p.source.height)
-  const width = Math.max(2, Math.floor(p.source.width * scale / 2) * 2), height = Math.max(2, Math.floor(p.source.height * scale / 2) * 2)
+  const { width, height } = computeExportSize(p, exportResolution.value)
   try {
     await prepareCursorImages(p)
     await prepareImages(p)
-    const output = await exportCanvasVideo({ sourcePath: p.source.path, outputPath: path, width, height, fps: exportFps.value, audioMode: gif ? 'none' : exportAudio.value, audioSegments: hasRemoved.value ? segments.value.map(segment => [segment.start, segment.end] as [number, number]) : [], audioVolumes: audioVolumes(audioTracks.value.length, p.audio), music: gif ? undefined : musicForExport() }, segments.value, (ctx, v, t) => renderFrame(ctx, v, p, t), value => { exportProgress.value = value }, exportController.signal)
+    const activeSpeedClips = p.trackVisibility?.speed === false ? [] : (p.speedClips ?? [])
+    const hasSpeedRamps = activeSpeedClips.some(c => c.enabled && Math.abs(c.speed - 1) > 1e-4)
+    const timedAudio = hasSpeedRamps
+      ? expandTimedSegments(segments.value, activeSpeedClips).map(s => [s.start, s.end, s.speed] as [number, number, number])
+      : undefined
+    const outroLen = p.outroCard?.enabled ? Math.max(0, p.outroCard.duration) : 0
+    const totalOutDuration = segmentsDuration(segments.value, activeSpeedClips, outroLen)
+    const sfxWavBase64 = !gif && exportAudio.value !== 'none'
+      ? buildExportSfxWavBase64(p, totalOutDuration, segments.value, activeSpeedClips)
+      : undefined
+    const output = await exportCanvasVideo(
+      {
+        sourcePath: p.source.path,
+        outputPath: path,
+        width,
+        height,
+        fps: exportFps.value,
+        audioMode: gif ? 'none' : exportAudio.value,
+        audioSegments: hasRemoved.value ? segments.value.map(segment => [segment.start, segment.end] as [number, number]) : [],
+        ...(timedAudio ? { audioTimedSegments: timedAudio } : {}),
+        audioVolumes: audioVolumes(audioTracks.value.length, p.audio),
+        music: gif ? undefined : musicForExport(),
+        ...(sfxWavBase64 ? { sfxWavBase64 } : {}),
+      },
+      segments.value,
+      (ctx, v, t) => renderFrame(ctx, v, p, t),
+      value => { exportProgress.value = value },
+      exportController.signal,
+      {
+        speedClips: activeSpeedClips,
+        cutTransition: p.cutTransition,
+        outroCard: p.outroCard,
+        renderOutro: (ctx, progress) => renderOutroFrame(ctx, p, progress, width, height),
+      },
+    )
     notify(t('editor.exportDone', { path: output }))
   } catch (e) { notify(exportController.signal.aborted ? t('editor.exportCancelledTheUnfinishedFile') : t('editor.exportFailed', { error: String(e) }), !exportController.signal.aborted) }
   finally { exporting.value = false; exportController = undefined; paint() }
 }
 function abortExport() { exportController?.abort() }
 function onKeydown(e: KeyboardEvent) {
+  if (fileMenuOpen.value || drawMenuOpen.value || canvasMenuOpen.value) { if (e.key === 'Escape') { e.preventDefault(); closePopovers() } return }
   if (keyMenu.value) { if (e.key === 'Escape') { e.preventDefault(); keyMenu.value = null } return }
   if (trackMenu.value) { if (e.key === 'Escape') { e.preventDefault(); trackMenu.value = null } return }
   // 钢笔画到一半：回车完成，Esc 取消
@@ -1538,16 +2883,24 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && marquee.value) { e.preventDefault(); cancelMarquee?.() }
   else if (e.key === 'Escape' && selectedItems.value.length > 1) { e.preventDefault(); clearSelection() }
   else if (e.key === 'Escape' && cropEditing.value) { e.preventDefault(); finishCropEditing() }
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && (e.target as HTMLElement).closest('.timeline')) { e.preventDefault(); selectedItems.value = rows.value.flatMap(row => row.items.map(item => ({ kind: row.kind, id: item.id }))); selection.value = selectedItems.value[0] || null; inspector.value = 'zoom'; inspectorExpanded.value = true }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && (e.target as HTMLElement).closest('.timeline')) { e.preventDefault(); selectedItems.value = visibleRows.value.flatMap(row => row.items.map(item => ({ kind: row.kind, id: item.id }))); selection.value = selectedItems.value[0] || null; inspector.value = 'zoom'; inspectorExpanded.value = true }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection() }
   else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'x')) { if (copySelection(e.key.toLowerCase() === 'x')) e.preventDefault() }
   else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'v') { if (pasteClips()) e.preventDefault() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+  else if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomPreviewViewport(viewZoom.value * 1.2) }
+  else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomPreviewViewport(viewZoom.value / 1.2) }
+  else if (e.key === '0') { e.preventDefault(); resetViewZoom() }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection() }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') { e.preventDefault(); setTool('select'); stageDragMode.value = 'orbit' }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); setTool('select'); stageDragMode.value = stageDragMode.value === 'move' ? 'orbit' : 'move' }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); setTool(tool.value === 'zoom' ? 'select' : 'zoom') }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); setTool(tool.value === 'text' ? 'select' : 'text') }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'i' || e.key === 'I' || e.key === 'o' || e.key === 'O')) { e.preventDefault(); trimAtPlayhead(e.key.toLowerCase() === 'i' ? 'start' : 'end') }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'x') { e.preventDefault(); addCut() }
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); addSpeedClipAtPlayhead() }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); video.value?.pause(); seek(time.value + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / project.value.source.fps)) }
   else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); seek(e.key === 'Home' ? trimRange.value.start : trimRange.value.end) }
 }
@@ -1563,45 +2916,135 @@ watch(project, () => {
   draftSaved.value = false
 }, { deep: true })
 watch(() => props.videoPath, path => { if (path && project.value?.source.path !== path) loadVideo(path) }, { immediate: true })
+let stageRaf = 0, workspaceRaf = 0, timelineRaf = 0
 watch(previewStage, stage => {
-  stageObserver?.disconnect()
+  stageObserver?.disconnect(); cancelAnimationFrame(stageRaf)
   if (!stage) return
-  stageObserver = new ResizeObserver(entries => { const r = entries[0].contentRect; stageSize.value = { width: r.width + 24, height: r.height + 24 } })
+  stageObserver = new ResizeObserver(entries => {
+    const r = entries[0]?.contentRect
+    if (!r) return
+    const nextW = r.width + 24, nextH = r.height + 24
+    cancelAnimationFrame(stageRaf)
+    stageRaf = requestAnimationFrame(() => {
+      if (!unmounted && (stageSize.value.width !== nextW || stageSize.value.height !== nextH)) {
+        stageSize.value = { width: nextW, height: nextH }
+      }
+    })
+  })
   stageObserver.observe(stage)
 })
 watch(cameraEditing, () => nextTick(paint))
 watch(previewQuality, value => { localStorage.setItem('editor_preview_quality', value); paint() })
 watch(workspace, element => {
-  workspaceObserver?.disconnect()
+  workspaceObserver?.disconnect(); cancelAnimationFrame(workspaceRaf)
   if (!element) return
-  workspaceObserver = new ResizeObserver(() => { compactWorkspace.value = element.clientWidth <= 800; workspaceHeight.value = element.clientHeight })
+  compactWorkspace.value = element.clientWidth <= 800
+  workspaceHeight.value = element.clientHeight
+  workspaceObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(workspaceRaf)
+    workspaceRaf = requestAnimationFrame(() => {
+      if (unmounted || !workspace.value) return
+      compactWorkspace.value = element.clientWidth <= 800
+      workspaceHeight.value = element.clientHeight
+    })
+  })
   workspaceObserver.observe(element)
+})
+function stopSmoothPlaybackLoop() {
+  if (playbackSmoothRaf) {
+    cancelAnimationFrame(playbackSmoothRaf)
+    playbackSmoothRaf = 0
+  }
+}
+function tickSmoothPlayback(now: number) {
+  playbackSmoothRaf = 0
+  const p = project.value, v = video.value
+  if (unmounted || !playing.value || exporting.value || !p || !v || v.paused || v.seeking) return
+  const fps = Math.max(15, p.source.fps || 30)
+  // 在两次解码视频帧之间按高刷屏幕垂直同步做亚帧插值（上限 ~1.15 帧），让 30fps 素材的三维旋转、缩放与光标轨迹达到 60/120/144Hz 原生丝滑
+  const maxLead = 1.15 / fps
+  const elapsedSec = lastPresentedWallMs > 0 ? Math.max(0, (now - lastPresentedWallMs) / 1000) * playbackRate.value : 0
+  if (elapsedSec > 0.002) {
+    const smoothTime = clamp(presentedTime.value + Math.min(elapsedSec, maxLead), presentedTime.value, trimRange.value.end)
+    if (Math.abs(smoothTime - displayRenderTime.value) > 0.0005) {
+      paint(smoothTime)
+    }
+  }
+  playbackSmoothRaf = requestAnimationFrame(tickSmoothPlayback)
+}
+watch(playing, isPlaying => {
+  stopSmoothPlaybackLoop()
+  if (isPlaying) {
+    cancelAnimationFrame(outroPreviewRaf)
+    outroPreviewProgress.value = null
+    const p = project.value
+    const speeds = p?.trackVisibility?.speed === false ? [] : (p?.speedClips ?? [])
+    lastSfxOutTime = sourceToOutputTime(segments.value, time.value, speeds)
+    lastPresentedWallMs = performance.now()
+    playbackSmoothRaf = requestAnimationFrame(tickSmoothPlayback)
+  } else {
+    previewTrailReady = false
+    displayRenderTime.value = presentedTime.value
+    paint(presentedTime.value)
+  }
 })
 watch(video, element => {
   stopFrameClock?.()
   if (element) stopFrameClock = bindVideoFrameClock(element, mediaTime => {
     presentedTime.value = mediaTime
+    lastPresentedWallMs = performance.now()
     if (playing.value) {
       time.value = mediaTime
-      // 遇到剪掉的部分就跳到下一段保留的内容；后面没有了就停在终点
+      const p = project.value
+      const speeds = p?.trackVisibility?.speed === false ? [] : (p?.speedClips ?? [])
+      if (p?.sfx?.enabled) {
+        const curOut = sourceToOutputTime(segments.value, mediaTime, speeds)
+        liveSfxPlayer.triggerWindow(compiledLiveSfxEvents.value, lastSfxOutTime, curOut, p.sfx.volume)
+        lastSfxOutTime = curOut
+      }
+      // 遇到剪掉的部分就跳到下一段保留的内容；后面没有了就播放片尾品牌卡（若开启）或停在终点
       if (hasRemoved.value) {
         const next = nextKeptTime(mediaTime)
-        if (next === null) { element.pause(); seek(trimRange.value.end) }
-        else if (next > mediaTime + 0.0005) { element.currentTime = next; time.value = next }
+        if (next === null) {
+          element.pause()
+          seek(trimRange.value.end)
+        } else if (next > mediaTime + 0.0005) {
+          if (p?.cutTransition && p.cutTransition !== 'none' && canvas.value) {
+            previewCutOutgoingCanvas ??= document.createElement('canvas')
+            previewCutOutgoingCanvas.width = canvas.value.width
+            previewCutOutgoingCanvas.height = canvas.value.height
+            previewCutOutgoingCanvas.getContext('2d')?.drawImage(canvas.value, 0, 0)
+            previewCutJumpAt = performance.now()
+          }
+          element.currentTime = next
+          time.value = next
+          lastSfxOutTime = sourceToOutputTime(segments.value, next, speeds)
+        }
       }
     }
-    paint()
+    paint(mediaTime)
   }, project.value?.source.fps || 30)
 })
 watch(timelineScroll, element => {
-  timelineObserver?.disconnect()
+  timelineObserver?.disconnect(); cancelAnimationFrame(timelineRaf)
   if (!element) return
-  timelineObserver = new ResizeObserver(() => { timelineViewport.value = element.clientWidth })
+  timelineViewport.value = element.clientWidth
+  timelineObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(timelineRaf)
+    timelineRaf = requestAnimationFrame(() => {
+      if (!unmounted && timelineScroll.value && timelineViewport.value !== element.clientWidth) {
+        timelineViewport.value = element.clientWidth
+      }
+    })
+  })
   timelineObserver.observe(element)
 })
 function preventInterfaceZoom(e: WheelEvent) { if (e.ctrlKey || e.metaKey) e.preventDefault() }
 onMounted(() => { window.addEventListener('keydown', onKeydown); window.addEventListener('wheel', preventInterfaceZoom, { passive: false, capture: true }) })
-onBeforeUnmount(() => { unmounted = true; hideFootagePreview(); hoverVideo?.removeAttribute('src'); cancelAnimationFrame(cursorPreviewRaf); loadGeneration++; abortExport(); dragCleanup?.(); stageObserver?.disconnect(); timelineObserver?.disconnect(); workspaceObserver?.disconnect(); stopFrameClock?.(); window.removeEventListener('keydown', onKeydown); window.removeEventListener('wheel', preventInterfaceZoom, true); flushAutosave(); thumbnailVideo?.removeAttribute('src') })
+onBeforeUnmount(() => { unmounted = true; clearTimeout(toastTimer); hideFootagePreview(); hoverVideo?.removeAttribute('src'); stopSmoothPlaybackLoop(); cancelAnimationFrame(outroPreviewRaf); liveSfxPlayer.dispose(); cancelAnimationFrame(cursorPreviewRaf); cancelAnimationFrame(cubeTweenRaf); cancelAnimationFrame(stageRaf); cancelAnimationFrame(workspaceRaf); cancelAnimationFrame(timelineRaf); loadGeneration++; abortExport(); dragCleanup?.(); stageObserver?.disconnect(); timelineObserver?.disconnect(); workspaceObserver?.disconnect(); stopFrameClock?.(); window.removeEventListener('keydown', onKeydown); window.removeEventListener('wheel', preventInterfaceZoom, true); flushAutosave(); thumbnailVideo?.removeAttribute('src') })
 </script>
 
-<style scoped src="./RecordingEditor.css"></style>
+<style scoped src="../editor/styles/layout.css"></style>
+<style scoped src="../editor/styles/stage.css"></style>
+<style scoped src="../editor/styles/inspector.css"></style>
+<style scoped src="../editor/styles/timeline.css"></style>

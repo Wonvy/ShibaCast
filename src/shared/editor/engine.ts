@@ -1,7 +1,9 @@
 import { drawLayerClip, type LayerEnv } from './layers'
-import { clamp, makeId, normalizeMouseEvents, validateProject, defaultClickEffects, KEY_HINT_SCALE_MAX, KEY_HINT_SCALE_MIN } from './model'
+import { clamp, computeVideoContentRect, defaultScene3D, makeId, normalizeMouseEvents, resolveCanvasDimensions, validateProject, defaultClickEffects, KEY_HINT_SCALE_MAX, KEY_HINT_SCALE_MIN } from './model'
 import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle, KeyHintLayout } from './model'
+import { createProjector3D, drawStageBackdrop, renderOutroCard3D, renderScene3DStage, resolvePose3D, smootherstep, stepCriticallyDampedSpring, type Projector3D, type ResolvedPose3D } from './scene3d'
 export * from './model'
+export * from './scene3d'
 const pointerImages = new Map<string, HTMLImageElement>()
 export async function prepareCursorImages(project: EditorProject): Promise<void> {
   const images = [...new Set(project.originalEvents.map(e => e.cursorImage?.image_data).filter((s): s is string => !!s))]
@@ -482,31 +484,233 @@ export function sampleFrame(project: EditorProject, time: number): FrameState {
   }
 }
 
+/** 120Hz 确定性三维物理轨迹缓存（临界阻尼焦点弹簧 + 错峰特写回正包络），任意跳帧与逐帧导出完全一致。 */
+interface Scene3DPhysicsCache {
+  signature: string
+  dt: number
+  steps: number
+  fx: Float32Array
+  fy: Float32Array
+  vx: Float32Array
+  vy: Float32Array
+  flatten: Float32Array
+}
+
+const scene3dPhysicsMap = new WeakMap<EditorProject, Scene3DPhysicsCache>()
+
+function scene3DPhysicsSignature(p: EditorProject): string {
+  const mFlag = p.trackVisibility?.motions === false ? 0 : 1
+  const cFlag = p.trackVisibility?.cameras === false ? 0 : 1
+  const orig = p.settings.preserveOriginal ? 1 : 0
+  const mSig = mFlag && !orig
+    ? p.motions.map(m => `${m.enabled ? 1 : 0}:${m.start.toFixed(3)}:${m.end.toFixed(3)}:${m.from.x.toFixed(3)}:${m.from.y.toFixed(3)}:${m.to.x.toFixed(3)}:${m.to.y.toFixed(3)}:${m.easing}`).join(',')
+    : `orig:${p.originalEvents.length}`
+  const cSig = cFlag
+    ? p.cameras.map(c => `${c.enabled ? 1 : 0}:${c.start.toFixed(3)}:${c.end.toFixed(3)}:${c.x.toFixed(3)}:${c.y.toFixed(3)}:${c.zoom.toFixed(3)}:${c.transitionIn.toFixed(3)}:${c.transitionOut.toFixed(3)}:${c.easing}`).join(',')
+    : 'nocam'
+  return `${p.source.duration.toFixed(4)}|${mFlag}|${cFlag}|${orig}|${mSig}|${cSig}`
+}
+
+function sampleScene3DPhysics(project: EditorProject, time: number): { focus: Point; focusVelocity: Point; zoomFlatten: number } {
+  const duration = Math.max(0.05, project.source.duration)
+  const sig = scene3DPhysicsSignature(project)
+  let cache = scene3dPhysicsMap.get(project)
+
+  if (!cache || cache.signature !== sig) {
+    const dt = Math.max(1 / 120, duration / 18000)
+    const steps = Math.max(2, Math.ceil(duration / dt) + 1)
+    const fx = new Float32Array(steps)
+    const fy = new Float32Array(steps)
+    const vx = new Float32Array(steps)
+    const vy = new Float32Array(steps)
+    const flatten = new Float32Array(steps)
+
+    const useOriginal = project.trackVisibility?.motions === false
+    const useCameras = project.trackVisibility?.cameras !== false
+
+    const rawStateAt = (t: number) => {
+      const clampedT = clamp(t, 0, duration)
+      const pt = useOriginal ? originalPosition(project, clampedT) : motionPosition(project, clampedT)
+      const cam = useCameras ? cameraPosition(project.cameras, clampedT, duration) : fullCamera
+      return {
+        x: pt.x * 0.65 + cam.x * 0.35,
+        y: pt.y * 0.65 + cam.y * 0.35,
+        flatTarget: cam.zoom > 1.01 ? 0.72 * smootherstep((cam.zoom - 1) / 1.35) : 0,
+      }
+    }
+
+    const init = rawStateAt(0)
+    let curX = init.x, curY = init.y, velX = 0, velY = 0
+    let curFlat = init.flatTarget, velFlat = 0
+    fx[0] = curX; fy[0] = curY; vx[0] = 0; vy[0] = 0; flatten[0] = curFlat
+
+    const focusOmega = 14 // ~110ms 丝滑临界阻尼响应，彻底消除盒式滤波分段折角
+    for (let i = 1; i < steps; i++) {
+      const s = rawStateAt(i * dt)
+      ;[curX, velX] = stepCriticallyDampedSpring(curX, velX, s.x, focusOmega, dt)
+      ;[curY, velY] = stepCriticallyDampedSpring(curY, velY, s.y, focusOmega, dt)
+      // 错峰缩放联动：放大进入特写时敏捷回正（ω=16），缩回全景时滞后柔顺恢复立体感（ω=7.2，约 150ms 余韵）
+      const flatOmega = s.flatTarget >= curFlat ? 16 : 7.2
+      ;[curFlat, velFlat] = stepCriticallyDampedSpring(curFlat, velFlat, s.flatTarget, flatOmega, dt)
+      fx[i] = curX; fy[i] = curY; vx[i] = velX; vy[i] = velY; flatten[i] = clamp(curFlat, 0, 0.85)
+    }
+
+    cache = { signature: sig, dt, steps, fx, fy, vx, vy, flatten }
+    scene3dPhysicsMap.set(project, cache)
+  }
+
+  const pos = clamp(time / cache.dt, 0, cache.steps - 1)
+  const idx = Math.min(cache.steps - 2, Math.floor(pos))
+  const frac = pos - idx
+  const lerp = (arr: Float32Array) => arr[idx] + (arr[idx + 1] - arr[idx]) * frac
+  return {
+    focus: { x: lerp(cache.fx), y: lerp(cache.fy) },
+    focusVelocity: { x: lerp(cache.vx), y: lerp(cache.vy) },
+    zoomFlatten: lerp(cache.flatten),
+  }
+}
+
+export function frameProjector3D(
+  project: EditorProject,
+  time: number,
+  width: number,
+  height: number,
+  sampled?: FrameState,
+): Projector3D | null {
+  const clipsActive = Boolean(project.scene3dClips?.length && project.trackVisibility?.scene3d !== false)
+  if (!project.scene3d?.enabled && !clipsActive) return null
+  const safeTime = clamp(Number.isFinite(time) ? time : 0, 0, project.source.duration)
+  const frame = sampled ?? sampleFrame(project, safeTime)
+  const physics = sampleScene3DPhysics(project, safeTime)
+  const flattenOnZoom = project.scene3d?.flattenOnZoom ?? true
+  const pose = resolvePose3D(project.scene3d, frame.camera, physics.focus, {
+    time: safeTime,
+    duration: project.source.duration,
+    clicks: project.clicks,
+    clips: project.scene3dClips,
+    clipsEnabled: clipsActive,
+    zoomFlatten: flattenOnZoom ? physics.zoomFlatten : 0,
+    focusVelocity: physics.focusVelocity,
+  })
+  const sourceAspect = project.source.width / Math.max(1, project.source.height)
+  const fit = project.canvas?.fit === 'cover' ? 'cover' : 'contain'
+  return pose ? createProjector3D(pose, width, height, sourceAspect, fit) : null
+}
+
+/** 源视频归一化坐标 [0,1]² → 输出画面归一化坐标 [0,1]²（同时考虑画布比例、镜头缩放与三维透视）。 */
+export function sourceToDisplayNormalized(project: EditorProject, time: number, point: Point): Point {
+  const frame = sampleFrame(project, time), camera = frame.camera
+  const u = (point.x - camera.x) * camera.zoom + 0.5
+  const v = (point.y - camera.y) * camera.zoom + 0.5
+  const dims = resolveCanvasDimensions(project)
+  const w = dims.width, h = dims.height
+  const projector = frameProjector3D(project, time, w, h, frame)
+  if (projector) {
+    const projected = projector.projectViewport(u, v)
+    return { x: projected.x / w, y: projected.y / h }
+  }
+  const sourceAspect = project.source.width / Math.max(1, project.source.height)
+  const rect = computeVideoContentRect(w, h, sourceAspect, dims.fit)
+  return { x: (rect.x + u * rect.w) / w, y: (rect.y + v * rect.h) / h }
+}
+
+/** 输出画面归一化坐标 [0,1]² → 源视频归一化坐标 [0,1]²（含画布适配与三维射线-平面精确反解）。 */
+export function displayToSourceNormalized(project: EditorProject, time: number, point: Point): Point {
+  const frame = sampleFrame(project, time), camera = frame.camera
+  const dims = resolveCanvasDimensions(project)
+  const w = dims.width, h = dims.height
+  const projector = frameProjector3D(project, time, w, h, frame)
+  let uv: Point
+  if (projector) {
+    uv = projector.unprojectPixel(point.x * w, point.y * h)
+  } else {
+    const sourceAspect = project.source.width / Math.max(1, project.source.height)
+    const rect = computeVideoContentRect(w, h, sourceAspect, dims.fit)
+    uv = { x: (point.x * w - rect.x) / Math.max(1, rect.w), y: (point.y * h - rect.y) / Math.max(1, rect.h) }
+  }
+  return { x: camera.x + (uv.x - 0.5) / camera.zoom, y: camera.y + (uv.y - 0.5) / camera.zoom }
+}
+
 /** One composition path is used by both live preview and frame-based MP4 export. */
 export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSource, project: EditorProject, time: number,
   width = ctx.canvas.width, height = ctx.canvas.height): void {
   const frame = sampleFrame(project, time), camera = frame.camera
   const sourceW = project.source.width / camera.zoom, sourceH = project.source.height / camera.zoom
+  const crop = {
+    sx: camera.x * project.source.width - sourceW / 2,
+    sy: camera.y * project.source.height - sourceH / 2,
+    sw: sourceW,
+    sh: sourceH,
+  }
+  const sourceAspect = project.source.width / Math.max(1, project.source.height)
+  const fit = project.canvas?.fit === 'cover' ? 'cover' : 'contain'
+  const contentRect = computeVideoContentRect(width, height, sourceAspect, fit)
+  const differentAspect = Math.abs(sourceAspect - width / Math.max(1, height)) > 1e-4
+  const projector = frameProjector3D(project, time, width, height, frame)
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = '#121319'; ctx.fillRect(0, 0, width, height)
-  ctx.drawImage(video, camera.x * project.source.width - sourceW / 2, camera.y * project.source.height - sourceH / 2,
-    sourceW, sourceH, 0, 0, width, height)
-  const display = (p: Point) => ({ x: ((p.x - camera.x) * camera.zoom + 0.5) * width,
-    y: ((p.y - camera.y) * camera.zoom + 0.5) * height })
+  if (projector) {
+    renderScene3DStage(ctx, video, projector, project.source, crop, layerImages)
+  } else {
+    if (differentAspect) {
+      const s = project.scene3d ?? defaultScene3D()
+      const flatBackdropPose: ResolvedPose3D = {
+        rotateX: 0, rotateY: 0, rotateZ: 0, orthographic: false, perspective: 1100, scale: 1,
+        offsetX: 0, offsetY: 0, cornerRadius: 0, shadow: 0, bezel: false, windowFrame: 'none',
+        backdrop: s.backdrop,
+        backgroundColor: s.backgroundColor || '#0c0d12',
+        backgroundColorEnd: s.backgroundColorEnd || '#1e293b',
+        backgroundAngle: clamp(s.backgroundAngle ?? 135, 0, 360),
+        ...(s.backgroundImage ? { backgroundImage: s.backgroundImage } : {}),
+        backgroundBlur: clamp(s.backgroundBlur ?? 0, 0, 60),
+        backgroundDim: clamp(s.backgroundDim ?? 0.2, 0, 0.9),
+      }
+      drawStageBackdrop(ctx, flatBackdropPose, width, height, layerImages)
+    } else {
+      ctx.fillStyle = '#121319'; ctx.fillRect(0, 0, width, height)
+    }
+    ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, contentRect.x, contentRect.y, contentRect.w, contentRect.h)
+  }
+  const toViewport = (p: Point) => ({ x: (p.x - camera.x) * camera.zoom + 0.5, y: (p.y - camera.y) * camera.zoom + 0.5 })
+  const display = (p: Point) => {
+    const uv = toViewport(p)
+    if (!projector) return { x: contentRect.x + uv.x * contentRect.w, y: contentRect.y + uv.y * contentRect.h }
+    const pt = projector.projectViewport(uv.x, uv.y)
+    return { x: pt.x, y: pt.y }
+  }
   // Size scales with output resolution, independently of camera zoom, keeping the pointer easy to read.
-  const scale = width / 1920, size = project.cursor.size * scale
+  const scale = width / 1920
   if (project.cursor.ripple) for (const click of frame.clicks) {
     const effect = (project.cursor.clickEffects ?? defaultClickEffects())[click.button === 'right' ? 'right' : 'left']
     if (!effect.enabled) continue
-    const at = display({ x: click.x, y: click.y }), progress = clamp((time - click.time) / effect.duration)
+    const progress = clamp((time - click.time) / effect.duration)
     const radius = effect.size * scale * (effect.style === 'pulse' ? 0.5 + Math.sin(progress * Math.PI) * 0.5 : 0.3 + progress)
-    ctx.beginPath(); ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
+    ctx.beginPath()
+    if (projector && typeof ctx.lineTo === 'function') {
+      const uv = toViewport({ x: click.x, y: click.y })
+      const rx = radius / Math.max(1, projector.quadW)
+      const ry = radius / Math.max(1, projector.quadH)
+      const steps = 28
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * Math.PI * 2
+        const pt = projector.projectViewport(uv.x + Math.cos(theta) * rx, uv.y + Math.sin(theta) * ry)
+        if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y)
+      }
+      ctx.closePath()
+    } else {
+      const at = display({ x: click.x, y: click.y })
+      ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
+    }
     ctx.strokeStyle = effect.color; ctx.fillStyle = effect.color; ctx.lineWidth = Math.max(1.5, 3 * scale); ctx.globalAlpha = (1 - progress) * effect.opacity
     if (effect.style === 'filled') ctx.fill(); else ctx.stroke()
   }
   ctx.globalAlpha = 1
   if (frame.cursor.visible) {
-    const at = display(frame.cursor); ctx.save(); ctx.translate(at.x, at.y)
+    const uv = toViewport(frame.cursor)
+    const projected = projector ? projector.projectViewport(uv.x, uv.y) : null
+    const at = projected ?? { x: contentRect.x + uv.x * contentRect.w, y: contentRect.y + uv.y * contentRect.h }
+    const depthScale = projected && projector ? clamp(projector.pose.scale / projected.w, 0.55, 1.45) : 1
+    const size = project.cursor.size * scale * depthScale
+    ctx.save(); ctx.translate(at.x, at.y)
     ctx.fillStyle = project.cursor.color; ctx.strokeStyle = '#111827'; ctx.lineWidth = Math.max(1, size / 15)
     if (project.cursor.shadow) { ctx.shadowColor = '#00000099'; ctx.shadowBlur = size / 3; ctx.shadowOffsetY = size / 8 }
     const recordedImage = frame.cursor.image && pointerImages.get(frame.cursor.image.image_data)
@@ -530,10 +734,68 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
     }
     ctx.restore()
   }
-  const layerEnv: LayerEnv = { width, height, zoom: camera.zoom, time, display, images: layerImages }
+  const layerZoom = camera.zoom * (projector ? projector.pose.scale : 1)
+  const layerEnv: LayerEnv = { width, height, zoom: layerZoom, time, display, images: layerImages }
   for (const note of frame.annotations) drawLayerClip(ctx, note, layerEnv)
   const hint = resolveKeyHint(project, frame.keyOwner)
   drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout)
+  ctx.restore()
+}
+
+/** 渲染片尾品牌落版卡一帧（预览播放到片尾区间与导出成片结尾共用）。 */
+export function renderOutroFrame(
+  ctx: CanvasRenderingContext2D,
+  project: EditorProject,
+  outroProgress: number,
+  width = ctx.canvas.width,
+  height = ctx.canvas.height,
+): void {
+  if (!project.outroCard?.enabled) return
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+  renderOutroCard3D(ctx, project.outroCard, project.scene3d, outroProgress, width, height, layerImages)
+  ctx.restore()
+}
+
+/** 将前一段切出画面（outgoing）与新一段切入画面（current ctx.canvas）按剪切转场模式平滑合成。 */
+export function applyCutTransitionComposite(
+  ctx: CanvasRenderingContext2D,
+  outgoing: CanvasImageSource,
+  mode: EditorProject['cutTransition'],
+  progress: number,
+  width = ctx.canvas.width,
+  height = ctx.canvas.height,
+): void {
+  if (!mode || mode === 'none' || progress <= 0 || progress >= 1) return
+  const u = smootherstep(clamp(progress, 0, 1))
+  if (typeof document === 'undefined' || !ctx.canvas) return
+  const incoming = document.createElement('canvas')
+  incoming.width = width
+  incoming.height = height
+  const inCtx = incoming.getContext('2d')
+  if (!inCtx) return
+  inCtx.drawImage(ctx.canvas, 0, 0)
+
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+
+  if (mode === 'slide') {
+    ctx.drawImage(outgoing, 0, -u * height, width, height)
+    ctx.drawImage(incoming, 0, (1 - u) * height, width, height)
+  } else if (mode === 'zoom') {
+    const outScale = 1 + 0.08 * u
+    ctx.globalAlpha = 1 - u
+    ctx.drawImage(outgoing, (width * (1 - outScale)) / 2, (height * (1 - outScale)) / 2, width * outScale, height * outScale)
+    const inScale = 0.94 + 0.06 * u
+    ctx.globalAlpha = u
+    ctx.drawImage(incoming, (width * (1 - inScale)) / 2, (height * (1 - inScale)) / 2, width * inScale, height * inScale)
+  } else {
+    ctx.drawImage(outgoing, 0, 0, width, height)
+    ctx.globalAlpha = u
+    ctx.drawImage(incoming, 0, 0, width, height)
+  }
   ctx.restore()
 }
 

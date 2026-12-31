@@ -8,13 +8,20 @@ import ts from 'typescript'
 
 // Run the production TypeScript without adding a test framework or bundler to the application.
 const dir = await mkdtemp(join(tmpdir(), 'shibacast-editor-test-'))
-for (const name of ['model', 'layers', 'engine']) {
+for (const name of ['model', 'layers', 'scene3d', 'sfx', 'engine']) {
   const source = await readFile(new URL(`../src/shared/editor/${name}.ts`, import.meta.url), 'utf8')
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
-  await writeFile(join(dir, `${name}.mjs`), output.replaceAll("'./model'", "'./model.mjs'").replaceAll("'./layers'", "'./layers.mjs'"))
+  await writeFile(
+    join(dir, `${name}.mjs`),
+    output
+      .replaceAll("'./model'", "'./model.mjs'")
+      .replaceAll("'./layers'", "'./layers.mjs'")
+      .replaceAll("'./scene3d'", "'./scene3d.mjs'")
+      .replaceAll("'./sfx'", "'./sfx.mjs'"),
+  )
 }
-const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint } = await import(pathToFileURL(join(dir, 'engine.mjs')))
-const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain } = await import(pathToFileURL(join(dir, 'model.mjs')))
+const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint, applyScene3DPreset, resolvePose3D, createProjector3D, sourceToDisplayNormalized, displayToSourceNormalized } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain, resolveCanvasDimensions, computeVideoContentRect } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
 test('kept segments subtract trim and overlapping cuts, and map output time back to source time', () => {
@@ -782,4 +789,467 @@ test('layer clips: styled text, shapes, pen paths and images report bounds and a
   assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
   assert.throws(() => validateProject({ ...p, annotations: [{ ...rect, shape: 'star' }] }), /形状类型/)
   assert.throws(() => validateProject({ ...p, annotations: [{ ...base, animation: { in: 'spin' } }] }), /图层动画/)
+})
+
+test('3D showcase: perspective foreshortening, exact ray-plane inverse, zoom auto-flatten and validation', () => {
+  const p = createProject(media, mouse, [])
+  p.scene3d = applyScene3DPreset(undefined, 'left')
+  assert.equal(p.scene3d.enabled, true)
+  assert.equal(p.scene3d.rotateY, 18)
+
+  // 正向透视与闭合反投影往返精度达到浮点机器精度
+  const pose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 })
+  assert.ok(pose)
+  const projector = createProjector3D(pose, 1920, 1080)
+  // rotateY > 0（左近右远）：左边高度视觉更大（w < 1），右边更远（w > 1）
+  const leftTop = projector.projectViewport(0, 0)
+  const leftBottom = projector.projectViewport(0, 1)
+  const rightTop = projector.projectViewport(1, 0)
+  const rightBottom = projector.projectViewport(1, 1)
+  assert.ok(leftBottom.y - leftTop.y > rightBottom.y - rightTop.y)
+
+  for (const sample of [{ u: 0.12, v: 0.24 }, { u: 0.5, v: 0.5 }, { u: 0.87, v: 0.73 }]) {
+    const px = projector.projectViewport(sample.u, sample.v)
+    const back = projector.unprojectPixel(px.x, px.y)
+    approximately(back.x, sample.u, 1e-9)
+    approximately(back.y, sample.v, 1e-9)
+  }
+
+  // 结合镜头缩放的源坐标 ↔ 屏幕坐标往返一致
+  for (const t of [0.2, 0.75, 2.0]) {
+    const pt = { x: 0.34, y: 0.61 }
+    const disp = sourceToDisplayNormalized(p, t, pt)
+    const restored = displayToSourceNormalized(p, t, disp)
+    approximately(restored.x, pt.x, 1e-9)
+    approximately(restored.y, pt.y, 1e-9)
+  }
+
+  // 特写放大时自动减缓倾角（flattenOnZoom）
+  const zoomedPose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 2.2 }, { x: 0.5, y: 0.5 })
+  assert.ok(Math.abs(zoomedPose.rotateY) < Math.abs(pose.rotateY) * 0.5)
+  assert.ok(zoomedPose.scale > pose.scale)
+
+  // 灵动跟随：焦点左右移动改变偏航角
+  const followScene = applyScene3DPreset(undefined, 'follow')
+  const focusLeft = resolvePose3D(followScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.1, y: 0.5 })
+  const focusRight = resolvePose3D(followScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.9, y: 0.5 })
+  assert.ok(focusLeft.rotateY > 0 && focusRight.rotateY < 0)
+
+  // 无 WebGL 桩环境下 renderFrame 仍正常走三维管线并输出点击椭圆与画面绘制
+  const calls = []
+  const ctx = new Proxy(
+    {
+      canvas: { width: 1920, height: 1080 },
+      measureText: text => ({ width: text.length * 16 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    },
+    { get: (target, key) => (key in target ? target[key] : (...args) => { calls.push([key, ...args]); return undefined }) },
+  )
+  renderFrame(ctx, {}, p, 0.75, 1920, 1080)
+  assert.ok(calls.some(c => c[0] === 'drawImage'))
+  assert.ok(calls.some(c => c[0] === 'lineTo'))
+
+  // 工程校验支持保存打开并拒绝越界三维参数
+  const validated = validateProject(JSON.parse(JSON.stringify(p)))
+  assert.equal(validated.scene3d.rotateY, 18)
+  assert.throws(() => validateProject({ ...p, scene3d: { ...p.scene3d, rotateY: 95 } }), /三维角度/)
+  assert.throws(() => validateProject({ ...p, scene3d: { ...p.scene3d, perspective: 50 } }), /透视景深/)
+  assert.throws(() => validateProject({ ...p, scene3d: { ...p.scene3d, backdrop: 'rainbow' } }), /舞台背景/)
+})
+
+test('3D motion presets and timeline 3D clips animate deterministically and lift off from flat 2D', async () => {
+  const { createScene3DClip, applyScene3DClipPreset } = await import(pathToFileURL(join(dir, 'engine.mjs')).href)
+  const p = createProject(media, mouse, [])
+
+  // 1. 零调参“立体开场”预设：0s 处于立体倾角，开场结束后平滑回正到 0° 方便阅读
+  const introScene = applyScene3DPreset(undefined, 'intro')
+  assert.equal(introScene.motion, 'intro')
+  const introStart = resolvePose3D(introScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 0, duration: 6 })
+  const introSettled = resolvePose3D(introScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 3.5, duration: 6 })
+  assert.ok(Math.abs(introStart.rotateX) > 15 && Math.abs(introStart.rotateY) > 12)
+  approximately(introSettled.rotateX, 0, 1e-6)
+  approximately(introSettled.rotateY, 0, 1e-6)
+
+  // 2. “智能运镜”与“轻柔环绕”预设：随时间平滑变化，且乱序随机跳帧 100% 确定性无状态
+  for (const presetId of ['cinema', 'orbit', 'swing']) {
+    const animated = applyScene3DPreset(undefined, presetId)
+    const poseA = resolvePose3D(animated, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 0.4, duration: 6, clicks: p.clicks })
+    const poseB = resolvePose3D(animated, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 2.1, duration: 6, clicks: p.clicks })
+    const poseARepeat = resolvePose3D(animated, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 0.4, duration: 6, clicks: p.clicks })
+    assert.ok(Math.abs(poseA.rotateY - poseB.rotateY) > 1 || Math.abs(poseA.rotateX - poseB.rotateX) > 1)
+    assert.deepEqual(poseA, poseARepeat)
+  }
+
+  // 3. 时间轴局部三维片段：基础画面保持 2D 平面（enabled: false）时，片段区间内平滑升起进入 3D，区间外退回 2D（null）
+  p.scene3d = applyScene3DPreset(undefined, 'off')
+  const clip = applyScene3DClipPreset(createScene3DClip(1.0, 2.0, 'left'), 'isometric')
+  p.scene3dClips = [clip]
+  assert.equal(resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 0.3, duration: 5, clips: p.scene3dClips }), null)
+  const midIn = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 1.2, duration: 5, clips: p.scene3dClips })
+  const holdPose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 2.0, duration: 5, clips: p.scene3dClips })
+  assert.ok(midIn && holdPose)
+  assert.ok(Math.abs(midIn.rotateX) > 1 && Math.abs(midIn.rotateX) < Math.abs(holdPose.rotateX))
+  approximately(holdPose.rotateX, 22, 2)
+  assert.equal(resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 3.5, duration: 5, clips: p.scene3dClips }), null)
+
+  // 4. 正交等轴测投影（点击三维立方体顶点）：左右对边严格平行等高（无透视近大远小），且反投影精确吻合
+  const orthoPose = resolvePose3D(
+    { ...applyScene3DPreset(undefined, 'left'), rotateX: -22, rotateY: 26, orthographic: true },
+    { x: 0.5, y: 0.5, zoom: 1 },
+    { x: 0.5, y: 0.5 },
+  )
+  assert.equal(orthoPose.orthographic, true)
+  const orthoProj = createProjector3D(orthoPose, 1920, 1080)
+  const oLT = orthoProj.projectViewport(0, 0)
+  const oLB = orthoProj.projectViewport(0, 1)
+  const oRT = orthoProj.projectViewport(1, 0)
+  const oRB = orthoProj.projectViewport(1, 1)
+  assert.equal(oLT.w, 1)
+  assert.equal(oRT.w, 1)
+  approximately(oLB.y - oLT.y, oRB.y - oRT.y, 1e-9)
+  approximately(oRT.x - oLT.x, oRB.x - oLB.x, 1e-9)
+  for (const pt of [{ u: 0.18, v: 0.27 }, { u: 0.79, v: 0.84 }]) {
+    const px = orthoProj.projectViewport(pt.u, pt.v)
+    const inv = orthoProj.unprojectPixel(px.x, px.y)
+    approximately(inv.x, pt.u, 1e-9)
+    approximately(inv.y, pt.v, 1e-9)
+  }
+
+  // 5. 录屏画面舞台位置偏移（offsetX / offsetY）：中心平移后透视与正交反投影依旧精确吻合
+  for (const orthographic of [false, true]) {
+    const shiftedPose = resolvePose3D(
+      { ...applyScene3DPreset(undefined, 'left'), offsetX: 0.24, offsetY: -0.18, orthographic },
+      { x: 0.5, y: 0.5, zoom: 1 },
+      { x: 0.5, y: 0.5 },
+    )
+    approximately(shiftedPose.offsetX, 0.24, 1e-6)
+    approximately(shiftedPose.offsetY, -0.18, 1e-6)
+    const shiftedProj = createProjector3D(shiftedPose, 1920, 1080)
+    const centerPx = shiftedProj.projectViewport(0.5, 0.5)
+    approximately(centerPx.x, 1920 * (0.5 + 0.24), 1e-6)
+    approximately(centerPx.y, 1080 * (0.5 - 0.18), 1e-6)
+    for (const pt of [{ u: 0.15, v: 0.22 }, { u: 0.5, v: 0.5 }, { u: 0.85, v: 0.78 }]) {
+      const px = shiftedProj.projectViewport(pt.u, pt.v)
+      const inv = shiftedProj.unprojectPixel(px.x, px.y)
+      approximately(inv.x, pt.u, 1e-9)
+      approximately(inv.y, pt.v, 1e-9)
+    }
+  }
+
+  // 工程校验通过且拒绝非法三维片段或位置越界
+  p.scene3d.orthographic = true
+  p.scene3d.offsetX = 0.2
+  p.scene3d.offsetY = -0.15
+  assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
+  assert.throws(() => validateProject({ ...p, scene3d: { ...p.scene3d, offsetX: 2.5 } }), /画面位置/)
+  assert.throws(() => validateProject({ ...p, scene3dClips: [{ ...clip, transitionIn: 1.5, transitionOut: 1.5 }] }), /三维过渡/)
+})
+
+test('silky 3D choreography: cross-clip continuous bridge, critically damped spring, banking roll, and custom gradient/image backdrops', async () => {
+  const {
+    createScene3DClip,
+    drawStageBackdrop,
+    frameProjector3D,
+    setLayerImage,
+    smootherstep,
+    stepCriticallyDampedSpring,
+  } = await import(pathToFileURL(join(dir, 'engine.mjs')).href)
+
+  // 1. C² smootherstep 起止一阶与二阶导数平滑趋零；临界阻尼弹簧追赶阶跃目标零超调
+  approximately(smootherstep(0), 0, 1e-12)
+  approximately(smootherstep(0.5), 0.5, 1e-12)
+  approximately(smootherstep(1), 1, 1e-12)
+  let val = 0, vel = 0
+  for (let i = 0; i < 240; i++) {
+    ;[val, vel] = stepCriticallyDampedSpring(val, vel, 10, 12, 1 / 120)
+    assert.ok(val <= 10 + 1e-9, 'critically damped spring never overshoots')
+  }
+  approximately(val, 10, 1e-5)
+
+  // 2. 跨片段连续姿态状态机：相邻与重叠片段（左倾 -> 右倾，同 rotateX=7, scale=0.84）无缝衔接，不跌回 2D 平面
+  const flatBase = applyScene3DPreset(undefined, 'off')
+  const clipLeft = { ...createScene3DClip(1.0, 2.0, 'left'), transitionIn: 0.5, transitionOut: 0.5 }
+  const clipRight = { ...createScene3DClip(3.0, 2.0, 'right'), transitionIn: 0.5, transitionOut: 0.5 }
+  const midBridge = resolvePose3D(
+    flatBase,
+    { x: 0.5, y: 0.5, zoom: 1 },
+    { x: 0.5, y: 0.5 },
+    { time: 3.0, duration: 6, clips: [clipLeft, clipRight] },
+  )
+  assert.ok(midBridge, 'adjacent 3D clips remain continuously active across the cut')
+  approximately(midBridge.rotateX, 7, 1e-4)
+  approximately(midBridge.scale, 0.84, 1e-4)
+  approximately(midBridge.rotateY, 0, 1e-4)
+  // 快速转向中段自动产生自然微倾侧（Banking Roll）与微运动模糊矢量，静止段则严格归零
+  assert.ok(Math.abs(midBridge.rotateZ) > 0.2, 'yaw sweep injects subtle banking roll')
+  assert.ok(midBridge.motionBlur && Math.abs(midBridge.motionBlur.x) > 0.001)
+  const settledRight = resolvePose3D(
+    flatBase,
+    { x: 0.5, y: 0.5, zoom: 1 },
+    { x: 0.5, y: 0.5 },
+    { time: 4.0, duration: 6, clips: [clipLeft, clipRight] },
+  )
+  approximately(settledRight.rotateZ, 0, 1e-6)
+  assert.equal(settledRight.motionBlur, undefined)
+
+  // 重叠片段在切入点无突变跳帧
+  const overlapRight = { ...createScene3DClip(2.4, 2.2, 'right'), transitionIn: 0.6, transitionOut: 0.5 }
+  const beforeCut = resolvePose3D(flatBase, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 2.395, duration: 6, clips: [clipLeft, overlapRight] })
+  const afterCut = resolvePose3D(flatBase, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }, { time: 2.405, duration: 6, clips: [clipLeft, overlapRight] })
+  assert.ok(Math.abs(afterCut.rotateY - beforeCut.rotateY) < 0.5, 'no discontinuous jump at overlapping clip boundary')
+
+  // 3. 错峰缩放回正（frameProjector3D）：镜头缩回全景时三维透视滞后柔顺恢复
+  const p = createProject(media, mouse, [])
+  p.scene3d = applyScene3DPreset(undefined, 'left')
+  p.cameras = [{ id: 'cam-1', start: 1.0, end: 2.4, x: 0.5, y: 0.5, zoom: 2.2, transitionIn: 0.35, transitionOut: 0.35, easing: 'easeInOut', origin: 'manual', enabled: true }]
+  const atZoomEnd = frameProjector3D(p, 2.4, 1920, 1080)
+  const afterSettled = frameProjector3D(p, 3.3, 1920, 1080)
+  // 2.4s 镜头刚回到 1.0× 时三维倾角仍在柔顺恢复途中，到 3.3s 完全展开到目标倾角
+  assert.ok(Math.abs(atZoomEnd.pose.rotateY) < Math.abs(afterSettled.pose.rotateY) - 1.5)
+
+  // 4. 自定义双色渐变与自定义背景图片（含模糊外扩与压暗遮罩）绘制与工程校验
+  const gradScene = {
+    ...applyScene3DPreset(undefined, 'left'),
+    backdrop: 'gradient',
+    backgroundColor: '#0f172a',
+    backgroundColorEnd: '#4338ca',
+    backgroundAngle: 120,
+  }
+  const gradPose = resolvePose3D(gradScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 })
+  const stops = []
+  const gradCtx = {
+    fillStyle: '',
+    createLinearGradient: () => ({ addColorStop: (pos, col) => stops.push([pos, col]) }),
+    fillRect() {},
+  }
+  drawStageBackdrop(gradCtx, gradPose, 1920, 1080)
+  assert.deepEqual(stops, [[0, '#0f172a'], [1, '#4338ca']])
+
+  const imgAssetId = 'wallpaper-1'
+  const fakeWallpaper = { naturalWidth: 1600, naturalHeight: 1200 }
+  setLayerImage(imgAssetId, fakeWallpaper)
+  try {
+    const imgCalls = []
+    const imgCtx = {
+      fillStyle: '',
+      filter: 'none',
+      save() {},
+      restore() { this.filter = 'none' },
+      fillRect(...args) { imgCalls.push(['fillRect', this.fillStyle, ...args]) },
+      drawImage(...args) { imgCalls.push(['drawImage', this.filter, ...args]) },
+    }
+    const imgScene = {
+      ...applyScene3DPreset(undefined, 'left'),
+      backdrop: 'image',
+      backgroundImage: imgAssetId,
+      backgroundBlur: 18,
+      backgroundDim: 0.35,
+    }
+    const imgPose = resolvePose3D(imgScene, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 })
+    drawStageBackdrop(imgCtx, imgPose, 1920, 1080, new Map([[imgAssetId, fakeWallpaper]]))
+    const drawn = imgCalls.find(c => c[0] === 'drawImage')
+    assert.ok(drawn && drawn[1].startsWith('blur('), 'applies scaled backdrop blur')
+    assert.ok(drawn[5] > 1920 && drawn[6] > 1080, 'overscans blurred cover image to prevent dark edges')
+    assert.ok(imgCalls.some(c => c[0] === 'fillRect' && String(c[1]).includes('0.350')), 'applies dim tint overlay')
+
+    p.assets = [{ id: imgAssetId, kind: 'image', name: 'aurora.png', path: 'D:/wallpapers/aurora.png', width: 1600, height: 1200 }]
+    p.scene3d = imgScene
+    assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
+    assert.throws(() => validateProject({ ...p, scene3d: { ...imgScene, backgroundAngle: 720 } }), /背景渐变/)
+    assert.throws(() => validateProject({ ...p, scene3d: { ...imgScene, backgroundBlur: 99 } }), /背景图片/)
+  } finally {
+    setLayerImage(imgAssetId, null)
+  }
+})
+
+test('showcase suite: frosted focus card, speed ramps, auto SFX WAV synthesis, light stage, 3D window frame and 3D stack outro', async () => {
+  const { expandTimedSegments, playbackSpeedAt } = await import(pathToFileURL(join(dir, 'model.mjs')).href)
+  const { drawLayerClip } = await import(pathToFileURL(join(dir, 'layers.mjs')).href)
+  const { isLightStageBackdrop, renderOutroFrame } = await import(pathToFileURL(join(dir, 'engine.mjs')).href)
+  const { collectProjectSfxEvents, buildExportSfxWavBase64 } = await import(pathToFileURL(join(dir, 'sfx.mjs')).href)
+
+  // 1. 区间变速快进：时长精确压缩且源时间 ↔ 成片时间双向映射闭合
+  const kept = keptSegments(10, undefined, [{ start: 2, end: 4 }]) // [0..2], [4..10] -> 原长 8s
+  const speeds = [
+    { id: 'sp-1', start: 5, end: 9, speed: 4, motionBlur: true, origin: 'manual', enabled: true },
+  ]
+  // [0..2]@1x (2s) + [4..5]@1x (1s) + [5..9]@4x (1s) + [9..10]@1x (1s) = 5s (+ 片尾 3s = 8s)
+  const timed = expandTimedSegments(kept, speeds)
+  assert.equal(timed.length, 4)
+  approximately(segmentsDuration(kept, speeds, 0), 5, 1e-6)
+  approximately(segmentsDuration(kept, speeds, 3), 8, 1e-6)
+  assert.equal(playbackSpeedAt(6.5, speeds).speed, 4)
+  for (const srcT of [0.4, 1.8, 4.5, 5.4, 7.8, 9.6]) {
+    const outT = sourceToOutputTime(kept, srcT, speeds)
+    const backT = outputToSourceTime(kept, outT, speeds)
+    approximately(backT, srcT, 1e-6)
+  }
+
+  // 2. 亮色冰蓝舞台预设 + 3D 窗口顶栏套壳 + 3D 卡片散落汇聚片尾
+  const p = createProject(media, mouse, [
+    { key: 'KeyA', is_down: true, timestamp_ms: 600 },
+    { key: 'KeyA', is_down: false, timestamp_ms: 680 },
+    { key: 'KeyB', is_down: true, timestamp_ms: 950 },
+    { key: 'KeyB', is_down: false, timestamp_ms: 1020 },
+  ])
+  p.scene3d = {
+    ...applyScene3DPreset(undefined, 'left'),
+    backdrop: 'ice',
+    windowFrame: 'macos-light',
+  }
+  const icePose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 })
+  assert.equal(isLightStageBackdrop(icePose), true)
+  assert.equal(icePose.windowFrame, 'macos-light')
+
+  p.outroCard = {
+    enabled: true,
+    style: 'stack',
+    duration: 3,
+    badge: 'Skill',
+    title: '国创赛网评材料诊断',
+    subtitle: '理清项目事实，让修改有依据',
+  }
+  const outroCalls = []
+  const recorder = new Proxy(
+    {
+      canvas: { width: 1920, height: 1080 },
+      measureText: text => ({ width: text.length * 22 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    },
+    { get: (target, key) => (key in target ? target[key] : (...args) => { outroCalls.push([key, ...args]); return undefined }) },
+  )
+  renderOutroFrame(recorder, p, 0.25, 1920, 1080)
+  renderOutroFrame(recorder, p, 0.9, 1920, 1080)
+  assert.ok(outroCalls.some(c => c[0] === 'fillText' && c[1] === 'Skill'))
+  assert.ok(outroCalls.some(c => c[0] === 'fillText' && c[1] === '国创赛网评材料诊断'))
+  assert.ok(outroCalls.some(c => c[0] === 'fillText' && c[1] === '理清项目事实，让修改有依据'))
+
+  // 3. 毛玻璃景深浮卡标注（shape === 'card'）
+  const cardCalls = []
+  const cardCtx = new Proxy(
+    { measureText: () => ({ width: 20 }) },
+    { get: (target, key) => (key in target ? target[key] : (...args) => { cardCalls.push([key, ...args]); return undefined }) },
+  )
+  const cardClip = {
+    id: 'card-1',
+    start: 0.5,
+    end: 2.5,
+    x: 0.5,
+    y: 0.72,
+    width: 0.6,
+    height: 0.16,
+    kind: 'shape',
+    shape: 'card',
+    zoom: 1.32,
+    blur: 20,
+    radius: 26,
+    text: '',
+    color: '#ffffff',
+    fontSize: 36,
+    origin: 'manual',
+    enabled: true,
+  }
+  const cardBounds = drawLayerClip(cardCtx, cardClip, {
+    width: 1920,
+    height: 1080,
+    zoom: 1,
+    time: 1.2,
+    display: pt => ({ x: pt.x * 1920, y: pt.y * 1080 }),
+  })
+  assert.ok(cardBounds && cardBounds.width > 1000)
+  assert.ok(cardCalls.some(c => c[0] === 'roundRect'))
+
+  // 4. 键鼠与运镜自动配音效（过滤掉被剪除区间的按键，输出合法 16-bit PCM RIFF WAV）
+  p.sfx = { enabled: true, typing: true, clicks: true, whoosh: true, volume: 0.7 }
+  p.speedClips = [{ id: 'sp-a', start: 2.0, end: 3.6, speed: 3, motionBlur: true, origin: 'manual', enabled: true }]
+  p.cutTransition = 'slide'
+  p.annotations.push(cardClip)
+  const sfxEvents = collectProjectSfxEvents(p)
+  assert.ok(sfxEvents.some(e => e.kind === 'key'), 'synthesizes typing events')
+  assert.ok(sfxEvents.some(e => e.kind === 'click-left'), 'synthesizes mouse click events')
+  assert.ok(sfxEvents.some(e => e.kind === 'whoosh'), 'synthesizes camera/speed/outro whoosh events')
+
+  const wavB64 = buildExportSfxWavBase64(p, 5.5)
+  assert.ok(wavB64 && wavB64.length > 200)
+  const wavBytes = Buffer.from(wavB64, 'base64')
+  assert.equal(wavBytes.subarray(0, 4).toString('ascii'), 'RIFF')
+  assert.equal(wavBytes.subarray(8, 12).toString('ascii'), 'WAVE')
+  let peak = 0
+  for (let offset = 44; offset + 1 < wavBytes.length; offset += 2) {
+    peak = Math.max(peak, Math.abs(wavBytes.readInt16LE(offset)))
+  }
+  assert.ok(peak > 1500, 'synthesized WAV contains audible non-zero foley transients')
+
+  // 5. 全部新字段均通过工程校验且越界报错清晰
+  assert.doesNotThrow(() => validateProject(JSON.parse(JSON.stringify(p))))
+  assert.throws(() => validateProject({ ...p, speedClips: [{ ...p.speedClips[0], speed: 99 }] }), /倍速/)
+  assert.throws(() => validateProject({ ...p, cutTransition: 'starwipe' }), /剪切转场/)
+  assert.throws(() => validateProject({ ...p, sfx: { ...p.sfx, volume: 9 } }), /自动音效/)
+  assert.throws(() => validateProject({ ...p, outroCard: { ...p.outroCard, duration: 50 } }), /片尾品牌卡/)
+})
+
+test('editor canvas size presets, aspect-preserving content rect, 2D/3D portrait coordinate inverse and validation', () => {
+  const p = createProject(media, mouse, [])
+  assert.deepEqual(resolveCanvasDimensions(p), {
+    width: 1920,
+    height: 1080,
+    aspect: 1920 / 1080,
+    isCustomAspect: false,
+    fit: 'contain',
+  })
+
+  // 16:9 源视频放进 9:16 竖屏画布：contain 居中不拉伸，cover 铺满不拉伸
+  const containRect = computeVideoContentRect(1080, 1920, 16 / 9, 'contain')
+  approximately(containRect.w, 1080, 1e-6)
+  approximately(containRect.h, 607.5, 1e-6)
+  approximately(containRect.x, 0, 1e-6)
+  approximately(containRect.y, (1920 - 607.5) / 2, 1e-6)
+
+  const coverRect = computeVideoContentRect(1080, 1920, 16 / 9, 'cover')
+  approximately(coverRect.h, 1920, 1e-6)
+  approximately(coverRect.w, 1920 * (16 / 9), 1e-6)
+  assert.ok(coverRect.x < 0)
+  approximately(coverRect.y, 0, 1e-6)
+
+  // 2D 平面竖屏坐标正反变换严格闭合，且 renderFrame 按等比矩形绘制而非铺满拉伸
+  p.canvas = { preset: '9:16', width: 1080, height: 1920, fit: 'contain' }
+  assert.equal(resolveCanvasDimensions(p).isCustomAspect, true)
+  const pt = { x: 0.25, y: 0.75 }
+  const disp2d = sourceToDisplayNormalized(p, 0, pt)
+  const back2d = displayToSourceNormalized(p, 0, disp2d)
+  approximately(back2d.x, pt.x, 1e-6)
+  approximately(back2d.y, pt.y, 1e-6)
+
+  const draws = []
+  const grad = { addColorStop() {} }
+  const stubCtx = new Proxy(
+    { canvas: { width: 1080, height: 1920 }, measureText: () => ({ width: 10 }), createLinearGradient: () => grad, createRadialGradient: () => grad },
+    { get: (target, key) => (key in target ? target[key] : (...args) => { if (key === 'drawImage') draws.push(args); return undefined }) },
+  )
+  renderFrame(stubCtx, {}, p, 0, 1080, 1920)
+  assert.equal(draws.length, 1)
+  const [, , , , , dx, dy, dw, dh] = draws[0]
+  approximately(dx, 0, 1e-6)
+  approximately(dy, (1920 - 607.5) / 2, 1e-6)
+  approximately(dw, 1080, 1e-6)
+  approximately(dh, 607.5, 1e-6)
+
+  // 3D 舞台在竖屏画布中也保持 16:9 录屏比例且射线-平面反解严格闭合
+  p.scene3d = applyScene3DPreset(p.scene3d, 'left')
+  const disp3d = sourceToDisplayNormalized(p, 0, pt)
+  const back3d = displayToSourceNormalized(p, 0, disp3d)
+  approximately(back3d.x, pt.x, 1e-5)
+  approximately(back3d.y, pt.y, 1e-5)
+
+  const pose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 })
+  const proj = createProjector3D(pose, 1080, 1920, 16 / 9, 'contain')
+  approximately(proj.quadW / proj.quadH, 16 / 9, 1e-6)
+
+  // 工程校验支持 canvas 字段并拦截非法预设/尺寸/适配模式
+  assert.doesNotThrow(() => validateProject(p))
+  assert.throws(() => validateProject({ ...p, canvas: { preset: 'bad', width: 1080, height: 1920 } }), /画布尺寸/)
+  assert.throws(() => validateProject({ ...p, canvas: { preset: 'custom', width: 100, height: 1920 } }), /画布尺寸/)
+  assert.throws(() => validateProject({ ...p, canvas: { preset: '9:16', width: 1080, height: 1920, fit: 'stretch' } }), /画布适配/)
 })

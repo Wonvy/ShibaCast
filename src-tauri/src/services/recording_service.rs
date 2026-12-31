@@ -278,7 +278,7 @@ impl RecordingService {
         else if !matches!(output.extension().and_then(|x| x.to_str()), Some("mkv") | Some("mp4")) { output.set_extension("mp4"); }
         if let Some(parent) = output.parent() { std::fs::create_dir_all(parent)?; }
         let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
-        cmd.args(["-y", "-hide_banner", "-loglevel", "info", "-stats_period", "0.05", "-progress", "pipe:1"]);
+        cmd.args(["-y", "-hide_banner", "-loglevel", "info", "-stats_period", "0.2", "-progress", "pipe:1"]);
         #[cfg(target_os = "windows")]
         {
             cmd.args(["-f", "gdigrab", "-framerate", &fps.to_string(), "-draw_mouse", if record_mouse { "0" } else if show_cursor { "1" } else { "0" }]);
@@ -304,7 +304,12 @@ impl RecordingService {
         };
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         { let _ = (&mode, show_cursor); return Err(crate::tr!("此录屏后端目前支持 Windows 和 macOS", "Screen recording is currently supported on Windows and macOS").into()); }
-        cmd.args(["-an", "-vf", &format!("{crop}scale={width}:{height}:flags=lanczos,setsar=1"), "-r", &fps.to_string()]);
+        let vf = if !cfg!(target_os = "macos") && crop.is_empty() && width == rect.width && height == rect.height {
+            "setsar=1".to_string()
+        } else {
+            format!("{crop}scale={width}:{height}:flags=bicubic,setsar=1")
+        };
+        cmd.args(["-an", "-vf", &vf, "-r", &fps.to_string()]);
         let crf = match quality.unwrap_or("high") { "highest" => "16", "high" => "20", "medium" => "23", "low" => "26", _ => "30" };
         if lossless { cmd.args(["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"]); }
         else if vp9 { cmd.args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-crf", crf, "-b:v", "0", "-pix_fmt", "yuv420p"]); }

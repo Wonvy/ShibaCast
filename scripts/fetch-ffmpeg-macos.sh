@@ -34,6 +34,5 @@ fetch() {
 }
 
 fetch ffmpeg "$SHA_FFMPEG"
-fetch ffprobe "$SHA_FFPROBE"
 "$DEST/ffmpeg" -hide_banner -version | head -1
 echo "已安装到 $DEST"

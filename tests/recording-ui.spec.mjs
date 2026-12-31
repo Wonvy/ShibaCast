@@ -11,6 +11,7 @@ async function launchPanel(page, initiallyRecording = false) {
     let nextCallback = 0
     const mock = window.__recordingMock = { recording: initiallyRecording, startCalls: 0, stopCalls: 0,
       rects: [], statusCalls: 0, failNextStart: false, holdStart: false, releaseStart: null, requests: [], cameraCalls: [],
+      liveCalls: [],
       // 模拟后端发来的事件
       emit(event, payload) { callbacks.get(listeners.get(event))?.({ event, payload, id: 0 }) } }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
@@ -44,6 +45,10 @@ async function launchPanel(page, initiallyRecording = false) {
         if (command === 'get_setup_status') return { platform: 'windows', tools: [], permissions: [], audio: { system: true, microphone: true }, ready: true }
         if (command === 'camera_window_show') { mock.cameraCalls.push({ size: args.size, shape: args.shape }); return null }
         if (command === 'camera_window_hide') { mock.cameraCalls.push('hide'); return null }
+        if (['start_listening', 'stop_listening', 'pause_listening', 'resume_listening', 'overlay_show', 'overlay_hide', 'screencast_keys_show', 'screencast_keys_hide'].includes(command)) {
+          mock.liveCalls.push(command)
+          return null
+        }
         if (['log_frontend', 'open_folder', 'resolve_output_folder'].includes(command)) return null
         throw new Error(`未处理的测试命令 ${command}`)
       },
@@ -86,6 +91,7 @@ test('two start clicks produce one request and successful stop restores start', 
 
 test('failed start returns to retry and highest quality stays H264 MP4', async ({ page }) => {
   const { errors } = await launchPanel(page)
+  await page.locator('.fine-tune-details summary').click()
   await page.locator('.option-field').filter({ hasText: '清晰度' }).locator('select').selectOption('highest')
   await page.evaluate(() => { window.__recordingMock.failNextStart = true })
   await page.getByRole('button', { name: '开始录制', exact: true }).click()
@@ -154,7 +160,7 @@ test('selector window is shaped to the border ring and toolbar so a lost transpa
     localStorage.setItem('region_selector_mode', 'region'); localStorage.setItem('recording_countdown', '0')
     // 测试跑在 macOS 的浏览器里：强制打开这个只在 Windows 上默认启用的功能
     localStorage.setItem('region_selector_shaped', '1')
-    const mock = window.__selectorMock = { shapes: [], rect: null }
+    const mock = window.__selectorMock = { shapes: [], toolbarRects: [], hitRects: [], rect: null }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
@@ -163,7 +169,12 @@ test('selector window is shaped to the border ring and toolbar so a lost transpa
         if (command === 'get_windows') return []
         if (command === 'get_recording_status') return { recording: false, paused: false }
         if (command === 'region_selected') { mock.rect = args.rect; return null }
-        if (command === 'set_region_selector_shape') { mock.shapes.push(args.rects); return null }
+        if (command === 'set_region_selector_shape') {
+          mock.shapes.push(args.rects)
+          mock.toolbarRects.push(args.toolbarRects || [])
+          mock.hitRects.push(args.hitRects || [])
+          return null
+        }
         if (command.includes('scale_factor')) return 1
         if (command.includes('position')) return { x: 0, y: 0 }
         return null
@@ -173,15 +184,23 @@ test('selector window is shaped to the border ring and toolbar so a lost transpa
   await page.goto('/region-selector.html')
   await expect(page.locator('.selection-toolbar')).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__selectorMock.shapes.at(-1)?.length || 0)).toBeGreaterThanOrEqual(5)
-  const { rects, toolbar, selection, viewport } = await page.evaluate(() => {
+  const { rects, toolbarRects, toolbar, selection, viewport } = await page.evaluate(() => {
     const box = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
-    return { rects: window.__selectorMock.shapes.at(-1), toolbar: box('.selection-toolbar'), selection: box('.selection-rect'), viewport: { w: innerWidth, h: innerHeight } }
+    return {
+      rects: window.__selectorMock.shapes.at(-1),
+      toolbarRects: window.__selectorMock.toolbarRects.at(-1),
+      toolbar: box('.selection-toolbar'),
+      selection: box('.selection-rect'),
+      viewport: { w: innerWidth, h: innerHeight },
+    }
   })
   const scale = await page.evaluate(() => devicePixelRatio)
   const covers = (px, py) => rects.some(([x, y, w, h]) => px * scale >= x && px * scale < x + w && py * scale >= y && py * scale < y + h)
-  // 工具栏四角和选区边框上的点都在窗口形状之内
+  const toolbarCovers = (px, py) => toolbarRects.some(([x, y, w, h]) => px * scale >= x && px * scale < x + w && py * scale >= y && py * scale < y + h)
+  // 工具栏四角和中心都在窗口形状与点击穿透豁免热区之内
   expect(covers(toolbar.x + 1, toolbar.y + 1)).toBe(true)
   expect(covers(toolbar.x + toolbar.w - 1, toolbar.y + toolbar.h - 1)).toBe(true)
+  expect(toolbarCovers(toolbar.x + toolbar.w / 2, toolbar.y + toolbar.h / 2)).toBe(true)
   expect(covers(selection.x, selection.y + selection.h / 2)).toBe(true)
   expect(covers(selection.x + selection.w / 2, selection.y + selection.h)).toBe(true)
   // 保留的面积只占窗口的一小部分：即使全部发白，也盖不住桌面
@@ -193,38 +212,57 @@ test('camera window menu and Ctrl+wheel events change shape and size, and closin
   const { errors } = await launchPanel(page)
   const calls = () => page.evaluate(() => window.__recordingMock.cameraCalls)
   const emit = (action, value) => page.evaluate(([action, value]) => window.__recordingMock.emit('camera-menu', { action, value }), [action, value])
-  await page.getByRole('radio', { name: '圆形', exact: true }).click()
+  const cameraToggle = page.getByRole('button', { name: '摄像头', exact: true })
+  await expect(cameraToggle).toHaveAttribute('aria-pressed', 'false')
+  await cameraToggle.click()
+  await expect(cameraToggle).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(calls).toContainEqual({ size: 240, shape: 'circle' })
   // 小窗右键菜单：改成圆角
   await emit('shape', 'rounded')
   await expect.poll(calls).toContainEqual({ size: 240, shape: 'rounded' })
   await expect(page.getByRole('radio', { name: '圆角', exact: true })).toHaveAttribute('aria-checked', 'true')
-  // Ctrl + 滚轮：任意大小，下拉框里显示成自定义大小并记住
+  // Ctrl + 滚轮：任意大小，自动同步到摄像头窗口并记住在本机
   await emit('size', '272')
   await expect.poll(calls).toContainEqual({ size: 272, shape: 'rounded' })
-  await expect(page.getByLabel('摄像头画面大小')).toHaveValue('272')
   expect(await page.evaluate(() => localStorage.getItem('camera_size'))).toBe('272')
   // 超出范围的大小不接受
   await emit('size', '5000')
-  await expect(page.getByLabel('摄像头画面大小')).toHaveValue('272')
+  expect(await page.evaluate(() => localStorage.getItem('camera_size'))).toBe('272')
   // 菜单里的“关闭摄像头”
   await emit('close', '')
   await expect.poll(async () => (await calls()).at(-1)).toBe('hide')
-  await expect(page.getByRole('radio', { name: '关闭', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(cameraToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('radio', { name: '圆角', exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
-test('main window has a fixed status bar that can be dragged taller, and the recording tab no longer lists recent recordings', async ({ page }) => {
+test('main window has bottom navigation, a draggable status bar, mode tabs in content area, bottom CTA, and collapsed parameter groups', async ({ page }) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.setViewportSize({ width: 620, height: 840 })
   await page.goto('/tests/harness/screenshots.html?view=recording')
+  // 三大主导航（录制 / 视频库 / 设置）贴在窗口最底部
+  const bottomNav = page.locator('.tabs-footer')
+  await expect(bottomNav).toBeVisible()
+  const navBox = await bottomNav.boundingBox()
+  expect(Math.round(navBox.y + navBox.height)).toBe(840)
+  // 录屏模式 / 直播模式在内容区顶部，不在标题栏中
+  await expect(page.locator('header .work-mode-switch')).toHaveCount(0)
+  await expect(page.locator('.recording-panel .mode-header .work-mode-switch')).toBeVisible()
+  // 开始录制停靠在录制页底部，次要参数分组默认折叠
+  const startBox = await page.getByRole('button', { name: '开始录制', exact: true }).boundingBox()
+  const modeBox = await page.locator('.recording-panel .mode-header').boundingBox()
+  expect(startBox.y).toBeGreaterThan(modeBox.y + 200)
+  const groups = page.locator('.recording-panel details.param-group')
+  await expect(groups).toHaveCount(2)
+  await expect(groups.nth(0)).not.toHaveAttribute('open', '')
+  await expect(groups.nth(1)).not.toHaveAttribute('open', '')
+  // 状态栏位于底部导航上方，可向上拖动展开
   const bar = page.locator('.status-bar')
   await expect(bar).toBeVisible()
   await expect(bar.getByRole('status')).toHaveText('就绪')
-  // 状态栏贴在窗口最底部
   const collapsed = await bar.boundingBox()
-  expect(Math.round(collapsed.y + collapsed.height)).toBe(840)
+  expect(Math.round(collapsed.y + collapsed.height)).toBe(Math.round(navBox.y))
   expect(collapsed.height).toBeLessThan(40)
   // 录制页底部不再有“最近录制”
   await expect(page.getByText('最近录制')).toHaveCount(0)
@@ -234,7 +272,7 @@ test('main window has a fixed status bar that can be dragged taller, and the rec
   await page.mouse.down(); await page.mouse.move(handle.x + 200, handle.y - 140, { steps: 5 }); await page.mouse.up()
   const expanded = await bar.boundingBox()
   expect(expanded.height).toBeGreaterThan(150)
-  expect(Math.round(expanded.y + expanded.height)).toBe(840)
+  expect(Math.round(expanded.y + expanded.height)).toBe(Math.round(navBox.y))
   await expect(page.getByRole('list', { name: '之前的提示' })).toBeVisible()
   expect(Number(await page.evaluate(() => localStorage.getItem('main_statusbar_height')))).toBeGreaterThan(150)
   // 最高不超过窗口的一半
@@ -323,5 +361,136 @@ test('checking for updates downloads and installs a new version automatically, w
   await expect(page.getByRole('button', { name: '检查更新', exact: true })).toBeDisabled()
   await page.locator('.update-box').scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('update-progress.png') })
+  expect(errors).toEqual([])
+})
+
+test('dual workspace modes: Live Mode shows real-time shortcut/mouse HUDs and supports simultaneous recording, while Record Mode suspends live HUDs', async ({ page }) => {
+  const { errors } = await launchPanel(page)
+  const recordTab = page.getByRole('tab', { name: '录屏模式', exact: true })
+  const liveTab = page.getByRole('tab', { name: '直播模式', exact: true })
+  await expect(recordTab).toHaveAttribute('aria-selected', 'true')
+
+  // 切换到直播模式：底部主按钮即为“开启直播显示”，一键开启桌面实时快捷键与鼠标信息浮窗（不录屏）
+  await liveTab.click()
+  await expect(liveTab).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: '开启直播显示', exact: true }).click()
+  await expect(page.getByText('直播显示已开启')).toBeVisible()
+  const callsAfterLive = await page.evaluate(() => window.__recordingMock.liveCalls)
+  expect(callsAfterLive).toEqual(expect.arrayContaining(['start_listening', 'overlay_show', 'screencast_keys_show']))
+
+  // 直播模式下“同步录屏”默认折叠，展开后支持“直播同步录屏”且不会关闭正在运行的直播浮窗
+  await page.locator('.sync-record-toggle').click()
+  await page.getByRole('button', { name: '直播同步录屏', exact: true }).click()
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  await page.locator('.stop-btn').click()
+
+  // 切回纯净录屏模式时自动结束并收起桌面直播浮窗，防止污染后期原片
+  await recordTab.click()
+  await expect.poll(() => page.evaluate(() => window.__recordingMock.liveCalls)).toEqual(
+    expect.arrayContaining(['stop_listening', 'overlay_hide', 'screencast_keys_hide']),
+  )
+  expect(errors).toEqual([])
+})
+
+test('window dropdown shows application icons and region selector displays prominent green frame with app icon dropdown', async ({ page }) => {
+  const png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+  // 1. 主面板“窗口”模式下的程序下拉列表显示程序图标并支持选择
+  await page.addInitScript(icon => {
+    localStorage.setItem('recording_countdown', '0')
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' } },
+      transformCallback: () => 1,
+      unregisterCallback() {},
+      async invoke(command) {
+        if (command === 'get_recording_status') return { recording: false, paused: false, output_path: null, capture_rect: null, busy: false }
+        if (command === 'get_screens') return [{ id: 1, name: 'Primary', x: 0, y: 0, width: 1920, height: 1080, is_primary: true }]
+        if (command === 'get_windows') return [
+          { id: '101', title: 'Visual Studio Code', rect: { x: 0, y: 0, width: 1280, height: 800 }, is_minimized: false, is_maximized: false, is_visible: true, process_name: 'Code.exe', icon },
+          { id: '102', title: 'Google Chrome', rect: { x: 100, y: 100, width: 1200, height: 760 }, is_minimized: false, is_maximized: false, is_visible: true, process_name: 'chrome.exe', icon },
+        ]
+        if (command === 'get_setup_status') return { platform: 'windows', tools: [], permissions: [], audio: { system: true, microphone: true }, ready: true }
+        return null
+      },
+    }
+  }, png1x1)
+  await page.goto('/tests/harness/recording-panel.html')
+  await page.getByRole('radio', { name: '窗口', exact: true }).click()
+  const trigger = page.locator('.window-select-trigger')
+  await expect(trigger).toBeVisible()
+  await trigger.click()
+  const options = page.locator('.window-dropdown-option')
+  await expect(options).toHaveCount(2)
+  await expect(options.first().locator('img.win-app-icon')).toBeVisible()
+  await options.first().click()
+  await expect(trigger.locator('img.win-app-icon')).toBeVisible()
+  await expect(trigger).toContainText('Visual Studio Code')
+
+  // 2. 区域选框使用醒目绿色边框，悬浮工具栏程序下拉按钮美化且显示应用图标
+  await page.addInitScript(icon => {
+    localStorage.setItem('region_selector_mode', 'region')
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'region-selector' } },
+      transformCallback: () => 1,
+      unregisterCallback() {},
+      async invoke(command) {
+        if (command === 'get_screens') return [{ id: 1, x: 0, y: 0, width: 1920, height: 1080, is_primary: true, name: 'Primary' }]
+        if (command === 'get_apps') return [
+          { name: 'Visual Studio Code', icon, window_count: 2, windows: [{ id: '101', title: 'VS Code', rect: { x: 80, y: 60, width: 1000, height: 700 }, is_minimized: false, is_maximized: false, is_visible: true }] },
+        ]
+        if (command === 'get_recording_status') return { recording: false, paused: false }
+        if (command.includes('scale_factor')) return 1
+        if (command.includes('position')) return { x: 0, y: 0 }
+        return null
+      },
+    }
+  }, png1x1)
+  await page.goto('/region-selector.html')
+  const rect = page.locator('.selection-rect')
+  await expect(rect).toBeVisible()
+  expect(await rect.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgb(34, 197, 94)')
+  const appTrigger = page.locator('.app-dropdown-trigger')
+  await expect(appTrigger).toBeVisible()
+  await appTrigger.click()
+  const appOpt = page.locator('.app-option').first()
+  await expect(appOpt.locator('img.app-icon')).toBeVisible()
+  await appOpt.click()
+  await expect(appTrigger.locator('img.app-icon')).toBeVisible()
+  await expect(appTrigger).toContainText('Visual Studio Code')
+})
+
+test('stopping a recording jumps to the library and selects the newly recorded video', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    localStorage.setItem('recording_countdown', '0')
+    localStorage.setItem('recording_after', 'stay')
+  })
+  await page.goto('/')
+  await expect(page.locator('.recording-panel')).toBeVisible()
+
+  // 1. 从录制页开始并停止录制 -> 自动跳转到视频库并选中新录制的视频
+  await page.getByRole('button', { name: '开始录制', exact: true }).click()
+  await expect(page.locator('.stop-btn')).toBeVisible()
+  await page.locator('.stop-btn').click()
+
+  await expect(page.locator('.video-list')).toBeVisible()
+  const selectedCard = page.locator('.video-card.selected, .video-list-item.selected')
+  await expect(selectedCard).toHaveCount(1)
+  await expect(selectedCard).toHaveAttribute('aria-selected', 'true')
+  await expect(selectedCard).toContainText(/recording_\d+\.mp4/)
+  await expect(selectedCard.locator('input[type="checkbox"]')).toBeChecked()
+  await expect(page.locator('.selection-bar')).toContainText('已选 1 个')
+  await expect(page.locator('.selection-bar')).toContainText('编辑 / 播放')
+
+  // 2. 手动切回录制页后再切到视频库，不会重复残留旧的自动选中状态
+  await page.locator('.tab-button').filter({ hasText: '录制' }).click()
+  await expect(page.locator('.recording-panel')).toBeVisible()
+  await page.locator('.tab-button').filter({ hasText: '视频库' }).click()
+  await expect(page.locator('.video-list')).toBeVisible()
+  await expect(page.locator('.video-card.selected, .video-list-item.selected')).toHaveCount(0)
+
   expect(errors).toEqual([])
 })

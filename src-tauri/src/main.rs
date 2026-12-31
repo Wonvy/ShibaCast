@@ -25,9 +25,11 @@ fn main() {
         }
     }
 
-    tauri::Builder::default()
+    let is_smoke_test = std::env::args().any(|arg| arg.starts_with("--smoke-test="));
+    let mut builder = tauri::Builder::default();
+    if !is_smoke_test {
         // Register first so duplicate launches exit before recorder/hooks initialize.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Return from WM_COPYDATA immediately; window operations can send
             // messages back to the launching process and must not run in its callback.
             let handle = app.clone();
@@ -38,13 +40,19 @@ fn main() {
                     let _ = window.set_focus();
                 }
             });
-        }))
+        }));
+    }
+
+    if !is_smoke_test {
+        builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    }
+
+    builder
         // 预先管理一个“占位”的 SessionService，避免前端在 mounted 过早 invoke 导致
         // `state not managed`（setup() 还没跑完时，State 注入会失败）。
         // setup() 里会把 None 填充为 Some(SessionService)。
         .manage(Mutex::new(None::<SessionService>))
         .manage(commands::editor::EditorExportState::default())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -193,21 +201,28 @@ fn main() {
                 app.manage(Arc::new(crate::platform::screen_capture::DxgiCaptureState::new()));
             }
             
-            // 设置系统托盘
-            setup_system_tray(app)?;
+            // 设置系统托盘（无感自检模式下不注册托盘图标，避免与已运行实例闪烁冲突）
+            if !std::env::args().any(|arg| arg.starts_with("--smoke-test=")) {
+                setup_system_tray(app)?;
+            }
             
             // 设置窗口事件监听
             setup_window_handlers(app)?;
             
-            // 设置主窗口在主屏幕居中（窗口初始为隐藏，设置位置后显示）
-            if let Some(main_window) = app.get_webview_window("main") {
-                // 设置居中位置
-                if let Err(e) = center_main_window_internal(app.handle()) {
-                    log::warn!("设置窗口居中位置失败: {}", e);
-                }
-                // Positioning failure must never leave the recording controls hidden.
-                if let Err(e) = main_window.show() {
-                    log::warn!("显示窗口失败: {}", e);
+            let smoke_test_out = std::env::args()
+                .find_map(|arg| arg.strip_prefix("--smoke-test=").map(str::to_string));
+
+            // 设置主窗口在主屏幕居中（窗口初始为隐藏，设置位置后显示；自动化冒烟测试时不弹窗打扰桌面）
+            if smoke_test_out.is_none() {
+                if let Some(main_window) = app.get_webview_window("main") {
+                    // 设置居中位置
+                    if let Err(e) = center_main_window_internal(app.handle()) {
+                        log::warn!("设置窗口居中位置失败: {}", e);
+                    }
+                    // Positioning failure must never leave the recording controls hidden.
+                    if let Err(e) = main_window.show() {
+                        log::warn!("显示窗口失败: {}", e);
+                    }
                 }
             }
             
@@ -240,6 +255,48 @@ fn main() {
                         Err(error) => eprintln!("{error}"),
                     }
                     handle.exit(0);
+                });
+            }
+
+            // 命令行参数 --smoke-test=<json_path>：无感自检发布程序（版本、内置 FFmpeg、预设库、在线更新接口）并写出 JSON 报告后退出
+            if let Some(out_path) = smoke_test_out {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let version = handle.package_info().version.to_string();
+                    let setup = commands::system::get_setup_status(handle.clone()).await;
+                    let presets_count = core::preset::loader::list_presets(Some(&handle))
+                        .map(|list| list.len())
+                        .unwrap_or(0);
+                    let update_supported = commands::update::update_supported(handle.clone());
+                    let update_check = match commands::update::update_check(handle.clone()).await {
+                        Ok(info) => serde_json::json!({ "ok": true, "update": info }),
+                        Err(err) => serde_json::json!({ "ok": false, "error": err }),
+                    };
+                    let windows: Vec<String> = {
+                        let mut keys: Vec<String> = handle.webview_windows().into_keys().collect();
+                        keys.sort();
+                        keys
+                    };
+                    let report = serde_json::json!({
+                        "version": version,
+                        "releaseBuild": !cfg!(debug_assertions),
+                        "setup": setup.ok(),
+                        "presetsCount": presets_count,
+                        "updateSupported": update_supported,
+                        "updateCheck": update_check,
+                        "windows": windows,
+                    });
+                    let exit_code = match std::fs::write(
+                        &out_path,
+                        serde_json::to_string_pretty(&report).unwrap_or_default(),
+                    ) {
+                        Ok(()) => 0,
+                        Err(err) => {
+                            eprintln!("写入自检报告失败: {err}");
+                            1
+                        }
+                    };
+                    handle.exit(exit_code);
                 });
             }
 
@@ -633,6 +690,7 @@ struct RecordingElapsedEvent { recording: bool, paused: bool, seconds: u64 }
 #[derive(Default)]
 struct RecordingClock { recording: bool, paused: bool, elapsed: std::time::Duration, shown_seconds: u64 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn format_elapsed(seconds: u64) -> String {
     if seconds >= 3600 { format!("{}:{:02}:{:02}", seconds / 3600, seconds % 3600 / 60, seconds % 60) }
     else { format!("{}:{:02}", seconds / 60, seconds % 60) }

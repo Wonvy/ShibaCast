@@ -3,14 +3,14 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { hasLayerImage, sampleFrame, setLayerImage } from '@/shared/editor/engine'
+import { displayToSourceNormalized, frameProjector3D, hasLayerImage, sampleFrame, setLayerImage, sourceToDisplayNormalized } from '@/shared/editor/engine'
 import { drawLayerClip, textFont, type LayerBounds } from '@/shared/editor/layers'
-import { allAnnotations, clamp, findAnnotation, makeId, type AnnotationClip, type EditorProject, type PathNode, type Point, type ProjectAsset, type ShapeType } from '@/shared/editor/model'
+import { allAnnotations, clamp, computeVideoContentRect, findAnnotation, makeId, type AnnotationClip, type EditorProject, type PathNode, type Point, type ProjectAsset, type ShapeType } from '@/shared/editor/model'
 import type { LayerPreset } from './presets'
 
 /** 预览区里可以拖出来的形状工具。 */
-export type ShapeTool = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'blur' | 'mosaic'
-export const SHAPE_TOOLS: ShapeTool[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'blur', 'mosaic']
+export type ShapeTool = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'card' | 'blur' | 'mosaic'
+export const SHAPE_TOOLS: ShapeTool[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'card', 'blur', 'mosaic']
 export const isShapeTool = (tool: string): tool is ShapeTool => (SHAPE_TOOLS as string[]).includes(tool)
 /** 对齐方式：前六个是对齐，后两个是等距分布。 */
 export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace'
@@ -23,6 +23,7 @@ const SHAPE_DEFAULTS: Record<ShapeTool, Partial<AnnotationClip>> = {
   arrow: { color: '#ff5d5d', stroke: '#ff5d5d', strokeWidth: 8 },
   highlight: { color: '#ffd43b', strokeWidth: 5, radius: 14 },
   spotlight: { color: '#000000', fill: '#000000', fillOpacity: 0.62, radius: 12 },
+  card: { radius: 26, zoom: 1.28, blur: 18, fill: '#e2e8f0', fillOpacity: 0.14, animation: { in: 'fade', out: 'fade', duration: 0.28 } },
   blur: { strokeWidth: 16 },
   mosaic: { strokeWidth: 16 },
 }
@@ -56,9 +57,9 @@ export interface LayerEditingContext {
 export function useLayerEditing(context: LayerEditingContext) {
   const { project, exporting } = context
   const camera = () => project.value ? sampleFrame(project.value, context.presentedTime.value).camera : { x: 0.5, y: 0.5, zoom: 1 }
-  /** 画面上的位置（0–1）换算成录屏里的位置，和反过来。 */
-  const toSource = (point: Point): Point => { const c = camera(); return { x: c.x + (point.x - 0.5) / c.zoom, y: c.y + (point.y - 0.5) / c.zoom } }
-  const toDisplay = (point: Point): Point => { const c = camera(); return { x: (point.x - c.x) * c.zoom + 0.5, y: (point.y - c.y) * c.zoom + 0.5 } }
+  /** 画面上的位置（0–1）换算成录屏里的位置，和反过来（含镜头缩放与三维透视）。 */
+  const toSource = (point: Point): Point => project.value ? displayToSourceNormalized(project.value, context.presentedTime.value, point) : point
+  const toDisplay = (point: Point): Point => project.value ? sourceToDisplayNormalized(project.value, context.presentedTime.value, point) : point
   const pointerPoint = (event: PointerEvent | MouseEvent): Point => {
     const rect = context.canvas.value!.getBoundingClientRect()
     return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height }
@@ -117,8 +118,20 @@ export function useLayerEditing(context: LayerEditingContext) {
   const textEditStyle = ref<{ font: string; lineHeight: string } | null>(null)
   let lastBounds: (LayerBounds & { canvasWidth: number; canvasHeight: number }) | null = null
   const measure = (ctx: CanvasRenderingContext2D, clip: AnnotationClip, width: number, height: number) => {
-    const c = camera()
-    return drawLayerClip(ctx, clip, { width, height, zoom: c.zoom, time: context.presentedTime.value, display: point => ({ x: ((point.x - c.x) * c.zoom + 0.5) * width, y: ((point.y - c.y) * c.zoom + 0.5) * height }) }, true)
+    const p = project.value, at = context.presentedTime.value, c = camera()
+    const projector = p ? frameProjector3D(p, at, width, height) : null
+    const sourceAspect = p ? p.source.width / Math.max(1, p.source.height) : width / Math.max(1, height)
+    const contentRect = computeVideoContentRect(width, height, sourceAspect, p?.canvas?.fit === 'cover' ? 'cover' : 'contain')
+    const zoom = c.zoom * (projector ? projector.pose.scale : 1)
+    return drawLayerClip(ctx, clip, {
+      width, height, zoom, time: at,
+      display: point => {
+        const uv = { x: (point.x - c.x) * c.zoom + 0.5, y: (point.y - c.y) * c.zoom + 0.5 }
+        if (!projector) return { x: contentRect.x + uv.x * contentRect.w, y: contentRect.y + uv.y * contentRect.h }
+        const pt = projector.projectViewport(uv.x, uv.y)
+        return { x: pt.x, y: pt.y }
+      },
+    }, true)
   }
   /** 每画完一帧后调用：更新变换框的位置。 */
   function updateLayerBox(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -409,31 +422,98 @@ export function useLayerEditing(context: LayerEditingContext) {
     const image = new Image()
     image.crossOrigin = 'anonymous'
     image.onload = () => resolve(image); image.onerror = () => reject(new Error(path))
-    image.src = convertFileSrc(path)
+    image.src = /^(data:|blob:|https?:)/i.test(path) ? path : convertFileSrc(path)
   })
+  const isBrowserMockEnv = () =>
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__SHIBACAST_BROWSER_MOCK__ || !('__TAURI_INTERNALS__' in window))
+
+  function pickBrowserImageFiles(multiple: boolean): Promise<File[]> {
+    return new Promise(resolve => {
+      if (typeof document === 'undefined') { resolve([]); return }
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml'
+      input.multiple = multiple
+      input.style.display = 'none'
+      document.body.appendChild(input)
+      let settled = false
+      const finish = (files: File[]) => {
+        if (settled) return
+        settled = true
+        window.removeEventListener('focus', onWindowFocus)
+        input.remove()
+        resolve(files)
+      }
+      const onWindowFocus = () => setTimeout(() => { if (!settled && !input.files?.length) finish([]) }, 400)
+      input.addEventListener('change', () => finish(Array.from(input.files ?? [])), { once: true })
+      input.addEventListener('cancel', () => finish([]), { once: true })
+      window.addEventListener('focus', onWindowFocus, { once: true })
+      input.click()
+    })
+  }
+
   /** 把工程里用到的图片都加载好。画一帧是同步的，只能用已经加载好的图片，所以打开工程和导出之前都要先调用。 */
   async function prepareImages(p: EditorProject | null = project.value) {
     const missing = (p?.assets ?? []).filter(asset => !hasLayerImage(asset.id))
     await Promise.all(missing.map(asset => loadImage(asset.path).then(image => setLayerImage(asset.id, image), () => {})))
     if (missing.length) context.paint()
   }
-  async function importImages() {
+  async function pickAndLoadImageAssets(multiple: boolean): Promise<ProjectAsset[]> {
     const p = project.value
-    if (!p || exporting.value) return
-    const picked = await open({ multiple: true, title: context.t('media.importImage'), filters: [{ name: context.t('media.imageFiles'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }] }).catch(() => null)
-    const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).map(String)
-    if (!paths.length) return
-    const loaded: Array<{ asset: ProjectAsset; image: HTMLImageElement }> = []
-    for (const path of paths) {
-      try {
-        const image = await loadImage(path)
-        loaded.push({ image, asset: { id: makeId(), kind: 'image', name: path.split(/[\\/]/).pop() || path, path, width: image.naturalWidth || 1, height: image.naturalHeight || 1 } })
-      } catch { context.notify(context.t('media.importFailed', { name: path.split(/[\\/]/).pop() || path }), true) }
+    if (!p || exporting.value) return []
+    const picked = await open({
+      multiple,
+      title: context.t('media.importImage'),
+      filters: [{ name: context.t('media.imageFiles'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] }],
+    }).catch(() => null)
+    let entries: Array<{ name: string; path: string }> = (Array.isArray(picked) ? picked : picked ? [picked] : [])
+      .map(String)
+      .map(path => ({
+        name: /^data:/i.test(path) ? context.t('editor.scene3dBackdropImage') : (path.split(/[\\/]/).pop() || path),
+        path,
+      }))
+
+    if (!entries.length && isBrowserMockEnv()) {
+      const files = await pickBrowserImageFiles(multiple)
+      entries = files.map(file => ({ name: file.name, path: URL.createObjectURL(file) }))
     }
-    if (!loaded.length) return
+    if (!entries.length) return []
+
+    const loaded: Array<{ asset: ProjectAsset; image: HTMLImageElement }> = []
+    for (const entry of entries) {
+      try {
+        const image = await loadImage(entry.path)
+        loaded.push({
+          image,
+          asset: {
+            id: makeId(),
+            kind: 'image',
+            name: entry.name,
+            path: entry.path,
+            width: image.naturalWidth || 1,
+            height: image.naturalHeight || 1,
+          },
+        })
+      } catch {
+        context.notify(context.t('media.importFailed', { name: entry.name }), true)
+      }
+    }
+    if (!loaded.length) return []
     context.remember()
     const assets = (p.assets ??= [])
-    for (const { asset, image } of loaded) { assets.push(asset); setLayerImage(asset.id, image) }
+    for (const { asset, image } of loaded) {
+      assets.push(asset)
+      setLayerImage(asset.id, image)
+    }
+    return loaded.map(item => item.asset)
+  }
+  async function importImages() {
+    await pickAndLoadImageAssets(true)
+  }
+  async function importSingleImageAsset(): Promise<ProjectAsset | null> {
+    const list = await pickAndLoadImageAssets(false)
+    return list[0] ?? null
   }
   /** 把一张图片素材放到画面上：宽度占画面的 30%，高度按图片比例。 */
   function addAsset(asset: ProjectAsset) {
@@ -448,6 +528,10 @@ export function useLayerEditing(context: LayerEditingContext) {
     if (!p?.assets || exporting.value) return
     context.remember()
     for (const clip of allAnnotations(p).filter(item => item.asset === asset.id)) { const home = findAnnotation(p, clip.id); if (home) home.list.splice(home.list.indexOf(clip), 1) }
+    if (p.scene3d?.backgroundImage === asset.id) {
+      delete p.scene3d.backgroundImage
+      if (p.scene3d.backdrop === 'image') p.scene3d.backdrop = 'obsidian'
+    }
     p.assets = p.assets.filter(item => item.id !== asset.id)
     if (!p.assets.length) delete p.assets
     setLayerImage(asset.id, null); context.paint()
@@ -455,7 +539,7 @@ export function useLayerEditing(context: LayerEditingContext) {
 
   return { addClip, addPreset, setSpace, layerBox, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
     alignSelected, pathHandles, dragPathHandle, removePathNode,
-    penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, addAsset, removeAsset }
+    penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addAsset, removeAsset }
 }
 
 /** 时间轴上片段显示的名字：文字显示内容，其它显示类型。 */

@@ -1,5 +1,10 @@
 import { createApp } from 'vue'
+import { installDevBrowserMock } from './shared/devBrowserMock'
 import { installErrorLogging, logToFile } from './shared/diagnostics'
+
+if (import.meta.env.DEV) {
+  installDevBrowserMock()
+}
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'

@@ -85,6 +85,8 @@ function pathLength(points: ReturnType<typeof pathPoints>, closed: boolean): num
   return length
 }
 
+let popupCardSnapshotCanvas: HTMLCanvasElement | null = null
+
 /**
  * 把一块区域模糊或打上马赛克：先缩小再放大画回去。不依赖浏览器的滤镜功能，各系统的网页内核都能用。
  * 没有画布环境时（比如单元测试）什么都不做。
@@ -201,12 +203,96 @@ export function drawLayerClip(ctx: CanvasRenderingContext2D, clip: AnnotationCli
   const width = Math.abs(rawWidth), height = Math.abs(rawHeight)
   const shape = clip.shape ?? 'rect'
   const line = kind === 'shape' && (shape === 'line' || shape === 'arrow')
-  const flat = kind === 'shape' && (shape === 'spotlight' || shape === 'blur' || shape === 'mosaic')
+  const flat = kind === 'shape' && (shape === 'spotlight' || shape === 'card' || shape === 'blur' || shape === 'mosaic')
   const strokeWidth = (clip.strokeWidth ?? 4) * unit
   const bounds = { cx: center.x, cy, width: Math.max(width, line ? strokeWidth * 4 : 1), height: Math.max(height, line ? strokeWidth * 4 : 1), rotation: flat ? 0 : rotation }
   if (measureOnly || alpha <= 0) return bounds
   const radius = Math.min(width, height) / 2 * clamp((clip.radius ?? 0) / 100)
   const left = center.x - width / 2, top = cy - height / 2
+
+  if (kind === 'shape' && shape === 'card') {
+    const mag = 1 + ((clip.zoom ?? 1.28) - 1) * state.alpha
+    const cardW = width * mag
+    const cardH = height * mag
+    const cardRadius = Math.max(8 * unit, Math.min(cardW, cardH) / 2 * clamp((clip.radius ?? 26) / 100))
+    const cardLeft = clamp(center.x - cardW / 2, 12 * unit, Math.max(12 * unit, env.width - cardW - 12 * unit))
+    const cardTop = clamp(cy - cardH / 2, 12 * unit, Math.max(12 * unit, env.height - cardH - 12 * unit))
+
+    if (typeof document !== 'undefined' && ctx.canvas && ctx.canvas.width > 2 && ctx.canvas.height > 2) {
+      const cw = ctx.canvas.width, ch = ctx.canvas.height
+      if (!popupCardSnapshotCanvas) popupCardSnapshotCanvas = document.createElement('canvas')
+      if (popupCardSnapshotCanvas.width !== cw || popupCardSnapshotCanvas.height !== ch) {
+        popupCardSnapshotCanvas.width = cw
+        popupCardSnapshotCanvas.height = ch
+      }
+      const snapCtx = popupCardSnapshotCanvas.getContext('2d')
+      if (snapCtx) {
+        snapCtx.clearRect(0, 0, cw, ch)
+        snapCtx.drawImage(ctx.canvas, 0, 0)
+
+        // 1. 全画面背景高斯虚化（毛玻璃景深）+ 柔和雾面遮罩
+        const blurPx = clamp(clip.blur ?? 18, 2, 60) * unit * alpha
+        if (blurPx >= 0.6 && 'filter' in ctx) {
+          const pad = Math.ceil(blurPx * 2)
+          ctx.save()
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.filter = `blur(${blurPx.toFixed(1)}px)`
+          ctx.drawImage(popupCardSnapshotCanvas, -pad, -pad, cw + pad * 2, ch + pad * 2)
+          ctx.restore()
+        } else {
+          pixelate(ctx, 0, 0, cw, ch, false, Math.max(3, blurPx * 0.8))
+        }
+
+        ctx.save()
+        ctx.fillStyle = withAlpha(clip.fill || '#e2e8f0', (clip.fillOpacity ?? 0.14) * alpha)
+        ctx.fillRect(0, 0, env.width, env.height)
+
+        // 2. 悬浮立体投影 + 清晰抠出原画面选区放大浮起
+        ctx.shadowColor = `rgba(15, 23, 42, ${(0.32 * alpha).toFixed(3)})`
+        ctx.shadowBlur = 46 * unit
+        ctx.shadowOffsetY = 16 * unit
+        ctx.fillStyle = '#ffffff'
+        ctx.beginPath()
+        ctx.roundRect(cardLeft, cardTop, cardW, cardH, cardRadius)
+        ctx.fill()
+        ctx.restore()
+
+        const sx = clamp(left, 0, cw - 2)
+        const sy = clamp(top, 0, ch - 2)
+        const sw = clamp(width, 2, cw - sx)
+        const sh = clamp(height, 2, ch - sy)
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.roundRect(cardLeft, cardTop, cardW, cardH, cardRadius)
+        ctx.clip()
+        ctx.drawImage(popupCardSnapshotCanvas, sx, sy, sw, sh, cardLeft, cardTop, cardW, cardH)
+        ctx.restore()
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.roundRect(cardLeft, cardTop, cardW, cardH, cardRadius)
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 * alpha).toFixed(3)})`
+        ctx.lineWidth = Math.max(1, 1.8 * unit)
+        ctx.stroke()
+        ctx.restore()
+        return bounds
+      }
+    }
+
+    // 无 DOM 单元测试桩回退路径
+    ctx.save()
+    ctx.globalAlpha *= alpha
+    ctx.beginPath()
+    ctx.roundRect(cardLeft, cardTop, cardW, cardH, cardRadius)
+    ctx.fillStyle = withAlpha(clip.fill || '#ffffff', clip.fillOpacity ?? 0.2)
+    ctx.fill()
+    ctx.strokeStyle = clip.stroke || '#ffffff'
+    ctx.lineWidth = Math.max(1, 2 * unit)
+    ctx.stroke()
+    ctx.restore()
+    return bounds
+  }
 
   if (kind === 'shape' && (shape === 'blur' || shape === 'mosaic')) {
     // 强度：相对 1920 宽画面的像素块大小

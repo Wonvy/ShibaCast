@@ -34,9 +34,9 @@
             class="preset-icon"
           />
           <div 
-            v-else-if="preset.app_icon" 
+            v-else-if="sanitizeSvgIcon(preset.app_icon)" 
             class="preset-icon preset-icon-svg" 
-            v-html="preset.app_icon"
+            v-html="sanitizeSvgIcon(preset.app_icon)"
           ></div>
           <div v-else class="preset-icon preset-icon-placeholder">
             <Check :size="20" />
@@ -100,6 +100,7 @@ import { usePresetStore } from '@/shared/stores/preset'
 import { open } from '@tauri-apps/plugin-dialog'
 import { RefreshCw as ArrowPathIcon, FolderDown as FolderArrowDownIcon, Pencil as PencilIcon } from '@lucide/vue'
 import PresetEditor from './PresetEditor.vue'
+import { sanitizeSvgIcon } from '@/shared/sanitizeSvg'
 import type { Preset } from '@/shared/types'
 
 const presetStore = usePresetStore()
@@ -149,20 +150,28 @@ const handleEditorSaved = async () => {
 </script>
 
 <style scoped>
+.preset-manager,
+.preset-manager * {
+  box-sizing: border-box;
+}
+
 .preset-manager {
   display: flex;
   flex-direction: column;
   height: 100%;
-  gap: 1rem;
-  padding: 1rem;
+  gap: 10px;
+  padding: 14px 16px;
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-light);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .header-actions h3 {
@@ -206,11 +215,11 @@ const handleEditorSaved = async () => {
 .preset-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 8px;
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 0.4rem;
+  padding-right: 0;
   min-height: 0;
   max-height: 100%;
 }
@@ -219,38 +228,37 @@ const handleEditorSaved = async () => {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 0.6rem 0.8rem;
+  padding: 10px 12px 10px 16px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 9px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
   overflow: hidden;
-  min-height: 64px;
-  max-height: 64px;
+  min-height: 60px;
+  max-height: 60px;
   flex-shrink: 0;
 }
 
 .preset-card:hover {
   border-color: var(--border-hover);
   background: var(--bg-tertiary);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .preset-card.is-active {
   border-color: var(--accent);
-  background: var(--bg-active, rgba(var(--accent-rgb), 0.05));
+  background: var(--bg-active, rgba(var(--accent-rgb), 0.06));
 }
 
 .card-status-indicator {
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
+  left: 6px;
+  top: 14px;
+  bottom: 14px;
   width: 3px;
+  border-radius: 999px;
   background: transparent;
-  transition: all 0.2s ease;
+  transition: background 0.18s ease;
 }
 
 .preset-card.is-enabled .card-status-indicator {

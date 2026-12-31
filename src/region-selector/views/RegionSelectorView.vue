@@ -6,117 +6,146 @@
       <canvas ref="magnifierOverlayCanvas" class="magnifier-canvas overlay"></canvas>
     </div>
     
-    <!-- 选区矩形 -->
-    <div v-if="selectionRect" class="selection-rect" :style="rectStyle">
-      <!-- 全边框感应热区 -->
-      <div 
-        v-if="!isRecording && !isStarting"
+    <!-- 选区矩形：醒目翠绿取景框 + 四角微标 + 胶囊悬浮控制条 -->
+    <div v-if="selectionRect" class="selection-rect" :class="{ recording: isRecording }" :style="rectStyle">
+      <template v-if="!isRecording && !isFullscreenMode">
+        <i class="corner-tick nw" aria-hidden="true" />
+        <i class="corner-tick ne" aria-hidden="true" />
+        <i class="corner-tick sw" aria-hidden="true" />
+        <i class="corner-tick se" aria-hidden="true" />
+      </template>
+
+      <!-- 全边框感应热区（仅区域选框模式启用；全屏模式下不拦截屏幕边缘与右上角关闭按钮） -->
+      <div
+        v-if="!isRecording && !isStarting && !isFullscreenMode"
         class="selection-resize-border"
+        :title="t('region.resetTip')"
         @mousedown.stop="handleBorderMouseDown"
         @mousemove="handleBorderMouseMove"
         @dblclick.stop="handleResetSelection"
-        :title="t('region.resetTip')"
-      ></div>
+      />
 
-      <!-- 中间移动图标 -->
-      <div 
-        v-if="!isRecording && !isStarting"
+      <!-- 中心轻量拖拽圆柄（正圆，仅区域选框模式显示，避免全屏模式下悬浮在主窗口正中央） -->
+      <div
+        v-if="!isRecording && !isStarting && !isFullscreenMode"
         class="move-icon"
+        :title="t('region.resetTip')"
         @mousedown.stop.prevent="startMove"
         @dblclick.stop="handleResetSelection"
-        :title="t('region.resetTip')"
       >
-        <Move :size="24" />
+        <Move :size="15" />
       </div>
 
-      <!-- 工具栏 -->
-      <div 
-        class="selection-toolbar" 
-        :style="toolbarStyle" 
+      <!-- 极简胶囊工具栏 -->
+      <div
+        ref="toolbarEl"
+        class="selection-toolbar"
+        :style="toolbarStyle"
         @mousedown="handleToolbarMouseDown"
         @dblclick.stop="handleResetSelection"
       >
-        <!-- 坐标信息 -->
-        <span v-if="isStarting || isStopping || isRecording" class="capture-feedback" role="status">{{ isStarting ? t('rec.startingState') : isStopping ? t('rec.savingState') : t('region.recording') }}</span>
-        <div class="toolbar-coords" :title="t('region.moveTip')">
-          <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} x {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
-          <span class="coords-position">{{ Math.round(selectionRect.x * windowScaleFactor) }}, {{ Math.round(selectionRect.y * windowScaleFactor) }}</span>
-        </div>
+        <template v-if="isRecording">
+          <span class="rec-live-dot" :class="{ paused: isPaused }" aria-hidden="true" />
+          <output class="toolbar-time">{{ formatElapsed(elapsedSeconds) }}</output>
+        </template>
+        <template v-else>
+          <span v-if="isStarting || isStopping" class="toolbar-phase" role="status">
+            {{ isStarting ? t('rec.startingState') : t('rec.savingState') }}
+          </span>
+          <div v-else class="toolbar-coords" :title="t('region.moveTip')">
+            <span class="coords-size">{{ Math.round(selectionRect.width * windowScaleFactor) }} × {{ Math.round(selectionRect.height * windowScaleFactor) }}</span>
+          </div>
+        </template>
 
-        <output v-if="isRecording" class="toolbar-time">{{ formatElapsed(elapsedSeconds) }}</output>
-        <button 
-          class="toolbar-btn record-btn" 
-          type="button" 
+        <span class="toolbar-divider" aria-hidden="true" />
+
+        <button
+          class="toolbar-btn record-btn"
+          type="button"
           :title="!isRecording ? t('rec.start') : isPaused ? t('region.resumeTip') : t('region.pauseTip')"
           :disabled="isStarting || isStopping"
           @click.stop.prevent="handleRecordOrPause"
         >
           <template v-if="!isRecording">
             <span v-if="countdown > 0" class="toolbar-countdown">{{ countdown }}</span>
-            <Circle v-else :size="18" color="#ff3b30" fill="currentColor" />
+            <span v-else class="rec-dot-icon" aria-hidden="true" />
           </template>
           <template v-else>
-            <!-- 继续按钮 (三角形) -->
-            <Play v-if="isPaused" :size="18" />
-            <!-- 暂停按钮 (双竖线) -->
-            <Pause v-else :size="18" />
+            <Play v-if="isPaused" :size="14" />
+            <Pause v-else :size="14" />
           </template>
         </button>
-        <button 
-          class="toolbar-btn stop-btn" 
-          type="button" 
+
+        <button
+          v-if="isRecording || countdown > 0 || isStarting || isStopping"
+          class="toolbar-btn stop-btn"
+          type="button"
           :title="countdown > 0 ? t('rec.countdownCancel') : isStopping ? t('region.savingTip') : t('region.stopTip')"
           :disabled="isStopping"
           @click.stop.prevent="handleStopRecording"
         >
-          <Square :size="18" />
+          <Square :size="13" />
         </button>
-        <button 
-          class="toolbar-btn folder-btn" 
-          type="button" 
-          :title="t('region.openFolderTip')"
-          @click.stop.prevent="handleOpenFolder"
+
+        <!-- 美化后的窗口吸附下拉按钮（带程序图标 + 旋转箭头 + 图标列表） -->
+        <div
+          v-if="!isRecording && !isStarting && !isStopping"
+          class="custom-app-selector"
+          :title="selectedApp || t('region.chooseAppTip')"
+          @mousedown.stop
+          @click.stop="toggleAppDropdown"
         >
-          <Folder :size="18" />
-        </button>
-        
-        <!-- 自定义应用选择器 -->
-        <div class="custom-app-selector" @mousedown.stop @click.stop="toggleAppDropdown" :title="selectedApp || t('region.chooseAppTip')">
-          <div class="selected-app-display">
-            <template v-if="selectedApp">
-              <img v-if="getSelectedAppIcon" :src="'data:image/png;base64,' + getSelectedAppIcon" class="app-icon" />
-              <span>{{ selectedApp }}</span>
-            </template>
-            <span v-else>{{ t('region.chooseApp') }}</span>
-            <ChevronDown class="dropdown-arrow" :size="10" />
-          </div>
-          <div 
-            v-if="showAppDropdown" 
-            class="app-dropdown-list" 
-            :class="dropdownDirection"
+          <button
+            type="button"
+            class="app-dropdown-trigger"
+            :class="{ active: Boolean(selectedApp), open: showAppDropdown }"
+            :aria-expanded="showAppDropdown"
+            aria-haspopup="listbox"
           >
-            <div 
-              v-for="app in apps" 
-              :key="app.name" 
+            <span class="app-trigger-icon">
+              <img v-if="getSelectedAppIcon" :src="iconDataUrl(getSelectedAppIcon)" class="app-icon" alt="">
+              <AppWindow v-else :size="13" />
+            </span>
+            <span class="app-trigger-label">{{ selectedApp || t('region.chooseApp') }}</span>
+            <span class="app-trigger-caret" :class="{ open: showAppDropdown }" aria-hidden="true">
+              <ChevronDown :size="11" />
+            </span>
+          </button>
+          <div
+            v-if="showAppDropdown"
+            class="app-dropdown-list"
+            :class="dropdownDirection"
+            role="listbox"
+          >
+            <div v-if="!apps.length" class="app-dropdown-empty">{{ t('rec.noWindowsAvailable') }}</div>
+            <div
+              v-for="app in apps"
+              :key="app.name"
               class="app-option"
               :class="{ active: selectedApp === app.name }"
+              role="option"
+              :aria-selected="selectedApp === app.name"
               @click.stop="selectApp(app)"
             >
-              <img v-if="app.icon" :src="'data:image/png;base64,' + app.icon" class="app-icon" />
-              <div v-else class="app-icon-placeholder"></div>
-              <span>{{ app.name }}</span>
+              <span class="app-option-icon-wrap" :class="{ fallback: !app.icon }">
+                <img v-if="app.icon" :src="iconDataUrl(app.icon)" class="app-icon" alt="">
+                <AppWindow v-else :size="13" />
+              </span>
+              <span class="app-option-name">{{ app.name }}</span>
+              <span v-if="app.window_count > 1" class="app-window-badge">{{ app.window_count }}</span>
+              <Check v-if="selectedApp === app.name" :size="12" class="app-option-check" />
             </div>
           </div>
         </div>
 
-        <!-- 关闭按钮 -->
-        <button 
-          class="toolbar-btn close-btn" 
-          type="button" 
+        <button
+          v-if="!isRecording && countdown === 0"
+          class="toolbar-btn close-btn"
+          type="button"
           :title="t('region.closeTip')"
           @click.stop.prevent="handleCloseSelector"
         >
-          <X :size="18" />
+          <X :size="14" />
         </button>
       </div>
     </div>
@@ -125,7 +154,7 @@
 
 <script setup lang="ts">
 import { t } from '@/shared/i18n'
-import { Move, Circle, Play, Pause, Square, Folder, ChevronDown, X } from "@lucide/vue"
+import { Move, Play, Pause, Square, AppWindow, ChevronDown, Check, X } from "@lucide/vue"
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
@@ -140,11 +169,19 @@ const selectionRect = ref<ipc.RecordingRect | null>({ x: 100, y: 100, width: 800
 const isMoving = ref(false), isResizing = ref(false), resizeHandle = ref<string | null>(null), isMouseDown = ref(false)
 const startPos = ref({ x: 0, y: 0 }), startRect = ref<ipc.RecordingRect | null>(null)
 const windowScaleFactor = ref(1), allScreens = ref<ipc.ScreenInfo[]>([])
-const showMagnifier = ref(true), magnifierSize = 150, magnifierZoom = ref(12), hasMoved = ref(false)
+const showMagnifier = ref(true), magnifierSize = 128, magnifierZoom = ref(10), hasMoved = ref(false)
 const magnifierCanvas = ref<HTMLCanvasElement | null>(null), magnifierOverlayCanvas = ref<HTMLCanvasElement | null>(null)
 const isStarting = ref(false), isStopping = ref(false)
 const isRecording = ref(false), isPaused = ref(false), apps = ref<ipc.AppInfo[]>([]), selectedApp = ref(''), isPickingWindow = ref(false)
 const showAppDropdown = ref(false)
+const selectorMode = ref<'fullscreen' | 'region'>(localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region')
+const isFullscreenMode = computed(() => selectorMode.value === 'fullscreen')
+const toolbarEl = ref<HTMLElement | null>(null)
+const measuredToolbarWidth = ref(0)
+let toolbarResizeObserver: ResizeObserver | null = null
+const refreshSelectorMode = () => {
+  selectorMode.value = localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region'
+}
 let isCapturing = false, baseCanvasInitialized = false, isFetchingApps = false
 const lastMousePosition = ref({ x: 0, y: 0 })
 
@@ -232,31 +269,37 @@ const dropdownDirection = computed(() => {
 const toolbarStyle = computed(() => {
   if (!selectionRect.value) return {}
   const r = selectionRect.value
-  const toolbarHeight = 45
-  const toolbarWidth = 460
-  const margin = 8
+  const toolbarHeight = 36
+  const fallbackWidth = isRecording.value ? 152 : 206
+  const toolbarWidth = measuredToolbarWidth.value > 40 ? measuredToolbarWidth.value : fallbackWidth
+  const margin = 12
   const screens = allScreens.value
-  const minX = Math.min(...screens.map(s => s.x))
-  const minY = Math.min(...screens.map(s => s.y))
-  const maxX = Math.max(...screens.map(s => s.x + s.width))
-  const maxY = Math.max(...screens.map(s => s.y + s.height))
+  const minX = screens.length ? Math.min(...screens.map(s => s.x)) : 0
+  const minY = screens.length ? Math.min(...screens.map(s => s.y)) : 0
+  const maxX = screens.length ? Math.max(...screens.map(s => s.x + s.width)) : window.innerWidth
+  const maxY = screens.length ? Math.max(...screens.map(s => s.y + s.height)) : window.innerHeight
   const sf = windowScaleFactor.value || 1
   const virtualWidth = (maxX - minX) / sf
   const virtualHeight = (maxY - minY) / sf
-  const style: any = { left: '0px' }
+  // 水平严格居中于当前选区（或全屏显示器），优先置于选框正上方，全屏时吸附屏幕顶部居中
+  let left = Math.round((r.width - toolbarWidth) / 2)
+  const style: Record<string, string> = {}
   const aboveTop = r.y - (toolbarHeight + margin)
+  const belowTop = r.y + r.height + margin
   if (aboveTop >= margin) {
     style.top = `-${toolbarHeight + margin}px`
-  } else if (r.y + r.height + toolbarHeight + margin <= virtualHeight - margin) {
+  } else if (belowTop + toolbarHeight <= virtualHeight - margin) {
     style.top = `${r.height + margin}px`
   } else {
-    style.top = `${margin}px`
+    style.top = `${Math.max(margin, Math.round(margin - r.y))}px`
   }
-  if (r.x + toolbarWidth > virtualWidth - margin) {
-    style.left = `${Math.min(0, (virtualWidth - margin) - (r.x + toolbarWidth))}px`
-  } else if (r.x < margin) {
-    style.left = `${margin - r.x}px`
+  if (r.x + left + toolbarWidth > virtualWidth - margin) {
+    left = Math.round(virtualWidth - margin - toolbarWidth - r.x)
   }
+  if (r.x + left < margin) {
+    left = Math.round(margin - r.x)
+  }
+  style.left = `${left}px`
   return style
 })
 
@@ -272,6 +315,7 @@ const getSelectedAppIcon = computed(() => {
   const app = apps.value.find(a => a.name === selectedApp.value)
   return app?.icon || null
 })
+const iconDataUrl = (icon: string) => (icon.startsWith('data:') ? icon : `data:image/png;base64,${icon}`)
 
 // --- 交互处理 ---
 const handleMouseMoveOnly = (e: MouseEvent) => {
@@ -441,16 +485,22 @@ const drawMagnifierUI = (tx: number, ty: number, stepPx: number, dpr: number, ca
   // 准星严格在正中心，且设为实线以消除“重影”感
   const crossX = crispPx(centerX)
   const crossY = crispPx(centerY)
-  ctx.strokeStyle = 'rgba(0, 174, 255, 0.9)';
-  ctx.setLineDash([]); // 实线
+  ctx.strokeStyle = 'rgba(34, 197, 94, 0.95)'
+  ctx.setLineDash([])
   ctx.lineWidth = 1
   ctx.beginPath(); ctx.moveTo(0, crossY); ctx.lineTo(canvasPx, crossY); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(crossX, 0); ctx.lineTo(crossX, canvasPx); ctx.stroke()
   ctx.restore()
-  
-  // 3. 坐标文字
-  ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, 110 * dpr, 20 * dpr)
-  ctx.fillStyle = '#4caf50'; ctx.font = `${11 * dpr}px monospace`; ctx.fillText(`${Math.round(tx)},${Math.round(ty)}`, 5 * dpr, 14 * dpr)
+
+  // 底部极简坐标条
+  const pillH = 22 * dpr
+  ctx.fillStyle = 'rgba(18, 22, 20, 0.88)'
+  ctx.fillRect(0, canvasPx - pillH, canvasPx, pillH)
+  ctx.fillStyle = '#86efac'
+  ctx.font = `${12 * dpr}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(`${Math.round(tx)}, ${Math.round(ty)}`, canvasPx / 2, canvasPx - pillH / 2)
 }
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -530,7 +580,7 @@ const handleRecordOrPause = async () => {
         quality: savedQuality as any,
         record_mouse: recordMouse,
         framerate: localStorage.getItem('recording_framerate') || '30',
-        encoder: 'libx264',
+        encoder: localStorage.getItem('recording_encoder') || 'libx264',
         bitrate: localStorage.getItem('recording_bitrate') || 'medium',
         audio: localStorage.getItem('recording_audio') || 'none',
         resolution: (localStorage.getItem('recording_resolution') || 'source') as any,
@@ -583,6 +633,8 @@ const handleResetSelection = () => {
 
 const selectApp = async (app: ipc.AppInfo) => {
   selectedApp.value = app.name; showAppDropdown.value = false
+  localStorage.setItem('region_selector_mode', 'region')
+  refreshSelectorMode()
   if (app.windows && app.windows.length > 0) {
     const win = app.windows[0], sf = windowScaleFactor.value
     allScreens.value = await ipc.getScreens(); await updateWindowOrigin()
@@ -608,11 +660,20 @@ const syncRecordingStatus = async () => {
   finally { recordingQueryPending = false }
 }
 onMounted(async () => {
+  refreshSelectorMode()
   await syncRecordingStatus()
-  recordingStatusPoll = setInterval(syncRecordingStatus, 1000)
+  recordingStatusPoll = setInterval(() => { refreshSelectorMode(); void syncRecordingStatus() }, 1000)
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('mousedown', closeAppDropdown)
   window.addEventListener('mousemove', handleMouseMoveOnly)
+  window.addEventListener('storage', refreshSelectorMode)
+  if (typeof ResizeObserver !== 'undefined') {
+    toolbarResizeObserver = new ResizeObserver(entries => {
+      const w = entries[0]?.borderBoxSize?.[0]?.inlineSize ?? entries[0]?.contentRect?.width ?? toolbarEl.value?.offsetWidth ?? 0
+      if (w > 0) measuredToolbarWidth.value = Math.round(w)
+    })
+    if (toolbarEl.value) toolbarResizeObserver.observe(toolbarEl.value)
+  }
   
   const win = getCurrentWindow()
   movedUnlisten = await win.listen('tauri://moved', (e: any) => {
@@ -635,6 +696,7 @@ onMounted(async () => {
     syncRegion()
   })
   setRegionSelectorRectUnlisten = await listen<ipc.RecordingRect>('set-region-selector-rect', async (e) => {
+    refreshSelectorMode()
     const sf = windowScaleFactor.value || 1; 
     // 重要：不要在这里调用 updateWindowOrigin，因为它会去读取带有 -8px 偏移的真实窗口位置。
     // 我们应该直接使用 getOriginPhysical()，它现在会优先使用屏幕列表计算出的逻辑原点。
@@ -670,9 +732,12 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (recordingStatusPoll) clearInterval(recordingStatusPoll)
+  toolbarResizeObserver?.disconnect()
+  toolbarResizeObserver = null
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('mousemove', handleMouseMoveOnly)
   window.removeEventListener('mousedown', closeAppDropdown)
+  window.removeEventListener('storage', refreshSelectorMode)
   if (recordingStateUnlisten) recordingStateUnlisten()
   if (recordingStoppedUnlisten) recordingStoppedUnlisten()
   if (setRegionSelectorRectUnlisten) setRegionSelectorRectUnlisten()
@@ -683,50 +748,391 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.region-selector-view { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; overflow: hidden; pointer-events: none; }
-.selection-rect { position: absolute; border: 2px dashed #4caf50; z-index: 10; pointer-events: none; box-sizing: border-box; }
-.debug-info { display: none; }
-.selection-resize-border { position: absolute; top: -8px; left: -8px; right: -8px; bottom: -8px; z-index: 11; pointer-events: auto; }
-.move-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); cursor: move; pointer-events: auto; z-index: 12; background: rgba(0,0,0,0.4); border-radius: 50%; padding: 6px; border: 1px solid rgba(76, 175, 80, 0.5); }
-.magnifier { position: fixed; border-radius: 50%; border: 2px solid #4caf50; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 10000; background: #000; }
-.magnifier-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
-.magnifier-canvas.overlay { z-index: 2; }
-.selection-toolbar { position: absolute; left: 0; top: -50px; display: flex; align-items: center; gap: 8px; background: rgba(0, 0, 0, 0.8); padding: 6px 10px; border-radius: 6px; pointer-events: auto; border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 4px 16px rgba(0,0,0,1); z-index: 99999; cursor: move; }
-.toolbar-coords { font-family: monospace; font-size: 12px; padding: 0 4px; border-right: 1px solid rgba(255,255,255,0.2); margin-right: 4px; display: flex; flex-direction: column; line-height: 1.2; user-select: none; }
-.coords-size { color: #4caf50; font-size: 12px; }
-.coords-position { color: #888; font-size: 12px; }
-.toolbar-btn { background: rgba(255, 255, 255, 0.1); border: none; color: white; cursor: pointer; padding: 6px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
-.toolbar-btn:hover { background: rgba(255, 255, 255, 0.25); transform: scale(1.1); }
-.toolbar-btn:active { transform: scale(0.9); }
-.toolbar-btn.active { background: #4caf50; }
-.record-btn:hover svg circle { fill: #ff5c5c; }
-.stop-btn:hover svg rect { fill: #f0f0f0; }
-.folder-btn:hover { background: rgba(59, 130, 246, 0.8) !important; color: white; }
-.folder-btn:hover svg path { stroke: #ffffff; }
-.close-btn:hover { background: rgba(255, 59, 48, 0.8) !important; color: white; }
-.custom-app-selector { position: relative; min-width: 120px; max-width: 200px; height: 28px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; cursor: pointer; user-select: none; font-size: 12px; color: white; display: flex; align-items: center; padding: 0 8px; border: 1px solid rgba(255,255,255,0.2); transition: all 0.2s; }
-.custom-app-selector:hover { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.4); }
-.selected-app-display { display: flex; align-items: center; gap: 6px; width: 100%; }
-.selected-app-display span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.app-icon { width: 16px; height: 16px; object-fit: contain; }
-.app-icon-placeholder { width: 16px; height: 16px; background: rgba(255,255,255,0.1); border-radius: 2px; }
-.dropdown-arrow { margin-left: 4px; opacity: 0.7; }
-.app-dropdown-list { position: absolute; left: 0; width: 100%; min-width: 180px; max-height: 300px; background: rgba(0, 0, 0, 0.9); border: 1px solid #444; border-radius: 6px; overflow-y: auto; z-index: 1000; box-shadow: 0 4px 16px rgba(0,0,0,1); }
-.app-dropdown-list.up { bottom: 34px; box-shadow: 0 -4px 16px rgba(0,0,0,1); }
-.app-dropdown-list.down { top: 34px; box-shadow: 0 4px 16px rgba(0,0,0,1); }
-.app-option { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; transition: background 0.2s; }
-.app-option:hover { background: #222; }
-.app-option.active { background: #1a4a1c; }
-.app-option span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.selection-toolbar{background:#202024;color:#f2f2f4;opacity:1}
-.toolbar-btn{background:#36363d;color:#fff;min-width:30px;min-height:30px}
-.toolbar-btn:hover{background:#50505a}
-.toolbar-btn:disabled{opacity:.55;cursor:default;transform:none}
-.custom-app-selector,.app-dropdown-list{background:#28282e}
-.move-icon{background:#24242a;color:#fff}
-/* 固定成正圆：图标是行内元素，不固定宽高的话会被行高撑成上下偏长的椭圆 */
-.move-icon{display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;box-sizing:border-box;line-height:0}
-.capture-feedback{position:absolute;top:100%;left:0;margin-top:4px;padding:4px 8px;border-radius:4px;background:#202024;color:#fff;font-size:12px;white-space:nowrap}
-.toolbar-countdown { min-width: 18px; font-size: 16px; font-weight: 700; line-height: 18px; text-align: center; color: #ff3b30; font-variant-numeric: tabular-nums; }
-.toolbar-time { padding: 0 6px; font-size: 13px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.region-selector-view {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.selection-rect {
+  position: absolute;
+  border: 2.5px solid #22c55e;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.58),
+    0 0 12px rgba(34, 197, 94, 0.48),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  z-index: 10;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.selection-rect.recording {
+  border-color: #22c55e;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.62),
+    0 0 14px rgba(34, 197, 94, 0.58);
+}
+
+.corner-tick {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: #4ade80;
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.68));
+}
+.corner-tick.nw { top: -3px; left: -3px; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 2px; }
+.corner-tick.ne { top: -3px; right: -3px; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 2px; }
+.corner-tick.sw { bottom: -3px; left: -3px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 2px; }
+.corner-tick.se { bottom: -3px; right: -3px; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 2px; }
+
+.selection-resize-border {
+  position: absolute;
+  inset: -8px;
+  z-index: 11;
+  pointer-events: auto;
+}
+
+/* 中心正圆轻量拖拽手柄 */
+.move-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: #202024;
+  border: 1.5px solid rgba(34, 197, 94, 0.72);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.52), 0 0 8px rgba(34, 197, 94, 0.25);
+  color: #4ade80;
+  opacity: 0.88;
+  cursor: move;
+  pointer-events: auto;
+  z-index: 12;
+  box-sizing: border-box;
+  line-height: 0;
+  transition: opacity 0.14s, transform 0.14s, border-color 0.14s, color 0.14s;
+}
+.move-icon:hover {
+  opacity: 1;
+  color: #86efac;
+  border-color: #4ade80;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.magnifier {
+  position: fixed;
+  border-radius: 50%;
+  border: 2px solid #22c55e;
+  overflow: hidden;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), 0 0 10px rgba(34, 197, 94, 0.32);
+  pointer-events: none;
+  z-index: 10000;
+  background: #0b0b0e;
+}
+.magnifier-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.magnifier-canvas.overlay {
+  z-index: 2;
+}
+
+/* 极简悬浮胶囊工具栏（保持 #202024 不透明底色以兼容 Windows 窗口裁剪防白屏） */
+.selection-toolbar {
+  position: absolute;
+  left: 0;
+  top: -48px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px 0 11px;
+  border-radius: 999px;
+  background: #202024;
+  color: #f2f2f6;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  z-index: 99999;
+  cursor: move;
+  white-space: nowrap;
+}
+
+.toolbar-coords {
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+.coords-size,
+.toolbar-phase {
+  font-size: 12px;
+  font-weight: 500;
+  color: #86efac;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.rec-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+}
+.rec-live-dot.paused {
+  background: #f59e0b;
+  box-shadow: none;
+}
+
+.toolbar-time {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar-btn {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: #e4e4ec;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, transform 0.12s;
+}
+.toolbar-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.toolbar-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.toolbar-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.rec-dot-icon {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.55);
+}
+.record-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+}
+.stop-btn {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+.stop-btn:hover:not(:disabled) {
+  background: #ef4444;
+  color: #ffffff;
+}
+.snap-win-btn.active {
+  background: rgba(242, 154, 56, 0.2);
+  color: #f7b963;
+}
+.close-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.toolbar-countdown {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  color: #ef4444;
+  font-variant-numeric: tabular-nums;
+}
+
+.custom-app-selector {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-dropdown-trigger {
+  height: 26px;
+  max-width: 132px;
+  padding: 0 5px 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.04) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #e6e6ee;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.app-dropdown-trigger:hover {
+  border-color: rgba(74, 222, 128, 0.52);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.07) 100%);
+  color: #ffffff;
+}
+.app-dropdown-trigger.active {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.15);
+  color: #dcfce7;
+}
+.app-dropdown-trigger.open {
+  border-color: rgba(74, 222, 128, 0.72);
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+  color: #ffffff;
+}
+
+.app-trigger-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.app-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 78px;
+}
+.app-trigger-caret {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #b4b4c4;
+  transition: transform 0.18s ease, background-color 0.16s ease, color 0.16s ease;
+}
+.app-trigger-caret.open {
+  transform: rotate(180deg);
+  background: rgba(34, 197, 94, 0.24);
+  color: #86efac;
+}
+
+.app-icon {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  border-radius: 3px;
+  display: block;
+}
+.app-option-icon-wrap {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.app-option-icon-wrap.fallback {
+  color: #9696a6;
+}
+
+.app-dropdown-list {
+  position: absolute;
+  right: 0;
+  min-width: 210px;
+  max-width: 260px;
+  max-height: 270px;
+  padding: 5px;
+  background: #202024;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px;
+  overflow-y: auto;
+  z-index: 1000;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68);
+}
+.app-dropdown-list.up {
+  bottom: 36px;
+}
+.app-dropdown-list.down {
+  top: 36px;
+}
+.app-dropdown-empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: #8c8c9c;
+}
+.app-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: #d6d6e0;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.app-option:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.app-option.active {
+  background: rgba(34, 197, 94, 0.18);
+  color: #dcfce7;
+}
+.app-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-window-badge {
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #a6a6b6;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.app-option-check {
+  flex-shrink: 0;
+  color: #4ade80;
+}
 </style>

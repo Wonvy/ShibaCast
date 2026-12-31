@@ -89,8 +89,13 @@ export const startRecording = (request: StartRecordingRequest): Promise<void> =>
 
 export const stopRecording = (): Promise<void> => invoke('stop_recording')
 export interface RecordingStatus { recording: boolean; paused: boolean; output_path: string | null; capture_rect: RecordingRect | null; busy: boolean }
-/** 把选区窗口裁剪成只剩这些矩形（物理像素 [x, y, 宽, 高]）；空数组恢复完整窗口。仅 Windows 有效。 */
-export const setRegionSelectorShape = (rects: Array<[number, number, number, number]>): Promise<void> => invoke('set_region_selector_shape', { rects })
+/** 把选区窗口裁剪成只剩这些矩形（物理像素 [x, y, 宽, 高]），并同步真实 DOM 交互热区给鼠标穿透控制器。 */
+export const setRegionSelectorShape = (
+  rects: Array<[number, number, number, number]>,
+  toolbarRects?: Array<[number, number, number, number]>,
+  hitRects?: Array<[number, number, number, number]>,
+  shaped?: boolean,
+): Promise<void> => invoke('set_region_selector_shape', { rects, toolbarRects, hitRects, shaped })
 /** 这台电脑上可用的硬件编码器名称；没有时为空字符串。 */
 export const detectHardwareEncoder = (): Promise<string> => invoke('detect_hardware_encoder')
 /** 后端主动发来的提示（例如磁盘快满时自动停止了录制）。 */

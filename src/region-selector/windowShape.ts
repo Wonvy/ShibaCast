@@ -1,18 +1,27 @@
-// Windows 上把选区窗口裁剪成只剩“看得见的东西”：选区边框一圈、移动图标、工具栏、下拉列表、放大镜。
-//
-// 选区窗口是一块铺满桌面的透明窗口，透明靠显卡合成。显卡合成偶尔失效（驱动重置、远程连接、切换显示模式）时，
-// 整块窗口会变成不透明的白色，把整个桌面盖住。裁剪之后，窗口只占这些小块地方：
-// 即使透明失效，发白的也只是边框一圈和工具栏周围，桌面其余部分照常可见、可点。
+// 把选区窗口裁剪成只剩“看得见的东西”（Windows），并把真实 DOM 交互热区实时同步给后端鼠标穿透控制器：
+// 1. Windows 窗口裁剪：防止显卡透明合成偶尔失效时整屏发白盖住桌面。
+// 2. 跨平台点击穿透精准命中：直接上报 .selection-toolbar、.app-dropdown-list、.move-icon 与选框边框的真实物理矩形，
+//    彻底避免工具栏居中/缩放/文字变化后与后端命中区域错位导致“看得见点不到”。
 import { setRegionSelectorShape } from '../shared/ipc'
 import { isMac } from '../shared/platform'
 
 type Box = { left: number; top: number; right: number; bottom: number }
 export type ShapeRect = [number, number, number, number]
 
-/** 边框向内、向外各留这么宽（CSS 像素）：盖住虚线边框和它外面 8px 的拖拽感应区。 */
+/** 边框向内、向外各留这么宽（CSS 像素）：盖住细线边框和它外面 8px 的拖拽感应区。 */
 const RING = 10
-/** 工具栏等元素四周多留的边距，给阴影留一点位置。 */
+/** 工具栏等元素四周多留的边距，给阴影和鼠标容差留一点位置。 */
 const PAD = 6
+
+function toPhysicalRects(boxes: Box[], scale: number, pad = PAD): ShapeRect[] {
+  return boxes
+    .map(({ left, top, right, bottom }): ShapeRect => {
+      const x = Math.floor((left - pad) * scale)
+      const y = Math.floor((top - pad) * scale)
+      return [x, y, Math.ceil((right + pad) * scale) - x, Math.ceil((bottom + pad) * scale) - y]
+    })
+    .filter(([, , width, height]) => width > 0 && height > 0)
+}
 
 /**
  * 根据各元素的位置算出窗口应该保留的矩形（物理像素 [x, y, 宽, 高]）。
@@ -43,19 +52,18 @@ export function shapeRects(selection: Box | null, boxes: Box[], scale: number): 
     .filter(([, , width, height]) => width > 0 && height > 0)
 }
 
-/** 是否启用：默认只在非 macOS 上启用；本机设置 `region_selector_shaped` 为 0 可以关掉，为 1 强制打开。 */
-function enabled(): boolean {
+/** 是否启用 Windows 窗口形状裁剪：默认只在非 macOS 上启用；本机设置 `region_selector_shaped` 为 0 可关掉，为 1 强制打开。 */
+function shapeEnabled(): boolean {
   let stored: string | null = null
   try { stored = localStorage.getItem('region_selector_shaped') } catch { /* 读不到设置时按默认 */ }
   return stored === '1' || (stored !== '0' && !isMac)
 }
 
 /**
- * 持续把窗口形状同步给后端。`dragging` 返回 true 时（正在拖动或调整选区）恢复完整窗口，
+ * 持续把窗口形状与真实 DOM 交互热区同步给后端。`dragging` 返回 true 时（正在拖动或调整选区）恢复完整窗口，
  * 这样拖动过程中边框不会因为形状更新慢一拍而被裁掉。返回停止函数。
  */
 export function startWindowShape(dragging: () => boolean): () => void {
-  if (!enabled()) return () => {}
   let frame = 0, last = ''
   const box = (selector: string): Box | null => {
     const element = document.querySelector(selector)
@@ -65,15 +73,32 @@ export function startWindowShape(dragging: () => boolean): () => void {
   }
   const tick = () => {
     frame = requestAnimationFrame(tick)
-    const selection = dragging() ? null : box('.selection-rect')
-    const others = selection ? ['.move-icon', '.selection-toolbar', '.app-dropdown-list', '.magnifier'].map(box).filter((item): item is Box => !!item) : []
-    const rects = shapeRects(selection, others, window.devicePixelRatio || 1)
-    const key = JSON.stringify(rects)
+    const scale = window.devicePixelRatio || 1
+    const isDragging = dragging()
+    const shaped = shapeEnabled()
+    const selection = isDragging ? null : box('.selection-rect')
+    const toolbarBoxes = ['.selection-toolbar', '.app-dropdown-list'].map(box).filter((item): item is Box => !!item)
+    const allExtraBoxes = selection
+      ? ['.move-icon', '.selection-toolbar', '.app-dropdown-list', '.magnifier'].map(box).filter((item): item is Box => !!item)
+      : []
+
+    const rects = shaped ? shapeRects(selection, allExtraBoxes, scale) : []
+    // 只有存在可拖拽边框 (.selection-resize-border) 时才把四周选框边纳入鼠标点击热区；
+    // 全屏模式下四周边缘完全穿透，避免挡住浏览器标签页或最大化窗口右上角关闭按钮。
+    const hasInteractiveBorder = !isDragging && Boolean(document.querySelector('.selection-resize-border'))
+    const interactiveExtra = ['.move-icon', '.selection-toolbar', '.app-dropdown-list'].map(box).filter((item): item is Box => !!item)
+    const hitRects = isDragging
+      ? []
+      : hasInteractiveBorder && selection
+        ? shapeRects(selection, interactiveExtra, scale)
+        : toPhysicalRects(interactiveExtra, scale, PAD)
+    const toolbarRects = isDragging ? [] : toPhysicalRects(toolbarBoxes, scale, PAD)
+
+    const key = JSON.stringify([shaped, rects, toolbarRects, hitRects])
     if (key === last) return
     last = key
-    // 失败时下次变化再试；后端出错会自己恢复成完整窗口
-    void setRegionSelectorShape(rects).catch(() => { last = '' })
+    void setRegionSelectorShape(rects, toolbarRects, hitRects, shaped).catch(() => { last = '' })
   }
   tick()
-  return () => { cancelAnimationFrame(frame); void setRegionSelectorShape([]).catch(() => {}) }
+  return () => { cancelAnimationFrame(frame); void setRegionSelectorShape([], [], [], false).catch(() => {}) }
 }

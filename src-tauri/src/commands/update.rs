@@ -47,9 +47,58 @@ pub fn update_supported(app: AppHandle) -> bool { configured_pubkey(&app).is_som
 
 // ---------- 方式一：带签名的更新包 ----------
 
-async fn find_signed_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    let updater = app.updater().map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))?;
-    updater.check().await.map_err(|e| crate::tr!("无法获取更新信息：{}。请检查网络，或打开下载页面手动更新", "Could not get update information: {}. Check your network, or open the download page to update manually", e))
+fn custom_update_endpoint() -> Option<String> {
+    std::env::var("SHIBACAST_UPDATE_ENDPOINT")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// 当旧版 GitHub Release 尚未上传 `latest.json`（返回 404 / 缺少清单）时，允许平滑回退到 GitHub Release 安装包校验模式；
+/// 但若发现签名或公钥不匹配，绝不回退，必须立即中止并报错。
+fn should_fallback_to_release_installer(err_text: &str) -> bool {
+    let lower = err_text.to_ascii_lowercase();
+    if lower.contains("signature") || lower.contains("minisign") || lower.contains("public key") || lower.contains("pubkey") {
+        return false;
+    }
+    lower.contains("404") || lower.contains("not found") || lower.contains("valid release json") || lower.contains("status code")
+}
+
+enum SignedCheckOutcome {
+    Checked(Option<tauri_plugin_updater::Update>),
+    FallbackToInstaller,
+}
+
+async fn find_signed_update(app: &AppHandle) -> Result<SignedCheckOutcome, String> {
+    let custom = custom_update_endpoint();
+    let updater = if let Some(endpoint) = &custom {
+        let url: tauri::Url = endpoint
+            .parse()
+            .map_err(|e| crate::tr!("更新地址格式无效：{}", "Invalid update endpoint URL: {}", e))?;
+        app.updater_builder()
+            .endpoints(vec![url])
+            .map_err(|e| crate::tr!("无法配置更新源：{}", "Could not configure update endpoint: {}", e))?
+            .build()
+            .map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))?
+    } else {
+        app.updater().map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))?
+    };
+
+    match updater.check().await {
+        Ok(update) => Ok(SignedCheckOutcome::Checked(update)),
+        Err(error) => {
+            let text = error.to_string();
+            if custom.is_none() && installer_suffix().is_some() && should_fallback_to_release_installer(&text) {
+                log::info!("签名清单暂不可用（{text}），回退到发布页安装包检查");
+                return Ok(SignedCheckOutcome::FallbackToInstaller);
+            }
+            Err(crate::tr!(
+                "无法获取更新信息：{}。请检查网络，或打开下载页面手动更新",
+                "Could not get update information: {}. Check your network, or open the download page to update manually",
+                error
+            ))
+        }
+    }
 }
 
 // ---------- 方式二：直接下载安装包 ----------
@@ -202,10 +251,17 @@ fn run_installer(_app: &AppHandle, _installer: &Path) -> Result<(), String> {
 pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     let current_version = app.package_info().version.to_string();
     if configured_pubkey(&app).is_some() {
-        return Ok(find_signed_update(&app).await?.map(|update| UpdateInfo {
-            version: update.version.clone(), current_version: update.current_version.clone(),
-            notes: update.body.clone().filter(|notes| !notes.trim().is_empty()), date: update.date.map(|date| date.date().to_string()),
-        }));
+        match find_signed_update(&app).await? {
+            SignedCheckOutcome::Checked(found) => {
+                return Ok(found.map(|update| UpdateInfo {
+                    version: update.version.clone(),
+                    current_version: update.current_version.clone(),
+                    notes: update.body.clone().filter(|notes| !notes.trim().is_empty()),
+                    date: update.date.map(|date| date.date().to_string()),
+                }));
+            }
+            SignedCheckOutcome::FallbackToInstaller => {}
+        }
     }
     Ok(find_installer_update(&app).await?.map(|update| UpdateInfo { version: update.version, current_version, notes: update.notes, date: update.date }))
 }
@@ -229,16 +285,21 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 async fn install(app: &AppHandle) -> Result<(), String> {
     let up_to_date = || crate::tr!("已经是最新版本", "You already have the latest version");
     if configured_pubkey(app).is_some() {
-        let update = find_signed_update(app).await?.ok_or_else(up_to_date)?;
-        log::info!("开始下载更新 {} -> {}", update.current_version, update.version);
-        let mut downloaded = 0u64;
-        let progress_app = app.clone();
-        update.download_and_install(
-            move |chunk, total| { downloaded += chunk as u64; let _ = progress_app.emit("update-progress", UpdateProgress { downloaded, total }); },
-            || log::info!("更新下载完成，开始安装"),
-        ).await.map_err(|e| crate::tr!("更新失败：{}。可以打开下载页面手动更新", "The update failed: {}. You can open the download page to update manually", e))?;
-        log::info!("更新已安装，重新启动");
-        app.restart()
+        match find_signed_update(app).await? {
+            SignedCheckOutcome::Checked(found) => {
+                let update = found.ok_or_else(up_to_date)?;
+                log::info!("开始下载签名更新 {} -> {}", update.current_version, update.version);
+                let mut downloaded = 0u64;
+                let progress_app = app.clone();
+                update.download_and_install(
+                    move |chunk, total| { downloaded += chunk as u64; let _ = progress_app.emit("update-progress", UpdateProgress { downloaded, total }); },
+                    || log::info!("更新下载完成，开始安装"),
+                ).await.map_err(|e| crate::tr!("更新失败：{}。可以打开下载页面手动更新", "The update failed: {}. You can open the download page to update manually", e))?;
+                log::info!("更新已安装，重新启动");
+                app.restart()
+            }
+            SignedCheckOutcome::FallbackToInstaller => {}
+        }
     }
     let update = find_installer_update(app).await?.ok_or_else(up_to_date)?;
     log::info!("开始下载安装包 {}（{} 字节）", update.asset.name, update.asset.size);
@@ -282,5 +343,14 @@ mod tests {
         assert!(verify_download(3, &sha, &asset(None)).is_ok());
         assert!(verify_download(2, &sha, &asset(None)).is_err());
         assert!(verify_download(3, &sha, &asset(Some("sha256:0000"))).is_err());
+    }
+
+    #[test]
+    fn missing_manifest_falls_back_to_installer_but_signature_errors_never_fallback() {
+        assert!(should_fallback_to_release_installer("network error: status code 404 Not Found"));
+        assert!(should_fallback_to_release_installer("did not receive a valid release JSON"));
+        assert!(!should_fallback_to_release_installer("signature verification failed"));
+        assert!(!should_fallback_to_release_installer("minisign public key mismatch"));
+        assert!(!should_fallback_to_release_installer("connection timed out"));
     }
 }

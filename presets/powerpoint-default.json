@@ -1,0 +1,386 @@
+{
+  "preset_id": "powerpoint-default",
+  "name": "Microsoft PowerPoint 快捷键",
+  "app_name": "POWERPNT.EXE",
+  "app_icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23D04423'%3E%3Crect width='24' height='24' rx='2'/%3E%3Cpath d='M6 4h12v16H6V4zm2 2v12h8V6H8zm2 2h4v8h-4V8zm2 2v4h2v-4h-2z' fill='%23FFFFFF'/%3E%3Ccircle cx='12' cy='10' r='1' fill='%23FFFFFF' opacity='0.5'/%3E%3C/svg%3E",
+  "exe_path": "POWERPNT.EXE",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "F5",
+      "label": "开始放映",
+      "description": "从第一张幻灯片开始全屏放映演示文稿",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "Shift+F5",
+      "label": "从当前幻灯片开始放映",
+      "description": "从当前选中的幻灯片开始全屏放映",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建演示文稿",
+      "description": "创建一个新的空白演示文稿",
+      "action_id": null,
+      "tags": [
+        "file",
+        "new"
+      ]
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开演示文稿",
+      "description": "打开现有的演示文稿文件",
+      "action_id": null,
+      "tags": [
+        "file",
+        "open"
+      ],
+      "click_count": 4
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "description": "保存当前演示文稿",
+      "action_id": null,
+      "tags": [
+        "file",
+        "save"
+      ]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "description": "将当前演示文稿保存为新文件或不同位置",
+      "action_id": null,
+      "tags": [
+        "file",
+        "save"
+      ]
+    },
+    {
+      "keys": "Ctrl+M",
+      "label": "插入新幻灯片",
+      "description": "在当前幻灯片后插入一张新的空白幻灯片",
+      "action_id": null,
+      "tags": [
+        "slide",
+        "insert"
+      ]
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制幻灯片",
+      "description": "复制当前选中的幻灯片",
+      "action_id": null,
+      "tags": [
+        "slide",
+        "duplicate"
+      ]
+    },
+    {
+      "keys": "Delete",
+      "label": "删除幻灯片",
+      "description": "删除当前选中的幻灯片",
+      "action_id": null,
+      "tags": [
+        "slide",
+        "delete"
+      ]
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "description": "撤销上一步操作",
+      "action_id": null,
+      "tags": [
+        "edit",
+        "undo"
+      ]
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "description": "重做刚才撤销的操作",
+      "action_id": null,
+      "tags": [
+        "edit",
+        "redo"
+      ]
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "剪切",
+      "description": "剪切选中的内容到剪贴板",
+      "action_id": null,
+      "tags": [
+        "edit",
+        "cut"
+      ]
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "description": "复制选中的内容到剪贴板",
+      "action_id": null,
+      "tags": [
+        "edit",
+        "copy"
+      ],
+      "click_count": 34
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "description": "粘贴剪贴板中的内容",
+      "action_id": null,
+      "tags": [
+        "edit",
+        "paste"
+      ]
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "加粗",
+      "description": "将选中文本设置为加粗格式",
+      "action_id": null,
+      "tags": [
+        "format",
+        "text"
+      ],
+      "click_count": 5
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "斜体",
+      "description": "将选中文本设置为斜体格式",
+      "action_id": null,
+      "tags": [
+        "format",
+        "text"
+      ],
+      "click_count": 5
+    },
+    {
+      "keys": "Ctrl+U",
+      "label": "下划线",
+      "description": "为选中文本添加下划线",
+      "action_id": null,
+      "tags": [
+        "format",
+        "text"
+      ]
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "居中对齐",
+      "description": "将段落文本居中对齐",
+      "action_id": null,
+      "tags": [
+        "format",
+        "alignment"
+      ]
+    },
+    {
+      "keys": "Ctrl+L",
+      "label": "左对齐",
+      "description": "将段落文本左对齐",
+      "action_id": null,
+      "tags": [
+        "format",
+        "alignment"
+      ]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "右对齐",
+      "description": "将段落文本右对齐",
+      "action_id": null,
+      "tags": [
+        "format",
+        "alignment"
+      ]
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "description": "打开查找对话框，搜索文本",
+      "action_id": null,
+      "tags": [
+        "search",
+        "find"
+      ]
+    },
+    {
+      "keys": "Ctrl+H",
+      "label": "替换",
+      "description": "打开查找和替换对话框",
+      "action_id": null,
+      "tags": [
+        "search",
+        "replace"
+      ]
+    },
+    {
+      "keys": "Ctrl+K",
+      "label": "插入超链接",
+      "description": "为选中文本或对象插入超链接",
+      "action_id": null,
+      "tags": [
+        "insert",
+        "link"
+      ]
+    },
+    {
+      "keys": "Alt+N",
+      "label": "插入选项卡",
+      "description": "打开插入选项卡，访问插入功能",
+      "action_id": null,
+      "tags": [
+        "insert",
+        "ribbon"
+      ]
+    },
+    {
+      "keys": "Alt+H",
+      "label": "开始选项卡",
+      "description": "打开开始选项卡，访问基本格式功能",
+      "action_id": null,
+      "tags": [
+        "format",
+        "ribbon"
+      ]
+    },
+    {
+      "keys": "Alt+G",
+      "label": "设计选项卡",
+      "description": "打开设计选项卡，访问主题和设计功能",
+      "action_id": null,
+      "tags": [
+        "design",
+        "ribbon"
+      ]
+    },
+    {
+      "keys": "Alt+A",
+      "label": "动画选项卡",
+      "description": "打开动画选项卡，添加幻灯片动画效果",
+      "action_id": null,
+      "tags": [
+        "animation",
+        "ribbon"
+      ]
+    },
+    {
+      "keys": "Alt+S",
+      "label": "幻灯片放映选项卡",
+      "description": "打开幻灯片放映选项卡，设置放映选项",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "ribbon"
+      ]
+    },
+    {
+      "keys": "PageDown",
+      "label": "下一张幻灯片",
+      "description": "在普通视图中移动到下一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "navigation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "PageUp",
+      "label": "上一张幻灯片",
+      "description": "在普通视图中移动到上一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "navigation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "Home",
+      "label": "第一张幻灯片",
+      "description": "跳转到演示文稿的第一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "navigation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "End",
+      "label": "最后一张幻灯片",
+      "description": "跳转到演示文稿的最后一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "navigation",
+        "slide"
+      ]
+    },
+    {
+      "keys": "Esc",
+      "label": "退出放映",
+      "description": "退出全屏幻灯片放映模式",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "exit"
+      ],
+      "click_count": 8
+    },
+    {
+      "keys": "N",
+      "label": "下一张（放映中）",
+      "description": "在放映模式下显示下一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "navigation"
+      ]
+    },
+    {
+      "keys": "P",
+      "label": "上一张（放映中）",
+      "description": "在放映模式下显示上一张幻灯片",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "navigation"
+      ]
+    },
+    {
+      "keys": "B",
+      "label": "黑屏（放映中）",
+      "description": "在放映模式下将屏幕变为黑屏",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "display"
+      ],
+      "click_count": 5
+    },
+    {
+      "keys": "W",
+      "label": "白屏（放映中）",
+      "description": "在放映模式下将屏幕变为白屏",
+      "action_id": null,
+      "tags": [
+        "presentation",
+        "display"
+      ]
+    }
+  ]
+}

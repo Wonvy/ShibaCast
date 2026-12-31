@@ -1,7 +1,17 @@
 <template>
   <div class="video-list">
     <div class="header-section">
-      <h2 class="section-title">{{ t('library.title') }}<span v-if="videos.length" class="section-count">{{ t('library.count', { count: videos.length }) }}</span></h2>
+      <div class="header-top-row">
+        <h2 class="section-title">{{ t('library.title') }}<span v-if="videos.length" class="section-count">{{ t('library.count', { count: videos.length }) }}</span></h2>
+        <div class="header-top-actions">
+          <button @click="openEditorWindow" class="editor-btn" :title="t('library.openEditorTip')">
+            <ScissorsIcon :size="14" /><span>{{ t('library.openEditor') }}</span>
+          </button>
+          <button @click="refreshVideos" class="refresh-btn" :title="t('library.refreshList')">
+            <ArrowPathIcon class="refresh-icon" :class="{ spinning: isRefreshing }" />
+          </button>
+        </div>
+      </div>
       <div class="header-actions">
         <label class="search-box">
           <MagnifyingGlassIcon :size="14" />
@@ -31,12 +41,6 @@
             <ListBulletIcon class="view-icon" />
           </button>
         </div>
-        <button @click="openEditorWindow" class="editor-btn" :title="t('library.openEditorTip')">
-          <ScissorsIcon :size="15" /><span>{{ t('library.openEditor') }}</span>
-        </button>
-        <button @click="refreshVideos" class="refresh-btn" :title="t('library.refreshList')">
-          <ArrowPathIcon class="refresh-icon" :class="{ spinning: isRefreshing }" />
-        </button>
       </div>
     </div>
 
@@ -63,15 +67,19 @@
       <div
         v-for="video in group.videos"
         :key="video.path"
+        :data-video-path="video.path"
+        tabindex="-1"
         class="video-card"
         @click="activate(video)"
+        @dblclick.stop="playVideo(video)"
         @contextmenu.prevent="showContextMenu($event, video)"
         :class="{ selected: selectedPaths.has(video.path) }"
+        :aria-selected="selectedPaths.has(video.path)"
       >
         <label class="select-box" :title="t('library.select')" @click.stop><input type="checkbox" :aria-label="t('library.select')" :checked="selectedPaths.has(video.path)" @change="toggleSelected(video)" /></label>
-        <div class="video-thumbnail">
+        <div class="video-thumbnail" v-observe-card="video.path">
           <video
-            v-if="video.url"
+            v-if="video.url && visibleCardPaths.has(video.path)"
             :src="video.url"
             preload="metadata"
             muted
@@ -124,15 +132,19 @@
       <div
         v-for="video in group.videos"
         :key="video.path"
+        :data-video-path="video.path"
+        tabindex="-1"
         class="video-list-item"
         @click="activate(video)"
+        @dblclick.stop="playVideo(video)"
         @contextmenu.prevent="showContextMenu($event, video)"
         :class="{ selected: selectedPaths.has(video.path) }"
+        :aria-selected="selectedPaths.has(video.path)"
       >
         <label class="select-box" :title="t('library.select')" @click.stop><input type="checkbox" :aria-label="t('library.select')" :checked="selectedPaths.has(video.path)" @change="toggleSelected(video)" /></label>
-        <div class="list-thumbnail">
+        <div class="list-thumbnail" v-observe-card="video.path">
           <video
-            v-if="video.url"
+            v-if="video.url && visibleCardPaths.has(video.path)"
             :src="video.url"
             preload="metadata"
             muted
@@ -185,6 +197,9 @@
     <!-- 已选择若干个时底部出现的操作条 -->
     <div v-if="selectedPaths.size" class="selection-bar" role="toolbar">
       <span>{{ t('library.selectedCount', { count: selectedPaths.size }) }}</span>
+      <button v-if="singleSelectedVideo" type="button" class="primary" @click="playVideo(singleSelectedVideo)">
+        <PlayIcon :size="14" />{{ t('library.editPlay') }}
+      </button>
       <button type="button" @click="selectAllVisible">{{ t('library.selectAll') }}</button>
       <button type="button" @click="clearSelection">{{ t('library.clearSelection') }}</button>
       <button type="button" class="danger" @click="askDeleteSelected"><TrashIcon :size="14" />{{ t('library.deleteSelected') }}</button>
@@ -253,7 +268,7 @@
 <script setup lang="ts">
 import { showToast } from '@/shared/toast'
 import { t, locale } from '@/shared/i18n'
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, type Directive } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import * as ipc from '@/shared/ipc'
 import { listen } from '@tauri-apps/api/event'
@@ -273,9 +288,22 @@ export interface VideoInfo {
   mouseDataPath?: string
 }
 
+const props = withDefaults(defineProps<{
+  focusVideoPath?: string | null
+  focusVideoSeq?: number
+}>(), {
+  focusVideoPath: null,
+  focusVideoSeq: 0,
+})
+
+const emit = defineEmits<{
+  'focus-handled': [seq: number]
+}>()
+
 const videos = ref<VideoInfo[]>([])
 const isLoading = ref(false)
 const isRefreshing = ref(false)
+const isMounted = ref(false)
 // 默认用缩略图网格；记住用户上次选的视图和排序
 const viewMode = ref<'grid' | 'list'>(localStorage.getItem('library_view_mode') === 'list' ? 'list' : 'grid')
 watch(viewMode, mode => localStorage.setItem('library_view_mode', mode))
@@ -283,8 +311,12 @@ type SortMode = 'newest' | 'oldest' | 'name' | 'size'
 const sortMode = ref<SortMode>((['newest', 'oldest', 'name', 'size'] as const).find(mode => mode === localStorage.getItem('library_sort')) || 'newest')
 watch(sortMode, mode => localStorage.setItem('library_sort', mode))
 const searchQuery = ref('')
-// 不带视频打开编辑器窗口：用户可以在里面打开其它视频或工程文件
+// 若当前正好选中了单个视频，直接打开该视频编辑；否则打开空编辑器窗口
 const openEditorWindow = async () => {
+  if (singleSelectedVideo.value) {
+    await playVideo(singleSelectedVideo.value)
+    return
+  }
   try { await ipc.openVideoPlayer('', null) } catch (error) { showToast(t('library.openEditorFailed', { error: String(error) })) }
 }
 const visibleVideos = computed(() => {
@@ -316,6 +348,11 @@ const groupedVideos = computed(() => {
 
 // 多选：勾选后点击卡片变成切换选择，底部出现操作条
 const selectedPaths = ref(new Set<string>())
+const singleSelectedVideo = computed(() => {
+  if (selectedPaths.value.size !== 1) return null
+  const [onlyPath] = selectedPaths.value
+  return videos.value.find(video => video.path === onlyPath) || null
+})
 const toggleSelected = (video: VideoInfo) => {
   const next = new Set(selectedPaths.value)
   if (!next.delete(video.path)) next.add(video.path)
@@ -329,6 +366,80 @@ watch(videos, list => {
   const existing = new Set(list.map(video => video.path))
   if ([...selectedPaths.value].some(path => !existing.has(path))) selectedPaths.value = new Set([...selectedPaths.value].filter(path => existing.has(path)))
 })
+
+// 录制结束后自动定位并选中新录制的视频
+const normalizeVideoPath = (value: string) =>
+  value.trim().replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase()
+const pathBasename = (value: string) => {
+  const normalized = normalizeVideoPath(value)
+  const idx = normalized.lastIndexOf('/')
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized
+}
+const pathStem = (value: string) => {
+  const base = pathBasename(value)
+  const dot = base.lastIndexOf('.')
+  return dot > 0 ? base.slice(0, dot) : base
+}
+function findMatchingVideo(list: VideoInfo[], targetPath: string): VideoInfo | undefined {
+  const targetNorm = normalizeVideoPath(targetPath)
+  if (!targetNorm) return undefined
+  const exact = list.find(v => normalizeVideoPath(v.path) === targetNorm)
+  if (exact) return exact
+  const targetBase = pathBasename(targetPath)
+  const byName = list.find(v => pathBasename(v.path) === targetBase || pathBasename(v.name) === targetBase)
+  if (byName) return byName
+  const targetStem = pathStem(targetPath)
+  return list.find(v => pathStem(v.path) === targetStem || pathStem(v.name) === targetStem)
+}
+
+let lastAppliedFocusSeq = 0
+let focusRetryTimer: ReturnType<typeof setTimeout> | null = null
+
+async function applyPendingFocus(allowRetry = true) {
+  const target = props.focusVideoPath
+  const seq = props.focusVideoSeq
+  if (!target || !seq || seq <= lastAppliedFocusSeq) return
+  const matched = findMatchingVideo(videos.value, target)
+  if (!matched) {
+    if (allowRetry) {
+      if (focusRetryTimer) clearTimeout(focusRetryTimer)
+      focusRetryTimer = setTimeout(async () => {
+        focusRetryTimer = null
+        await loadVideos()
+        await applyPendingFocus(false)
+      }, 300)
+      return
+    }
+    lastAppliedFocusSeq = seq
+    emit('focus-handled', seq)
+    return
+  }
+  lastAppliedFocusSeq = seq
+  // 若当前搜索词过滤掉了新视频，清空搜索确保新视频立即可见
+  const query = searchQuery.value.trim().toLowerCase()
+  if (query && !matched.name.toLowerCase().includes(query)) {
+    searchQuery.value = ''
+  }
+  selectedPaths.value = new Set([matched.path])
+  if (!visibleCardPaths.value.has(matched.path)) {
+    visibleCardPaths.value = new Set([...visibleCardPaths.value, matched.path])
+  }
+  emit('focus-handled', seq)
+  await nextTick()
+  const card = Array.from(document.querySelectorAll<HTMLElement>('[data-video-path]'))
+    .find(el => el.dataset.videoPath === matched.path)
+  card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  card?.focus?.({ preventScroll: true })
+}
+
+watch(
+  () => [props.focusVideoPath, props.focusVideoSeq] as const,
+  async ([path, seq]) => {
+    if (!path || !seq || seq <= lastAppliedFocusSeq || !isMounted.value) return
+    await loadVideos()
+    await applyPendingFocus(true)
+  },
+)
 
 // 重命名
 const videoToRename = ref<VideoInfo | null>(null)
@@ -355,6 +466,45 @@ const confirmRename = async () => {
 }
 
 const unsupportedMp4Paths = ref(new Set<string>())
+// 仅当视频卡片滚动进入可视区附近时才挂载 <video> 解码缩略图，避免几十个视频同时解码卡死界面
+const visibleCardPaths = ref(new Set<string>())
+let cardObserver: IntersectionObserver | null = null
+const observedPaths = new WeakMap<Element, string>()
+function ensureCardObserver(): IntersectionObserver | null {
+  if (cardObserver || typeof IntersectionObserver === 'undefined') return cardObserver
+  cardObserver = new IntersectionObserver((entries) => {
+    let changed = false
+    const next = new Set(visibleCardPaths.value)
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      const path = observedPaths.get(entry.target)
+      if (path && !next.has(path)) {
+        next.add(path)
+        changed = true
+      }
+      cardObserver?.unobserve(entry.target)
+    }
+    if (changed) visibleCardPaths.value = next
+  }, { rootMargin: '240px 0px' })
+  return cardObserver
+}
+const vObserveCard: Directive<HTMLElement, string> = {
+  mounted(el, binding) {
+    observedPaths.set(el, binding.value)
+    const obs = ensureCardObserver()
+    if (obs) obs.observe(el)
+    else visibleCardPaths.value = new Set([...visibleCardPaths.value, binding.value])
+  },
+  updated(el, binding) {
+    if (binding.value !== binding.oldValue) {
+      observedPaths.set(el, binding.value)
+      ensureCardObserver()?.observe(el)
+    }
+  },
+  unmounted(el) {
+    cardObserver?.unobserve(el)
+  },
+}
 const contextMenu = ref<{ show: boolean; x: number; y: number; video: VideoInfo | null }>({
   show: false,
   x: 0,
@@ -425,7 +575,7 @@ const loadVideos = async () => {
         if (ext === 'mkv') return ''
         return convertFileSrc(v.path)
       })(),
-      hasMouseData: v.hasMouseData || false,
+      hasMouseData: v.hasMouseData || (v as any).has_mouse_data || false,
       mouseDataPath: v.mouseDataPath || (v as any).mouse_data_path || null
     }))
   } catch (error) {
@@ -558,7 +708,13 @@ const formatSize = (bytes: number): string => {
 
 const playVideo = async (video: VideoInfo) => {
   try {
-    await ipc.openVideoPlayer(video.path, video.mouseDataPath || null)
+    let targetPath = video.path
+    if (unsupportedMp4Paths.value.has(video.path)) {
+      setStatus(t('common.loading'), 'progress')
+      targetPath = await ipc.transcodeToPlayableMp4(video.path)
+      unsupportedMp4Paths.value.delete(video.path)
+    }
+    await ipc.openVideoPlayer(targetPath, video.mouseDataPath || null)
   } catch (error) {
     showToast(t('library.openEditorFailed', { error: String(error) }))
   }
@@ -633,17 +789,26 @@ const confirmDelete = async () => {
 }
 
 let stopRecoveredListener: (() => void) | undefined
-onMounted(() => {
+onMounted(async () => {
+  isMounted.value = true
   // 上次崩溃或断电时没录完的录像，在列出视频时会自动补上收尾工作
   listen<string[]>('recordings-recovered', event => setStatus(t('library.recovered', { count: event.payload.length }), 'success'))
     .then(stop => { stopRecoveredListener = stop }).catch(() => {})
-  loadVideos()
   // 点击其他地方时隐藏右键菜单
   document.addEventListener('click', hideContextMenu)
+  await loadVideos()
+  await applyPendingFocus(true)
 })
 
 onUnmounted(() => {
+  isMounted.value = false
+  if (focusRetryTimer) {
+    clearTimeout(focusRetryTimer)
+    focusRetryTimer = null
+  }
   stopRecoveredListener?.()
+  cardObserver?.disconnect()
+  cardObserver = null
   document.removeEventListener('click', hideContextMenu)
 })
 </script>
@@ -800,9 +965,9 @@ onUnmounted(() => {
 }
 
 .video-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-hover);
 }
 
 .video-thumbnail {
@@ -951,8 +1116,7 @@ onUnmounted(() => {
 
 .video-list-item:hover {
   background: var(--bg-elevated);
-  border-color: var(--accent);
-  transform: translateX(4px);
+  border-color: var(--border-hover);
 }
 
 .list-thumbnail {
@@ -1204,19 +1368,27 @@ onUnmounted(() => {
   border-color: #d32f2f;
 }
 
-/* ---------- 布局调整：紧凑的标题栏（搜索 + 排序），缩略图网格更密 ---------- */
-.video-list { padding: 1.25rem; }
-.header-section { gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; }
-.section-title { display: flex; align-items: baseline; gap: 0.5rem; font-size: 1.05rem; white-space: nowrap; }
+/* ---------- 布局调整：双行规整工具栏（上：标题与核心操作；下：通栏搜索 + 排序 + 视图切换），左右对称无重叠 ---------- */
+.video-list, .video-list * { box-sizing: border-box; }
+.video-list { padding: 14px 16px; max-width: 1080px; width: 100%; margin: 0 auto; }
+.header-section { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 12px; }
+.header-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.header-top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.section-title { display: flex; align-items: baseline; gap: 8px; font-size: 0.95rem; font-weight: 600; white-space: nowrap; margin: 0; }
 .section-count { font-size: 0.75rem; font-weight: 500; color: var(--text-tertiary); }
-.header-actions { gap: 0.5rem; flex: 1; justify-content: flex-end; min-width: 0; }
-.search-box { display: flex; align-items: center; gap: 0.4rem; flex: 1; min-width: 110px; max-width: 220px; height: 34px; padding: 0 0.6rem; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-tertiary); }
+.header-actions { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.search-box { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 120px; max-width: none; height: 32px; padding: 0 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-tertiary); }
 .search-box:focus-within { border-color: var(--accent); }
 .search-box input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text-primary); font-size: 0.8125rem; }
 .search-box input::placeholder { color: var(--text-tertiary); }
-.sort-select { height: 34px; max-width: 130px; flex-shrink: 0; }
-.video-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; grid-auto-rows: max-content; align-content: start; }
-.editor-btn { display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.7rem; flex-shrink: 0; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sort-select { height: 32px; min-height: 32px; width: 122px; flex-shrink: 0; }
+.view-toggle { height: 32px; align-items: center; padding: 2px; gap: 2px; background: var(--bg-secondary); flex-shrink: 0; }
+.view-btn { width: 28px; height: 26px; padding: 0; }
+.view-icon { width: 15px; height: 15px; }
+.refresh-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; background: var(--bg-secondary); }
+.refresh-icon { width: 15px; height: 15px; }
+.video-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; grid-auto-rows: max-content; align-content: start; }
+.editor-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; flex-shrink: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .editor-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* 日期分组标题：在网格里独占一行 */
 .group-heading { grid-column: 1 / -1; margin: 0.5rem 0 -0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); }
@@ -1227,11 +1399,14 @@ onUnmounted(() => {
 .select-box { position: absolute; top: 8px; left: 8px; z-index: 3; display: flex; padding: 4px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); opacity: 0; transition: opacity 0.12s; cursor: pointer; }
 .select-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .video-card:hover .select-box, .video-list-item:hover .select-box, .selected .select-box, .select-box:focus-within { opacity: 1; }
-.video-card.selected, .video-list-item.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.video-card.selected, .video-list-item.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 16px rgba(var(--accent-rgb), 0.16); background: var(--bg-elevated); }
+.video-card:focus-visible, .video-list-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .selection-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 0.5rem; margin-top: 1rem; padding: 0.6rem 0.9rem; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md, 10px); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); font-size: 0.8125rem; color: var(--text-primary); }
 .selection-bar > span { flex: 1; font-weight: 600; }
 .selection-bar button { display: inline-flex; align-items: center; gap: 0.35rem; height: 30px; padding: 0 0.7rem; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 0.8125rem; cursor: pointer; }
 .selection-bar button:hover { border-color: var(--accent); }
+.selection-bar button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); font-weight: 600; }
+.selection-bar button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .selection-bar button.danger { background: var(--record); border-color: var(--record); color: #fff; }
 /* 重命名 */
 .rename-field { display: flex; align-items: center; gap: 0.4rem; margin: 0.25rem 0 1.25rem; }

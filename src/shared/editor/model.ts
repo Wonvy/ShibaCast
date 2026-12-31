@@ -2,6 +2,244 @@ export type Easing = 'linear' | 'easeInOut' | 'easeOut' | 'spring'
 export type Origin = 'auto' | 'manual'
 export type ShortcutStyle = 'dark' | 'keycaps-dark' | 'keycaps-light' | 'minimal' | 'glass' | 'gradient' | 'neon' | 'keycaps-3d' | 'keycaps-accent' | 'outline'
 export const SHORTCUT_STYLES: ShortcutStyle[] = ['dark', 'keycaps-dark', 'keycaps-light', 'minimal', 'glass', 'gradient', 'neon', 'keycaps-3d', 'keycaps-accent', 'outline']
+
+export type Scene3DBackdrop =
+  | 'obsidian'
+  | 'midnight'
+  | 'aurora'
+  | 'slate'
+  | 'warm'
+  | 'ice'
+  | 'cloud'
+  | 'sand'
+  | 'solid'
+  | 'gradient'
+  | 'image'
+export const SCENE3D_BACKDROPS: Scene3DBackdrop[] = [
+  'obsidian',
+  'midnight',
+  'aurora',
+  'slate',
+  'warm',
+  'ice',
+  'cloud',
+  'sand',
+  'solid',
+  'gradient',
+  'image',
+]
+export type Scene3DWindowFrame = 'none' | 'macos-light' | 'macos-dark' | 'minimal'
+export const SCENE3D_WINDOW_FRAMES: Scene3DWindowFrame[] = ['none', 'macos-light', 'macos-dark', 'minimal']
+export type Scene3DPresetId =
+  | 'off'
+  | 'cinema'
+  | 'orbit'
+  | 'intro'
+  | 'swing'
+  | 'left'
+  | 'right'
+  | 'isometric'
+  | 'float'
+  | 'follow'
+  | 'custom'
+export const SCENE3D_PRESET_IDS: Scene3DPresetId[] = [
+  'off',
+  'cinema',
+  'orbit',
+  'intro',
+  'swing',
+  'left',
+  'right',
+  'isometric',
+  'float',
+  'follow',
+  'custom',
+]
+export type Scene3DMotionMode = 'none' | 'cinema' | 'orbit' | 'swing' | 'intro' | 'rise'
+export const SCENE3D_MOTION_MODES: Scene3DMotionMode[] = ['none', 'cinema', 'orbit', 'swing', 'intro', 'rise']
+export type Scene3DClipPreset = 'left' | 'right' | 'isometric' | 'float' | 'flat' | 'custom'
+export const SCENE3D_CLIP_PRESETS: Scene3DClipPreset[] = ['left', 'right', 'isometric', 'float', 'flat', 'custom']
+
+export type CanvasPresetId = 'source' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9' | 'custom'
+export const CANVAS_PRESET_IDS: CanvasPresetId[] = ['source', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'custom']
+export type CanvasFitMode = 'contain' | 'cover'
+export const CANVAS_FIT_MODES: CanvasFitMode[] = ['contain', 'cover']
+
+export const CANVAS_PRESET_DIMENSIONS: Record<Exclude<CanvasPresetId, 'source' | 'custom'>, { width: number; height: number }> = {
+  '16:9': { width: 1920, height: 1080 },
+  '9:16': { width: 1080, height: 1920 },
+  '1:1': { width: 1080, height: 1080 },
+  '4:3': { width: 1440, height: 1080 },
+  '3:4': { width: 1080, height: 1440 },
+  '21:9': { width: 2560, height: 1080 },
+}
+
+/** 编辑器输出画布尺寸与适配模式（支持横屏 16:9、竖屏 9:16、方形 1:1、4:3、3:4、21:9 与自定义尺寸）。 */
+export interface CanvasSettings {
+  preset: CanvasPresetId
+  /** 目标画布宽（像素，256 ~ 7680）。preset === 'source' 时跟随源视频宽度。 */
+  width: number
+  /** 目标画布高（像素，256 ~ 7680）。preset === 'source' 时跟随源视频高度。 */
+  height: number
+  /** 源画面在画布中的适配方式：contain 完整显示并呈现舞台背景，cover 铺满裁切。默认 contain。 */
+  fit?: CanvasFitMode
+}
+
+export const defaultCanvas = (source?: Pick<MediaSource, 'width' | 'height'>): CanvasSettings => ({
+  preset: 'source',
+  width: Math.max(256, Math.round((source?.width ?? 1920) / 2) * 2),
+  height: Math.max(256, Math.round((source?.height ?? 1080) / 2) * 2),
+  fit: 'contain',
+})
+
+/** 解析当前工程生效的输出画布尺寸与宽高比。 */
+export function resolveCanvasDimensions(project: Pick<EditorProject, 'source' | 'canvas'>): {
+  width: number
+  height: number
+  aspect: number
+  isCustomAspect: boolean
+  fit: CanvasFitMode
+} {
+  const srcW = Math.max(2, Math.round(project.source.width || 1920))
+  const srcH = Math.max(2, Math.round(project.source.height || 1080))
+  const c = project.canvas
+  const fit: CanvasFitMode = c?.fit === 'cover' ? 'cover' : 'contain'
+  if (!c || c.preset === 'source') {
+    return { width: srcW, height: srcH, aspect: srcW / srcH, isCustomAspect: false, fit }
+  }
+  const width = Math.max(256, Math.min(7680, Math.round(c.width / 2) * 2))
+  const height = Math.max(256, Math.min(7680, Math.round(c.height / 2) * 2))
+  const aspect = width / height
+  return {
+    width,
+    height,
+    aspect,
+    isCustomAspect: Math.abs(aspect - srcW / srcH) > 1e-3,
+    fit,
+  }
+}
+
+/** 计算源视频按指定适配模式（contain / cover）等比放置在目标画布中的像素矩形，杜绝画面拉伸变形。 */
+export function computeVideoContentRect(
+  canvasWidth: number,
+  canvasHeight: number,
+  sourceAspect: number,
+  fit: CanvasFitMode = 'contain',
+): { x: number; y: number; w: number; h: number } {
+  const cw = Math.max(1, canvasWidth)
+  const ch = Math.max(1, canvasHeight)
+  const srcAspect = Number.isFinite(sourceAspect) && sourceAspect > 0 ? sourceAspect : cw / ch
+  const canvasAspect = cw / ch
+  if (Math.abs(srcAspect - canvasAspect) < 1e-4) {
+    return { x: 0, y: 0, w: cw, h: ch }
+  }
+  const fitWidth = fit === 'cover' ? srcAspect < canvasAspect : srcAspect > canvasAspect
+  const w = fitWidth ? cw : ch * srcAspect
+  const h = fitWidth ? cw / srcAspect : ch
+  return { x: (cw - w) * 0.5, y: (ch - h) * 0.5, w, h }
+}
+
+/** 录屏三维舞台与透视展示设置。预览与导出共用同一套三维投影。 */
+export interface Scene3DSettings {
+  enabled: boolean
+  preset?: Scene3DPresetId
+  /** 三维自动运镜动画模式（无需手调关键帧即可自动运镜） */
+  motion?: Scene3DMotionMode
+  /** 自动运镜动画幅度（0 ~ 1，默认 0.65） */
+  motionStrength?: number
+  /** 自动运镜动画速度倍率（0.2 ~ 3，默认 1） */
+  motionSpeed?: number
+  /** 俯仰角 X（度，-45 ~ 45，正值为上沿后倾俯视） */
+  rotateX: number
+  /** 偏航角 Y（度，-45 ~ 45，正值为左近右远朝右展示） */
+  rotateY: number
+  /** 滚转角 Z（度，-30 ~ 30） */
+  rotateZ: number
+  /** 是否使用正交等轴测投影（平行边不收敛，点击三维立方体顶点时自动启用） */
+  orthographic?: boolean
+  /** 透视景深（400 ~ 3000，越小透视感越强） */
+  perspective: number
+  /** 画面在舞台中的缩放比例（0.4 ~ 1.05） */
+  scale: number
+  /** 录屏画面在舞台中的水平偏移（相对画面宽度，-0.75 ~ 0.75，0 为居中） */
+  offsetX?: number
+  /** 录屏画面在舞台中的垂直偏移（相对画面高度，-0.75 ~ 0.75，0 为居中） */
+  offsetY?: number
+  /** 跟随光标与镜头焦点的动态摆动强度（0 ~ 1） */
+  followIntensity: number
+  /** 镜头放大特写时自动回正减缓倾角，便于阅读细节 */
+  flattenOnZoom: boolean
+  /** 画面圆角（相对 1920 宽画面的像素，0 ~ 80） */
+  cornerRadius: number
+  /** 立体悬浮投影强度（0 ~ 1） */
+  shadow: number
+  /** 屏幕边缘玻璃高光边框 */
+  bezel: boolean
+  /** 极简或 macOS 红黄绿窗口顶栏装饰套壳 */
+  windowFrame?: Scene3DWindowFrame
+  /** 舞台背景预设或自定义模式 */
+  backdrop: Scene3DBackdrop
+  /** 纯色背景或自定义渐变起始颜色 */
+  backgroundColor: string
+  /** 自定义渐变终止颜色（backdrop === 'gradient' 时生效） */
+  backgroundColorEnd?: string
+  /** 自定义渐变角度（度，0 ~ 360，默认 135） */
+  backgroundAngle?: number
+  /** 自定义背景图片素材 ID（对应 EditorProject.assets 中的 id） */
+  backgroundImage?: string
+  /** 自定义背景图片模糊度（相对 1920 宽画面的像素，0 ~ 60） */
+  backgroundBlur?: number
+  /** 自定义背景图片暗化遮罩强度（0 ~ 0.9） */
+  backgroundDim?: number
+}
+
+/** 时间轴三维动画片段：在指定时间区间内平滑过渡到目标三维姿态，结束后平滑回归。 */
+export interface Scene3DClip {
+  id: string
+  start: number
+  end: number
+  preset?: Scene3DClipPreset
+  orthographic?: boolean
+  rotateX: number
+  rotateY: number
+  rotateZ: number
+  scale: number
+  offsetX?: number
+  offsetY?: number
+  transitionIn: number
+  transitionOut: number
+  easing: Easing
+  origin: Origin
+  enabled: boolean
+}
+
+export const defaultScene3D = (): Scene3DSettings => ({
+  enabled: false,
+  preset: 'off',
+  motion: 'none',
+  motionStrength: 0.65,
+  motionSpeed: 1,
+  orthographic: false,
+  rotateX: 8,
+  rotateY: 16,
+  rotateZ: 0,
+  perspective: 1100,
+  scale: 0.84,
+  offsetX: 0,
+  offsetY: 0,
+  followIntensity: 0.15,
+  flattenOnZoom: true,
+  cornerRadius: 18,
+  shadow: 0.65,
+  bezel: true,
+  windowFrame: 'none',
+  backdrop: 'obsidian',
+  backgroundColor: '#0c0d12',
+  backgroundColorEnd: '#1e293b',
+  backgroundAngle: 135,
+  backgroundBlur: 0,
+  backgroundDim: 0.2,
+})
 /** 快捷键提示在画面里的位置和大小：x 是水平中心、y 是底边（都是 0–1 的比例），scale 是相对默认大小的倍数。 */
 export interface KeyHintLayout { x: number; y: number; scale: number }
 export const KEY_HINT_SCALE_MIN = 0.4, KEY_HINT_SCALE_MAX = 3
@@ -45,9 +283,9 @@ export interface CameraClip extends Point {
 /** 图层片段的类型。没有写 kind 的是文字（旧工程里的文字片段都没有这个字段）。 */
 export type LayerKind = 'text' | 'shape' | 'path' | 'image'
 export const LAYER_KINDS: LayerKind[] = ['text', 'shape', 'path', 'image']
-/** 形状和标注：矩形、椭圆、直线、箭头、高亮框、聚光灯（框外变暗）、模糊、马赛克、序号圆标。 */
-export type ShapeType = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'blur' | 'mosaic' | 'badge'
-export const SHAPE_TYPES: ShapeType[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'blur', 'mosaic', 'badge']
+/** 形状和标注：矩形、椭圆、直线、箭头、高亮框、聚光灯（框外变暗）、毛玻璃景深浮卡（card）、模糊、马赛克、序号圆标。 */
+export type ShapeType = 'rect' | 'ellipse' | 'line' | 'arrow' | 'highlight' | 'spotlight' | 'card' | 'blur' | 'mosaic' | 'badge'
+export const SHAPE_TYPES: ShapeType[] = ['rect', 'ellipse', 'line', 'arrow', 'highlight', 'spotlight', 'card', 'blur', 'mosaic', 'badge']
 export const TEXT_FONTS = ['sans', 'serif', 'mono', 'rounded'] as const
 /** 花字的样式：都是可选的，没填的就是普通白字。 */
 export interface TextStyle {
@@ -99,6 +337,10 @@ export interface AnnotationClip extends Point {
   /** 描边色；空字符串表示不描边 */
   stroke?: string; strokeWidth?: number
   radius?: number
+  /** 毛玻璃景深浮卡（shape === 'card'）的前景放大倍率（1.0 ~ 2.5，默认 1.28） */
+  zoom?: number
+  /** 毛玻璃景深浮卡（shape === 'card'）的背景高斯虚化强度（0 ~ 60，默认 18） */
+  blur?: number
   // ---- 钢笔路径 ----
   nodes?: PathNode[]; closed?: boolean
   /** 路径整体的缩放倍数 */
@@ -121,6 +363,69 @@ export interface OverlayTrack {
 }
 export const MAX_OVERLAY_TRACKS = 32
 
+/** 时间轴区间变速快进片段：将该源视频区间的播放速度调整为 speed 倍，成片时长自动压缩并可选动态模糊。 */
+export interface SpeedClip {
+  id: string
+  start: number
+  end: number
+  /** 倍速（0.25 ~ 16，如 2 / 3 / 4 / 8） */
+  speed: number
+  /** 快进时开启帧混合滚动动态模糊（默认 true） */
+  motionBlur?: boolean
+  origin: Origin
+  enabled: boolean
+}
+
+export type CutTransition = 'none' | 'fade' | 'slide' | 'zoom'
+export const CUT_TRANSITIONS: CutTransition[] = ['none', 'fade', 'slide', 'zoom']
+
+/** 键鼠操作与镜头运镜自动合成音效设置。 */
+export interface AutoSfxSettings {
+  enabled: boolean
+  /** 键盘打字敲击音 */
+  typing: boolean
+  /** 鼠标点击微动音 */
+  clicks: boolean
+  /** 镜头推拉 / 3D 切镜 / 快进风声 */
+  whoosh: boolean
+  /** 音效总音量（0 ~ 1.5） */
+  volume: number
+}
+
+export const defaultAutoSfx = (): AutoSfxSettings => ({
+  enabled: false,
+  typing: true,
+  clicks: true,
+  whoosh: true,
+  volume: 0.55,
+})
+
+export type OutroCardStyle = 'clean' | 'stack'
+export const OUTRO_CARD_STYLES: OutroCardStyle[] = ['clean', 'stack']
+
+/** 片尾 3D 品牌落版卡（支持极简 3D 翻卡与多卡片 3D 散落汇聚堆叠）。 */
+export interface OutroCardSettings {
+  enabled: boolean
+  style?: OutroCardStyle
+  /** 片尾持续时长（秒，1.2 ~ 8，默认 3.0） */
+  duration: number
+  /** 顶部胶囊徽章（如 "Skill" / "Demo"，可留空） */
+  badge: string
+  /** 主标题 */
+  title: string
+  /** 副标题标语 */
+  subtitle: string
+}
+
+export const defaultOutroCard = (fallbackTitle = 'ShibaCast'): OutroCardSettings => ({
+  enabled: false,
+  style: 'stack',
+  duration: 3.0,
+  badge: 'Skill',
+  title: fallbackTitle.replace(/\.[^.]+$/, '') || 'ShibaCast',
+  subtitle: '',
+})
+
 export interface EditorProject {
   schemaVersion: 1; id: string; name: string; source: MediaSource
   settings: {
@@ -137,7 +442,17 @@ export interface EditorProject {
     keyHintLayout?: KeyHintLayout
   }
   clicks: ClickClip[]; motions: MotionClip[]; cameras: CameraClip[]; annotations: AnnotationClip[]
-  trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations', boolean>>
+  trackVisibility?: Partial<Record<'cameras' | 'clicks' | 'motions' | 'annotations' | 'scene3d' | 'speed', boolean>>
+  /** 时间轴上的三维姿态动画片段（可选）。 */
+  scene3dClips?: Scene3DClip[]
+  /** 时间轴上的区间变速快进片段（可选）。 */
+  speedClips?: SpeedClip[]
+  /** 剪除区间（cuts）衔接处的平滑转场效果（默认 'none'）。 */
+  cutTransition?: CutTransition
+  /** 键鼠操作与镜头运镜自动音效配置（可选）。 */
+  sfx?: AutoSfxSettings
+  /** 片尾 3D 品牌展示卡配置（可选）。 */
+  outroCard?: OutroCardSettings
   /** 项目里导入的素材（图片）。 */
   assets?: ProjectAsset[]
   music?: ProjectMusic
@@ -151,6 +466,10 @@ export interface EditorProject {
   cuts?: CutRange[]
   /** 各音轨的音量与静音（键是音轨序号）。没有记录的音轨按原始音量、不静音处理。 */
   audio?: Record<string, { volume: number; muted: boolean }>
+  /** 三维舞台与透视展示设置（可选，旧工程没有此字段时按平面渲染）。 */
+  scene3d?: Scene3DSettings
+  /** 输出画布尺寸与比例设置（可选，默认跟随源视频原始尺寸）。 */
+  canvas?: CanvasSettings
   originalEvents: MouseEvent[]; originalKeys: KeyEvent[]
 }
 export interface FrameState {
@@ -180,6 +499,8 @@ export function findAnnotation(project: EditorProject, id: string): { clip: Anno
 export interface CutRange { id: string; start: number; end: number }
 /** 源视频里的一段时间（秒）。 */
 export interface TimeSegment { start: number; end: number }
+/** 叠加区间倍速后的分段源视频时间（秒）。 */
+export interface TimedSegment { start: number; end: number; speed: number; motionBlur: boolean }
 
 /**
  * 导出和预览时实际保留的片段：裁剪范围减去中间剪掉的部分，按时间顺序、互不重叠。
@@ -200,25 +521,82 @@ export function keptSegments(duration: number, trim?: { start: number; end: numb
   return segments.length ? segments : [range]
 }
 
-export const segmentsDuration = (segments: TimeSegment[]) => segments.reduce((sum, segment) => sum + segment.end - segment.start, 0)
-
-/** 成片里的时间点对应源视频的哪个时间点。 */
-export function outputToSourceTime(segments: TimeSegment[], time: number): number {
-  let remaining = Math.max(0, time)
-  for (const segment of segments) {
-    const length = segment.end - segment.start
-    if (remaining < length) return segment.start + remaining
-    remaining -= length
+/** 查询源视频某一时刻生效的区间倍速（未覆盖处为 1×）。 */
+export function playbackSpeedAt(sourceTime: number, speedClips?: ReadonlyArray<SpeedClip>): { speed: number; motionBlur: boolean } {
+  if (!speedClips?.length) return { speed: 1, motionBlur: false }
+  let chosen: SpeedClip | null = null
+  for (const clip of speedClips) {
+    if (!clip.enabled || clip.end <= clip.start + 1e-6) continue
+    if (sourceTime < clip.start || sourceTime >= clip.end) continue
+    if (!chosen || clip.start >= chosen.start) chosen = clip
   }
-  return segments.length ? segments[segments.length - 1].end : 0
+  return chosen
+    ? { speed: clamp(chosen.speed, 0.25, 16), motionBlur: chosen.motionBlur !== false }
+    : { speed: 1, motionBlur: false }
+}
+
+/** 将保留的源视频片段按变速片段边界进一步拆分为匀速小段，供成片时长计算、帧采样与音轨变速共用。 */
+export function expandTimedSegments(segments: TimeSegment[], speedClips?: ReadonlyArray<SpeedClip>): TimedSegment[] {
+  const active = (speedClips ?? []).filter(c => c.enabled && c.end > c.start + 1e-6)
+  if (!active.length) return segments.map(s => ({ start: s.start, end: s.end, speed: 1, motionBlur: false }))
+  const result: TimedSegment[] = []
+  for (const seg of segments) {
+    const cuts = new Set<number>([seg.start, seg.end])
+    for (const c of active) {
+      if (c.start > seg.start + 1e-6 && c.start < seg.end - 1e-6) cuts.add(c.start)
+      if (c.end > seg.start + 1e-6 && c.end < seg.end - 1e-6) cuts.add(c.end)
+    }
+    const pts = [...cuts].sort((a, b) => a - b)
+    for (let i = 0; i < pts.length - 1; i++) {
+      const s = pts[i], e = pts[i + 1]
+      if (e - s <= 1e-6) continue
+      const { speed, motionBlur } = playbackSpeedAt((s + e) * 0.5, active)
+      const prev = result[result.length - 1]
+      if (prev && Math.abs(prev.end - s) <= 1e-6 && Math.abs(prev.speed - speed) <= 1e-6 && prev.motionBlur === motionBlur) {
+        prev.end = e
+      } else {
+        result.push({ start: s, end: e, speed, motionBlur })
+      }
+    }
+  }
+  return result.length ? result : segments.map(s => ({ start: s.start, end: s.end, speed: 1, motionBlur: false }))
+}
+
+export const segmentsDuration = (
+  segments: TimeSegment[],
+  speedClips?: ReadonlyArray<SpeedClip>,
+  outroDuration = 0,
+): number =>
+  expandTimedSegments(segments, speedClips).reduce((sum, seg) => sum + (seg.end - seg.start) / seg.speed, 0) +
+  Math.max(0, outroDuration)
+
+/** 成片里的时间点对应源视频的哪个时间点（已计入裁剪、剪除与区间倍速）。 */
+export function outputToSourceTime(
+  segments: TimeSegment[],
+  time: number,
+  speedClips?: ReadonlyArray<SpeedClip>,
+): number {
+  const timed = expandTimedSegments(segments, speedClips)
+  let remaining = Math.max(0, time)
+  for (const segment of timed) {
+    const outLength = (segment.end - segment.start) / segment.speed
+    if (remaining < outLength) return segment.start + remaining * segment.speed
+    remaining -= outLength
+  }
+  return timed.length ? timed[timed.length - 1].end : 0
 }
 
 /** 源视频的时间点对应成片里的哪个时间点（落在被剪掉的部分时，算到它前面那一段的结尾）。 */
-export function sourceToOutputTime(segments: TimeSegment[], time: number): number {
+export function sourceToOutputTime(
+  segments: TimeSegment[],
+  time: number,
+  speedClips?: ReadonlyArray<SpeedClip>,
+): number {
+  const timed = expandTimedSegments(segments, speedClips)
   let output = 0
-  for (const segment of segments) {
+  for (const segment of timed) {
     if (time < segment.start) break
-    output += Math.min(time, segment.end) - segment.start
+    output += (Math.min(time, segment.end) - segment.start) / segment.speed
   }
   return output
 }
@@ -262,6 +640,28 @@ const VALIDATION_LABELS_EN: Record<string, string> = {
   '快捷键位置': 'shortcut hint position',
   '剪掉的片段': 'removed section',
   '音量设置': 'volume setting',
+  '三维效果': '3D presentation settings',
+  '三维角度': '3D rotation angle',
+  '透视景深': '3D perspective depth',
+  '画面缩放': '3D stage scale',
+  '三维跟随': '3D dynamic follow',
+  '画面圆角': '3D corner radius',
+  '立体投影': '3D drop shadow',
+  '舞台背景': '3D stage backdrop',
+  '背景渐变': 'backdrop gradient',
+  '背景图片': 'backdrop image',
+  '三维动画': '3D motion',
+  '画面位置': 'stage position',
+  '三维片段': '3D clip',
+  '三维过渡超过片段长度': '3D transitions are longer than the clip',
+  '窗口套壳': 'window frame',
+  '变速片段': 'speed clip',
+  '倍速': 'playback speed',
+  '剪切转场': 'cut transition',
+  '自动音效': 'auto sound effects',
+  '片尾品牌卡': 'outro brand card',
+  '画布尺寸': 'canvas size',
+  '画布适配': 'canvas fit mode',
   '颜色': 'color',
   '坐标': 'position',
   'X 坐标': 'X position',
@@ -375,7 +775,7 @@ export function validateProject(value: unknown): EditorProject {
   }
   if (p.trackVisibility !== undefined) {
     if (!p.trackVisibility || typeof p.trackVisibility !== 'object' || Array.isArray(p.trackVisibility)) fail('轨道显示状态')
-    for (const name of ['cameras', 'clicks', 'motions', 'annotations'] as const) if (p.trackVisibility[name] !== undefined) boolean(p.trackVisibility[name], '轨道显示状态')
+    for (const name of ['cameras', 'clicks', 'motions', 'annotations', 'scene3d', 'speed'] as const) if (p.trackVisibility[name] !== undefined) boolean(p.trackVisibility[name], '轨道显示状态')
   }
   if (p.trim !== undefined) {
     if (!p.trim || typeof p.trim !== 'object') fail('裁剪范围')
@@ -396,6 +796,44 @@ export function validateProject(value: unknown): EditorProject {
       if (!/^\d{1,2}$/.test(index) || !setting) fail('音量设置')
       finite(setting.volume, 0, 2, '音量设置'); boolean(setting.muted, '音量设置')
     }
+  }
+  if (p.canvas !== undefined) {
+    const c = p.canvas
+    if (!c || typeof c !== 'object' || Array.isArray(c)) fail('画布尺寸')
+    oneOf(c.preset, CANVAS_PRESET_IDS, '画布尺寸')
+    finite(c.width, 256, 7680, '画布尺寸')
+    finite(c.height, 256, 7680, '画布尺寸')
+    if (c.fit !== undefined) oneOf(c.fit, CANVAS_FIT_MODES, '画布适配')
+  }
+  if (p.scene3d !== undefined) {
+    const s = p.scene3d
+    if (!s || typeof s !== 'object' || Array.isArray(s)) fail('三维效果')
+    boolean(s.enabled, '三维效果')
+    if (s.preset !== undefined) oneOf(s.preset, SCENE3D_PRESET_IDS, '三维效果')
+    if (s.motion !== undefined) oneOf(s.motion, SCENE3D_MOTION_MODES, '三维动画')
+    if (s.motionStrength !== undefined) finite(s.motionStrength, 0, 1, '三维动画')
+    if (s.motionSpeed !== undefined) finite(s.motionSpeed, 0.2, 3, '三维动画')
+    if (s.orthographic !== undefined) boolean(s.orthographic, '三维效果')
+    finite(s.rotateX, -45, 45, '三维角度')
+    finite(s.rotateY, -45, 45, '三维角度')
+    finite(s.rotateZ, -30, 30, '三维角度')
+    finite(s.perspective, 400, 3000, '透视景深')
+    finite(s.scale, 0.4, 1.1, '画面缩放')
+    if (s.offsetX !== undefined) finite(s.offsetX, -0.8, 0.8, '画面位置')
+    if (s.offsetY !== undefined) finite(s.offsetY, -0.8, 0.8, '画面位置')
+    finite(s.followIntensity, 0, 1, '三维跟随')
+    boolean(s.flattenOnZoom, '三维效果')
+    finite(s.cornerRadius, 0, 80, '画面圆角')
+    finite(s.shadow, 0, 1, '立体投影')
+    boolean(s.bezel, '三维效果')
+    if (s.windowFrame !== undefined) oneOf(s.windowFrame, SCENE3D_WINDOW_FRAMES, '窗口套壳')
+    oneOf(s.backdrop, SCENE3D_BACKDROPS, '舞台背景')
+    color(s.backgroundColor)
+    if (s.backgroundColorEnd !== undefined) color(s.backgroundColorEnd)
+    if (s.backgroundAngle !== undefined) finite(s.backgroundAngle, 0, 360, '背景渐变')
+    if (s.backgroundImage !== undefined) string(s.backgroundImage, '背景图片', 1024)
+    if (s.backgroundBlur !== undefined) finite(s.backgroundBlur, 0, 60, '背景图片')
+    if (s.backgroundDim !== undefined) finite(s.backgroundDim, 0, 0.9, '背景图片')
   }
   if (p.source.captureRect) {
     finite(p.source.captureRect.x, -100000, 100000, '录制区域 X'); finite(p.source.captureRect.y, -100000, 100000, '录制区域 Y')
@@ -452,6 +890,50 @@ export function validateProject(value: unknown): EditorProject {
     finite(c.transitionIn, 0, c.end - c.start, '进入时长'); finite(c.transitionOut, 0, c.end - c.start, '退出时长')
     if (c.transitionIn + c.transitionOut > c.end - c.start + 1e-8) fail('镜头过渡超过片段长度')
   }
+  if (p.scene3dClips !== undefined) {
+    if (!Array.isArray(p.scene3dClips) || p.scene3dClips.length > 10000) fail('三维片段')
+    for (const c of p.scene3dClips) {
+      if (!c) fail('三维片段')
+      base(c); interval(c); easing(c.easing)
+      if (c.preset !== undefined) oneOf(c.preset, SCENE3D_CLIP_PRESETS, '三维片段')
+      if (c.orthographic !== undefined) boolean(c.orthographic, '三维片段')
+      finite(c.rotateX, -45, 45, '三维角度')
+      finite(c.rotateY, -45, 45, '三维角度')
+      finite(c.rotateZ, -30, 30, '三维角度')
+      finite(c.scale, 0.4, 1.1, '画面缩放')
+      if (c.offsetX !== undefined) finite(c.offsetX, -0.8, 0.8, '画面位置')
+      if (c.offsetY !== undefined) finite(c.offsetY, -0.8, 0.8, '画面位置')
+      finite(c.transitionIn, 0, c.end - c.start, '进入时长')
+      finite(c.transitionOut, 0, c.end - c.start, '退出时长')
+      if (c.transitionIn + c.transitionOut > c.end - c.start + 1e-8) fail('三维过渡超过片段长度')
+    }
+  }
+  if (p.speedClips !== undefined) {
+    if (!Array.isArray(p.speedClips) || p.speedClips.length > 10000) fail('变速片段')
+    for (const c of p.speedClips) {
+      if (!c) fail('变速片段')
+      base(c); interval(c)
+      finite(c.speed, 0.25, 16, '倍速')
+      if (c.motionBlur !== undefined) boolean(c.motionBlur, '变速片段')
+    }
+  }
+  if (p.cutTransition !== undefined) oneOf(p.cutTransition, CUT_TRANSITIONS, '剪切转场')
+  if (p.sfx !== undefined) {
+    const sfx = p.sfx
+    if (!sfx || typeof sfx !== 'object' || Array.isArray(sfx)) fail('自动音效')
+    boolean(sfx.enabled, '自动音效'); boolean(sfx.typing, '自动音效'); boolean(sfx.clicks, '自动音效'); boolean(sfx.whoosh, '自动音效')
+    finite(sfx.volume, 0, 1.5, '自动音效')
+  }
+  if (p.outroCard !== undefined) {
+    const o = p.outroCard
+    if (!o || typeof o !== 'object' || Array.isArray(o)) fail('片尾品牌卡')
+    boolean(o.enabled, '片尾品牌卡')
+    if (o.style !== undefined) oneOf(o.style, OUTRO_CARD_STYLES, '片尾品牌卡')
+    finite(o.duration, 1, 12, '片尾品牌卡')
+    string(o.badge, '片尾品牌卡', 64)
+    string(o.title, '片尾品牌卡', 256)
+    string(o.subtitle, '片尾品牌卡', 512)
+  }
   const optional = <T>(value: T | undefined, check: (value: T) => void) => { if (value !== undefined) check(value) }
   const colorOrNone = (v: unknown) => { if (v !== '') color(v) }
   const annotation = (c: AnnotationClip) => {
@@ -462,6 +944,7 @@ export function validateProject(value: unknown): EditorProject {
     optional(c.width, v => finite(v, -4, 4, '图层大小')); optional(c.height, v => finite(v, -4, 4, '图层大小'))
     optional(c.fill, colorOrNone); optional(c.stroke, colorOrNone); optional(c.fillOpacity, v => finite(v, 0, 1, '图层不透明度'))
     optional(c.strokeWidth, v => finite(v, 0, 200, '描边粗细')); optional(c.radius, v => finite(v, 0, 1000, '圆角'))
+    optional(c.zoom, v => finite(v, 1, 3, '镜头倍率')); optional(c.blur, v => finite(v, 0, 80, '背景图片'))
     optional(c.scale, v => finite(v, 0.05, 20, '图层大小')); optional(c.closed, v => boolean(v, '路径'))
     optional(c.asset, v => string(v, '素材', 128))
     if (c.style !== undefined) {
@@ -493,7 +976,7 @@ export function validateProject(value: unknown): EditorProject {
     if (!Array.isArray(p.assets) || p.assets.length > 2000) fail('素材')
     for (const asset of p.assets) {
       if (!asset) fail('素材')
-      string(asset.id, '素材', 128); string(asset.name, '素材', 512); string(asset.path, '素材', 32768); oneOf(asset.kind, ['image'], '素材')
+      string(asset.id, '素材', 128); string(asset.name, '素材', 512); string(asset.path, '素材', 4 * 1024 * 1024); oneOf(asset.kind, ['image'], '素材')
       finite(asset.width, 1, 32768, '素材'); finite(asset.height, 1, 32768, '素材')
     }
   }

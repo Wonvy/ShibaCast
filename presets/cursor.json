@@ -1,0 +1,459 @@
+{
+  "preset_id": "cursor",
+  "name": "Cursor IDE 快捷键",
+  "app_name": "cursor.exe",
+  "app_icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300D4FF' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5z'/%3E%3Cpath d='M2 17l10 5 10-5'/%3E%3Cpath d='M2 12l10 5 10-5'/%3E%3C/svg%3E",
+  "exe_path": "cursor.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+N",
+      "label": "新建文件",
+      "description": "创建一个新文件",
+      "action_id": null,
+      "tags": ["file", "new"]
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开文件",
+      "description": "打开现有文件",
+      "action_id": null,
+      "tags": ["file", "open"]
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "description": "保存当前文件",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "description": "将文件保存为新名称或位置",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+K",
+      "label": "命令面板",
+      "description": "打开命令面板",
+      "action_id": null,
+      "tags": ["command", "palette"]
+    },
+    {
+      "keys": "Ctrl+P",
+      "label": "快速打开",
+      "description": "快速打开文件",
+      "action_id": null,
+      "tags": ["file", "quick"]
+    },
+    {
+      "keys": "Ctrl+Shift+P",
+      "label": "命令面板",
+      "description": "打开命令面板",
+      "action_id": null,
+      "tags": ["command", "palette"]
+    },
+    {
+      "keys": "Ctrl+`",
+      "label": "切换终端",
+      "description": "显示或隐藏集成终端",
+      "action_id": null,
+      "tags": ["terminal", "toggle"]
+    },
+    {
+      "keys": "Ctrl+B",
+      "label": "切换侧边栏",
+      "description": "显示或隐藏侧边栏",
+      "action_id": null,
+      "tags": ["sidebar", "toggle"]
+    },
+    {
+      "keys": "Ctrl+J",
+      "label": "切换面板",
+      "description": "显示或隐藏底部面板",
+      "action_id": null,
+      "tags": ["panel", "toggle"]
+    },
+    {
+      "keys": "Ctrl+/",
+      "label": "切换行注释",
+      "description": "切换当前行的注释",
+      "action_id": null,
+      "tags": ["comment", "edit"]
+    },
+    {
+      "keys": "Shift+Alt+A",
+      "label": "切换块注释",
+      "description": "切换块注释",
+      "action_id": null,
+      "tags": ["comment", "edit"]
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "description": "在当前文件中查找",
+      "action_id": null,
+      "tags": ["search", "find"]
+    },
+    {
+      "keys": "Ctrl+H",
+      "label": "替换",
+      "description": "在当前文件中查找和替换",
+      "action_id": null,
+      "tags": ["search", "replace"]
+    },
+    {
+      "keys": "Ctrl+Shift+F",
+      "label": "在文件中查找",
+      "description": "在整个工作区中搜索",
+      "action_id": null,
+      "tags": ["search", "workspace"]
+    },
+    {
+      "keys": "Ctrl+Shift+H",
+      "label": "在文件中替换",
+      "description": "在整个工作区中替换",
+      "action_id": null,
+      "tags": ["search", "replace"]
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "转到行",
+      "description": "跳转到指定行号",
+      "action_id": null,
+      "tags": ["navigation", "goto"]
+    },
+    {
+      "keys": "Ctrl+Shift+O",
+      "label": "转到符号",
+      "description": "跳转到文件中的符号",
+      "action_id": null,
+      "tags": ["navigation", "symbol"]
+    },
+    {
+      "keys": "Ctrl+T",
+      "label": "转到符号（工作区）",
+      "description": "在工作区中搜索符号",
+      "action_id": null,
+      "tags": ["navigation", "symbol"]
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "添加选择到下一个匹配项",
+      "description": "选择下一个相同的文本",
+      "action_id": null,
+      "tags": ["edit", "multicursor"]
+    },
+    {
+      "keys": "Ctrl+Shift+L",
+      "label": "选择所有匹配项",
+      "description": "选择所有相同的文本",
+      "action_id": null,
+      "tags": ["edit", "multicursor"]
+    },
+    {
+      "keys": "Alt+Click",
+      "label": "插入光标",
+      "description": "在点击位置插入多个光标",
+      "action_id": null,
+      "tags": ["edit", "multicursor"]
+    },
+    {
+      "keys": "Ctrl+Alt+Up",
+      "label": "在上方插入光标",
+      "description": "在上方行插入光标",
+      "action_id": null,
+      "tags": ["edit", "multicursor"]
+    },
+    {
+      "keys": "Ctrl+Alt+Down",
+      "label": "在下方插入光标",
+      "description": "在下方行插入光标",
+      "action_id": null,
+      "tags": ["edit", "multicursor"]
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "description": "撤销上一步操作",
+      "action_id": null,
+      "tags": ["edit", "undo"]
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "description": "重做刚才撤销的操作",
+      "action_id": null,
+      "tags": ["edit", "redo"]
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "剪切",
+      "description": "剪切选中内容",
+      "action_id": null,
+      "tags": ["edit", "cut"]
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "description": "复制选中内容",
+      "action_id": null,
+      "tags": ["edit", "copy"]
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "description": "粘贴剪贴板内容",
+      "action_id": null,
+      "tags": ["edit", "paste"]
+    },
+    {
+      "keys": "Ctrl+Shift+V",
+      "label": "粘贴并格式化",
+      "description": "粘贴并自动格式化",
+      "action_id": null,
+      "tags": ["edit", "paste"]
+    },
+    {
+      "keys": "Alt+Up",
+      "label": "向上移动行",
+      "description": "将当前行向上移动",
+      "action_id": null,
+      "tags": ["edit", "move"]
+    },
+    {
+      "keys": "Alt+Down",
+      "label": "向下移动行",
+      "description": "将当前行向下移动",
+      "action_id": null,
+      "tags": ["edit", "move"]
+    },
+    {
+      "keys": "Shift+Alt+Up",
+      "label": "向上复制行",
+      "description": "向上复制当前行",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Shift+Alt+Down",
+      "label": "向下复制行",
+      "description": "向下复制当前行",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Ctrl+Enter",
+      "label": "在下方插入行",
+      "description": "在当前行下方插入新行",
+      "action_id": null,
+      "tags": ["edit", "insert"]
+    },
+    {
+      "keys": "Ctrl+Shift+Enter",
+      "label": "在上方插入行",
+      "description": "在当前行上方插入新行",
+      "action_id": null,
+      "tags": ["edit", "insert"]
+    },
+    {
+      "keys": "Ctrl+Shift+K",
+      "label": "删除行",
+      "description": "删除当前行",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+C",
+      "label": "添加行注释",
+      "description": "添加行注释",
+      "action_id": null,
+      "tags": ["comment", "add"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+U",
+      "label": "删除行注释",
+      "description": "删除行注释",
+      "action_id": null,
+      "tags": ["comment", "remove"]
+    },
+    {
+      "keys": "Ctrl+]",
+      "label": "增加缩进",
+      "description": "增加行缩进",
+      "action_id": null,
+      "tags": ["format", "indent"]
+    },
+    {
+      "keys": "Ctrl+[",
+      "label": "减少缩进",
+      "description": "减少行缩进",
+      "action_id": null,
+      "tags": ["format", "indent"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+F",
+      "label": "格式化文档",
+      "description": "格式化整个文档",
+      "action_id": null,
+      "tags": ["format", "document"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+X",
+      "label": "删除尾随空格",
+      "description": "删除行尾空格",
+      "action_id": null,
+      "tags": ["format", "clean"]
+    },
+    {
+      "keys": "Ctrl+W",
+      "label": "关闭编辑器",
+      "description": "关闭当前编辑器标签",
+      "action_id": null,
+      "tags": ["file", "close"]
+    },
+    {
+      "keys": "Ctrl+K W",
+      "label": "关闭所有编辑器",
+      "description": "关闭所有编辑器标签",
+      "action_id": null,
+      "tags": ["file", "close"]
+    },
+    {
+      "keys": "Ctrl+Tab",
+      "label": "下一个编辑器",
+      "description": "切换到下一个编辑器",
+      "action_id": null,
+      "tags": ["navigation", "editor"]
+    },
+    {
+      "keys": "Ctrl+Shift+Tab",
+      "label": "上一个编辑器",
+      "description": "切换到上一个编辑器",
+      "action_id": null,
+      "tags": ["navigation", "editor"]
+    },
+    {
+      "keys": "Ctrl+1",
+      "label": "聚焦到第一个编辑器组",
+      "description": "切换到第一个编辑器组",
+      "action_id": null,
+      "tags": ["navigation", "editor"]
+    },
+    {
+      "keys": "Ctrl+2",
+      "label": "聚焦到第二个编辑器组",
+      "description": "切换到第二个编辑器组",
+      "action_id": null,
+      "tags": ["navigation", "editor"]
+    },
+    {
+      "keys": "Ctrl+\\",
+      "label": "拆分编辑器",
+      "description": "拆分编辑器",
+      "action_id": null,
+      "tags": ["editor", "split"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+\\",
+      "label": "垂直拆分编辑器",
+      "description": "垂直拆分编辑器",
+      "action_id": null,
+      "tags": ["editor", "split"]
+    },
+    {
+      "keys": "F2",
+      "label": "重命名符号",
+      "description": "重命名符号",
+      "action_id": null,
+      "tags": ["refactor", "rename"]
+    },
+    {
+      "keys": "F12",
+      "label": "转到定义",
+      "description": "跳转到符号定义",
+      "action_id": null,
+      "tags": ["navigation", "definition"]
+    },
+    {
+      "keys": "Alt+F12",
+      "label": "查看定义",
+      "description": "在弹窗中查看定义",
+      "action_id": null,
+      "tags": ["navigation", "definition"]
+    },
+    {
+      "keys": "Shift+F12",
+      "label": "查看引用",
+      "description": "查看符号的所有引用",
+      "action_id": null,
+      "tags": ["navigation", "references"]
+    },
+    {
+      "keys": "Ctrl+.",
+      "label": "快速修复",
+      "description": "显示快速修复建议",
+      "action_id": null,
+      "tags": ["code", "fix"]
+    },
+    {
+      "keys": "Shift+F10",
+      "label": "显示上下文菜单",
+      "description": "显示右键菜单",
+      "action_id": null,
+      "tags": ["menu", "context"]
+    },
+    {
+      "keys": "Ctrl+Space",
+      "label": "触发建议",
+      "description": "触发代码补全建议",
+      "action_id": null,
+      "tags": ["code", "completion"]
+    },
+    {
+      "keys": "Ctrl+Shift+Space",
+      "label": "触发参数提示",
+      "description": "显示函数参数提示",
+      "action_id": null,
+      "tags": ["code", "hint"]
+    },
+    {
+      "keys": "Ctrl+K Ctrl+I",
+      "label": "显示悬停信息",
+      "description": "显示符号的悬停信息",
+      "action_id": null,
+      "tags": ["code", "hover"]
+    },
+    {
+      "keys": "F1",
+      "label": "显示命令面板",
+      "description": "显示所有命令",
+      "action_id": null,
+      "tags": ["command", "help"]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "替换文件",
+      "description": "在工作区中替换文件",
+      "action_id": null,
+      "tags": ["search", "replace"]
+    },
+    {
+      "keys": "Ctrl+Shift+N",
+      "label": "新窗口",
+      "description": "打开新窗口",
+      "action_id": null,
+      "tags": ["window", "new"]
+    },
+    {
+      "keys": "Ctrl+Shift+W",
+      "label": "关闭窗口",
+      "description": "关闭当前窗口",
+      "action_id": null,
+      "tags": ["window", "close"]
+    }
+  ]
+}
+

@@ -1,5 +1,6 @@
 //! Non-destructive editor persistence and a frame-accurate MP4 encoder.
 //! The frontend uses the same canvas renderer for preview and exported frames.
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -35,6 +36,7 @@ struct ExportJob {
     output: PathBuf,
     temporary: PathBuf,
     log_path: PathBuf,
+    sfx_temp: Option<PathBuf>,
     /// 导出 GIF 时：编码器先生成临时 MP4，结束时再用这个 ffmpeg 转成 GIF。
     gif_ffmpeg: Option<PathBuf>,
 }
@@ -47,6 +49,9 @@ impl Drop for ExportJob {
         }
         let _ = fs::remove_file(&self.temporary);
         let _ = fs::remove_file(&self.log_path);
+        if let Some(sfx) = &self.sfx_temp {
+            let _ = fs::remove_file(sfx);
+        }
         if self.gif_ffmpeg.is_some() { for extension in ["palette.png", "gif"] { let _ = fs::remove_file(self.temporary.with_extension(extension)); } }
     }
 }
@@ -81,12 +86,18 @@ pub struct ExportRequest {
     /// 空表示保留整段。
     #[serde(default)]
     audio_segments: Vec<[f64; 2]>,
+    /// 带区间倍速的分段源视频时间 [start, end, speed]；非空时按段截取并通过 atempo 同步变速。
+    #[serde(default)]
+    audio_timed_segments: Vec<[f64; 3]>,
     /// 各音轨的音量（按音轨序号）：1 为原始音量，0 为静音；没有列出的音轨按 1 处理。
     #[serde(default)]
     audio_volumes: Vec<f64>,
     /// 背景音乐：铺在整个成片上（不跟着画面一起被剪），和录屏的声音混成一条音轨。
     #[serde(default)]
     music: Option<ExportMusic>,
+    /// 自动合成的键鼠与运镜音效（16-bit PCM WAV Base64）。
+    #[serde(default)]
+    sfx_wav_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -176,6 +187,108 @@ fn audio_plan(mode: &str, tracks: usize, segments: &[[f64; 2]], volumes: &[f64])
     }
 }
 
+/// FFmpeg `atempo` 单级仅接受 [0.5, 2.0]，超范围倍速自动拆为多级串联。
+fn atempo_steps(speed: f64) -> Vec<String> {
+    let mut s = speed.clamp(0.25, 16.0);
+    let mut out = Vec::new();
+    while s > 2.0 + 1e-6 {
+        out.push("atempo=2.000".to_string());
+        s /= 2.0;
+    }
+    while s < 0.5 - 1e-6 {
+        out.push("atempo=0.500".to_string());
+        s /= 0.5;
+    }
+    if (s - 1.0).abs() > 1e-4 {
+        out.push(format!("atempo={s:.3}"));
+    }
+    out
+}
+
+/// 含有区间倍速（SpeedClip）时，对每条活动音轨按分段 `atrim` + `atempo` 变速后再拼接（`concat`）。
+fn audio_plan_timed(mode: &str, tracks: usize, timed: &[[f64; 3]], volumes: &[f64]) -> AudioPlan {
+    let volume = |index: usize| volumes.get(index).copied().filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 4.0);
+    let active: Vec<usize> = (0..tracks).filter(|index| volume(*index) > 0.0).collect();
+    if active.is_empty() || timed.is_empty() {
+        return AudioPlan { filter: None, maps: vec![] };
+    }
+    let mut chains: Vec<String> = Vec::new();
+    for &track in &active {
+        let mut part_labels: Vec<String> = Vec::new();
+        for (p_idx, &[start, end, speed]) in timed.iter().enumerate() {
+            if end <= start + 1e-6 {
+                continue;
+            }
+            let mut steps = vec![format!("atrim={start:.6}:{end:.6}"), "asetpts=N/SR/TB".to_string()];
+            steps.extend(atempo_steps(speed));
+            if (volume(track) - 1.0).abs() > 1e-6 {
+                steps.push(format!("volume={:.3}", volume(track)));
+            }
+            let label = format!("[at{track}_{p_idx}]");
+            chains.push(format!("[1:a:{track}]{}{label}", steps.join(",")));
+            part_labels.push(label);
+        }
+        if part_labels.is_empty() {
+            continue;
+        }
+        if part_labels.len() == 1 {
+            chains.push(format!("{}anull[a{track}]", part_labels[0]));
+        } else {
+            chains.push(format!(
+                "{}concat=n={}:v=0:a=1[a{track}]",
+                part_labels.join(""),
+                part_labels.len()
+            ));
+        }
+    }
+    if mode == "mix" && active.len() > 1 {
+        let inputs: String = active.iter().map(|index| format!("[a{index}]")).collect();
+        chains.push(format!("{inputs}amix=inputs={}:duration=longest:dropout_transition=0[aout]", active.len()));
+        AudioPlan { filter: Some(chains.join(";")), maps: vec!["[aout]".into()] }
+    } else {
+        AudioPlan { filter: Some(chains.join(";")), maps: active.iter().map(|index| format!("[a{index}]")).collect() }
+    }
+}
+
+/// 在现有音轨计划（原声 / 背景音乐）之上叠加自动音效输入流 `[sfx_input:a:0]`。
+fn mix_sfx_into_plan(base: AudioPlan, sfx_input: usize, total_duration: f64) -> AudioPlan {
+    let sfx_chain = format!(
+        "[{sfx_input}:a:0]atrim=0:{:.6},asetpts=N/SR/TB[sfx]",
+        total_duration.max(0.05)
+    );
+    if base.maps.is_empty() {
+        return AudioPlan { filter: Some(sfx_chain), maps: vec!["[sfx]".into()] };
+    }
+    // 若原先有多条独立音轨或单条未经过滤镜的原声，先汇成单条基准流再与 [sfx] 混合
+    if base.maps.len() == 1 {
+        let map0 = &base.maps[0];
+        if map0 == "1:a?" || map0 == "1:a:0" {
+            return AudioPlan {
+                filter: Some(format!(
+                    "{sfx_chain};[1:a:0][sfx]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final_sfx]"
+                )),
+                maps: vec!["[final_sfx]".into()],
+            };
+        }
+        let prefix = base.filter.map(|f| format!("{f};")).unwrap_or_default();
+        return AudioPlan {
+            filter: Some(format!(
+                "{prefix}{sfx_chain};{map0}[sfx]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final_sfx]"
+            )),
+            maps: vec!["[final_sfx]".into()],
+        };
+    }
+    let prefix = base.filter.map(|f| format!("{f};")).unwrap_or_default();
+    let all_inputs = format!("{}[sfx]", base.maps.join(""));
+    let count = base.maps.len() + 1;
+    AudioPlan {
+        filter: Some(format!(
+            "{prefix}{sfx_chain};{all_inputs}amix=inputs={count}:duration=longest:dropout_transition=0:normalize=0[final_sfx]"
+        )),
+        maps: vec!["[final_sfx]".into()],
+    }
+}
+
 fn separate_audio() -> String {
     "separate".to_string()
 }
@@ -203,27 +316,139 @@ fn parse_rate(value: &str) -> Option<f64> {
     (rate.is_finite() && rate > 0.0).then_some(rate)
 }
 
-fn probe_using_tool(ffprobe: &Path, source: &Path) -> Result<Value, String> {
-    let output = hidden_command(ffprobe)
-        .args([
-            "-v",
-            "error",
-            "-show_streams",
-            "-show_format",
-            "-of",
-            "json",
-        ])
+#[derive(Debug, Clone, PartialEq)]
+struct ProbedMedia {
+    width: Option<u32>,
+    height: Option<u32>,
+    duration: Option<f64>,
+    fps: Option<f64>,
+    audio_tracks: usize,
+}
+
+fn parse_hms_duration(raw: &str) -> Option<f64> {
+    let clean = raw.trim().trim_end_matches(',');
+    if clean.eq_ignore_ascii_case("N/A") || clean.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = clean.split(':').collect();
+    if parts.len() != 3 {
+        return clean.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    }
+    let hours: f64 = parts[0].trim().parse().ok()?;
+    let mins: f64 = parts[1].trim().parse().ok()?;
+    let secs: f64 = parts[2].trim().parse().ok()?;
+    let total = hours * 3600.0 + mins * 60.0 + secs;
+    (total.is_finite() && total > 0.0).then_some(total)
+}
+
+fn parse_video_dimensions_and_fps(video_desc: &str) -> (Option<(u32, u32)>, Option<f64>) {
+    let mut dims = None;
+    for raw_tok in video_desc.split_whitespace() {
+        let tok = raw_tok.trim_matches(|c: char| matches!(c, ',' | ';' | '[' | ']' | '(' | ')'));
+        if tok.starts_with("0x") || tok.starts_with("0X") {
+            continue;
+        }
+        if let Some((w_str, h_str)) = tok.split_once('x') {
+            if let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>()) {
+                if (2..=32768).contains(&w) && (2..=32768).contains(&h) {
+                    dims = Some((w, h));
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut fps = None;
+    let mut tbr = None;
+    for seg in video_desc.split(',') {
+        let s = seg.trim();
+        let s_clean = s.split('(').next().unwrap_or(s).trim();
+        if let Some(num) = s_clean.strip_suffix(" fps") {
+            if let Some(rate) = parse_rate(num.trim()) {
+                fps = Some(rate);
+                break;
+            }
+        } else if tbr.is_none() {
+            if let Some(num) = s_clean.strip_suffix(" tbr") {
+                tbr = parse_rate(num.trim());
+            }
+        }
+    }
+    (dims, fps.or(tbr))
+}
+
+fn parse_ffmpeg_probe_stderr(stderr: &str) -> Result<ProbedMedia, String> {
+    if !stderr.contains("Input #0,") {
+        let msg = stderr
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or(stderr)
+            .trim();
+        return Err(crate::tr!("无法读取视频：{}", "Could not read the video: {}", msg));
+    }
+
+    let mut width = None;
+    let mut height = None;
+    let mut fps = None;
+    let mut duration = None;
+    let mut stream_duration = None;
+    let mut audio_tracks = 0usize;
+
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Output #") {
+            break;
+        }
+        if duration.is_none() {
+            if let Some(rest) = trimmed.strip_prefix("Duration:") {
+                let first = rest.split(',').next().unwrap_or(rest);
+                duration = parse_hms_duration(first);
+            }
+        }
+        if stream_duration.is_none() {
+            let upper = trimmed.to_ascii_uppercase();
+            if upper.starts_with("DURATION") {
+                if let Some((_, val)) = trimmed.split_once(':') {
+                    stream_duration = parse_hms_duration(val);
+                }
+            }
+        }
+        if trimmed.starts_with("Stream #") {
+            if width.is_none() {
+                if let Some((_, video_desc)) = trimmed.split_once("Video:") {
+                    let (dims, rate) = parse_video_dimensions_and_fps(video_desc);
+                    if let Some((w, h)) = dims {
+                        width = Some(w);
+                        height = Some(h);
+                    }
+                    fps = rate;
+                }
+            }
+            if trimmed.contains("Audio:") {
+                audio_tracks += 1;
+            }
+        }
+    }
+
+    Ok(ProbedMedia {
+        width,
+        height,
+        duration: duration.or(stream_duration),
+        fps,
+        audio_tracks,
+    })
+}
+
+fn probe_using_ffmpeg(ffmpeg: &Path, source: &Path) -> Result<ProbedMedia, String> {
+    let output = hidden_command(ffmpeg)
+        .args(["-hide_banner", "-nostats", "-i"])
         .arg(source)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| crate::tr!("无法读取视频信息，请检查 FFprobe 是否已安装：{}", "Could not read the video information. Check that FFprobe is installed: {}", e))?;
-    if !output.status.success() {
-        return Err(crate::tr!(
-            "无法读取视频：{}", "Could not read the video: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    serde_json::from_slice(&output.stdout).map_err(|e| crate::tr!("视频信息格式无效：{}", "The video information is invalid: {}", e))
+        .map_err(|e| crate::tr!("无法读取视频信息，请检查 FFmpeg 是否已安装：{}", "Could not read the video information. Check that FFmpeg is installed: {}", e))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_ffmpeg_probe_stderr(&stderr)
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
@@ -265,39 +490,29 @@ fn event_array(value: Option<Value>, label: &str) -> Result<Vec<Value>, String> 
 }
 
 fn load_source(app: &AppHandle, video_path: &str) -> Result<EditorSource, String> {
-    load_source_using_tool(&tool_path(app, "ffprobe"), video_path)
+    load_source_using_tool(&tool_path(app, "ffmpeg"), video_path)
 }
 
-fn load_source_using_tool(ffprobe: &Path, video_path: &str) -> Result<EditorSource, String> {
+fn load_source_using_tool(ffmpeg: &Path, video_path: &str) -> Result<EditorSource, String> {
     let path = fs::canonicalize(video_path).map_err(|e| crate::tr!("找不到视频文件：{}", "Video file not found: {}", e))?;
     if !path.is_file() {
         return Err(crate::tr!("请选择一个视频文件", "Choose a video file").into());
     }
-    let metadata = probe_using_tool(ffprobe, &path)?;
-    let streams = metadata
-        .get("streams")
-        .and_then(Value::as_array)
-        .ok_or(crate::tr!("视频缺少流信息", "The video has no stream information"))?;
-    let video = streams
-        .iter()
-        .find(|stream| stream["codec_type"] == "video")
-        .ok_or(crate::tr!("文件中没有视频流", "The file contains no video stream"))?;
-    let width = video["width"].as_u64().unwrap_or(0) as u32;
-    let height = video["height"].as_u64().unwrap_or(0) as u32;
-    let duration = metadata["format"]["duration"]
-        .as_str()
-        .and_then(|s| s.parse::<f64>().ok())
-        .or_else(|| video["duration"].as_str().and_then(|s| s.parse().ok()))
-        .unwrap_or(0.0);
+    let probed = probe_using_ffmpeg(ffmpeg, &path)?;
+    let (Some(width), Some(height)) = (probed.width, probed.height) else {
+        return Err(crate::tr!("文件中没有视频流", "The file contains no video stream").into());
+    };
+    let capture = read_sidecar(&path, ".capture.json")?;
+    let sidecar_duration = capture
+        .as_ref()
+        .and_then(|c| c.get("duration"))
+        .and_then(Value::as_f64)
+        .filter(|d| d.is_finite() && *d > 0.0);
+    let duration = probed.duration.or(sidecar_duration).unwrap_or(0.0);
     if width == 0 || height == 0 || !duration.is_finite() || duration <= 0.0 {
         return Err(crate::tr!("视频缺少有效的尺寸或时长，请先完成录制", "The video has no valid size or duration. Finish the recording first").into());
     }
-    let fps = video["avg_frame_rate"]
-        .as_str()
-        .and_then(parse_rate)
-        .or_else(|| video["r_frame_rate"].as_str().and_then(parse_rate))
-        .unwrap_or(30.0);
-    let capture = read_sidecar(&path, ".capture.json")?;
+    let fps = probed.fps.unwrap_or(30.0);
     // Legacy recordings may have a pointer burned into the pixels; be conservative.
     let cursor_baked = capture
         .as_ref()
@@ -320,10 +535,7 @@ fn load_source_using_tool(ffprobe: &Path, video_path: &str) -> Result<EditorSour
         mouse_events,
         keyboard_events,
         capture,
-        audio_tracks: streams
-            .iter()
-            .filter(|stream| stream["codec_type"] == "audio")
-            .count(),
+        audio_tracks: probed.audio_tracks,
     })
 }
 
@@ -506,6 +718,16 @@ fn validate_export_request(request: &ExportRequest) -> Result<usize, String> {
             return Err(crate::tr!("找不到背景音乐文件：{}", "The background music file was not found: {}", music.path));
         }
     }
+    for &[start, end, speed] in &request.audio_timed_segments {
+        if !start.is_finite() || !end.is_finite() || !speed.is_finite() || start < 0.0 || end <= start || !(0.25..=16.0).contains(&speed) {
+            return Err(crate::tr!("变速音轨时间段无效", "Invalid timed audio segment").into());
+        }
+    }
+    if let Some(sfx) = &request.sfx_wav_base64 {
+        if sfx.len() > 64 * 1024 * 1024 {
+            return Err(crate::tr!("自动音效数据过大", "Auto SFX audio payload is too large").into());
+        }
+    }
     if request.fps == 0 || request.fps > 60 {
         return Err(crate::tr!("导出帧率需要在 1–60 fps 之间", "The export frame rate must be between 1 and 60 fps").into());
     }
@@ -524,14 +746,12 @@ fn create_export(
 ) -> Result<(String, Arc<ExportJob>), String> {
     create_export_using_tools(
         &tool_path(app, "ffmpeg"),
-        &tool_path(app, "ffprobe"),
         request,
     )
 }
 
 fn create_export_using_tools(
     ffmpeg: &Path,
-    ffprobe: &Path,
     request: ExportRequest,
 ) -> Result<(String, Arc<ExportJob>), String> {
     let frame_bytes = validate_export_request(&request)?;
@@ -554,11 +774,34 @@ fn create_export_using_tools(
     let id = unique_suffix();
     let temporary = output.with_file_name(format!(".shibacast-export-{}.part.mp4", id));
     let log_path = output.with_file_name(format!(".shibacast-export-{}.log", id));
-    let log_file = OpenOptions::new()
+    let sfx_temp = if !gif && request.audio_mode != "none" {
+        if let Some(b64) = request.sfx_wav_base64.as_ref().filter(|s| !s.is_empty()) {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|e| crate::tr!("自动音效数据解码失败：{}", "Could not decode auto SFX audio: {}", e))?;
+            let wav_path = output.with_file_name(format!(".shibacast-export-{}.sfx.wav", id));
+            fs::write(&wav_path, &bytes)
+                .map_err(|e| crate::tr!("无法写入临时音效文件：{}", "Could not write temporary SFX file: {}", e))?;
+            Some(wav_path)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let log_file = match OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&log_path)
-        .map_err(|e| crate::tr!("输出目录不可写：{}", "The output folder is not writable: {}", e))?;
+    {
+        Ok(f) => f,
+        Err(e) => {
+            if let Some(sfx) = &sfx_temp {
+                let _ = fs::remove_file(sfx);
+            }
+            return Err(crate::tr!("输出目录不可写：{}", "The output folder is not writable: {}", e));
+        }
+    };
     let mut command = hidden_command(ffmpeg);
     command.args([
         "-hide_banner",
@@ -580,35 +823,79 @@ fn create_export_using_tools(
     if request.audio_mode != "none" {
         command.arg("-i").arg(&source);
     }
-    // 背景音乐是第三个输入；音量为 0 等于没有
+    // 背景音乐是下一个输入；音量为 0 等于没有
+    let mut next_input_idx = if request.audio_mode != "none" { 2usize } else { 1usize };
     let music = request.music.as_ref().filter(|music| request.audio_mode != "none" && music.volume > 0.0 && music.duration > 0.0);
-    if let Some(music) = music {
+    let music_input_idx = if let Some(music) = music {
         if music.repeat { command.args(["-stream_loop", "-1"]); }
         if music.offset > 0.0 { command.args(["-ss", &format!("{:.3}", music.offset)]); }
         command.arg("-i").arg(&music.path);
-    }
+        let idx = next_input_idx;
+        next_input_idx += 1;
+        Some(idx)
+    } else {
+        None
+    };
+    let sfx_input_idx = if let Some(sfx_path) = &sfx_temp {
+        command.arg("-i").arg(sfx_path);
+        let idx = next_input_idx;
+        next_input_idx += 1;
+        let _ = next_input_idx;
+        Some(idx)
+    } else {
+        None
+    };
+    let duration = request.frame_count as f64 / request.fps as f64;
     command.args(["-map", "0:v:0"]);
     if request.audio_mode != "none" {
-        let adjusted = !request.audio_segments.is_empty() || request.audio_volumes.iter().any(|volume| (*volume - 1.0).abs() > 1e-6);
-        // 需要知道有几条音轨的情况：混音，或者要对音轨做裁剪 / 调音量
-        let tracks = if adjusted || request.audio_mode == "mix" || music.is_some() {
-            match probe_using_tool(ffprobe, &source) {
-                Ok(metadata) => metadata["streams"].as_array().map(|streams| streams.iter().filter(|s| s["codec_type"] == "audio").count()).unwrap_or(0),
+        let has_speed = request.audio_timed_segments.iter().any(|seg| (seg[2] - 1.0).abs() > 1e-4);
+        let adjusted = has_speed || !request.audio_segments.is_empty() || request.audio_volumes.iter().any(|volume| (*volume - 1.0).abs() > 1e-6);
+        // 需要知道有几条音轨的情况：混音、自动音效、背景音乐，或者要对音轨做裁剪 / 变速 / 调音量
+        let tracks = if adjusted || request.audio_mode == "mix" || music.is_some() || sfx_input_idx.is_some() {
+            match probe_using_ffmpeg(ffmpeg, &source) {
+                Ok(probed) => probed.audio_tracks,
                 Err(error) => {
                     drop(log_file);
                     let _ = fs::remove_file(&log_path);
+                    if let Some(sfx) = &sfx_temp { let _ = fs::remove_file(sfx); }
                     return Err(error);
                 }
             }
         } else { 0 };
-        let plan = match music {
-            Some(music) => audio_plan_with_music(tracks, &request.audio_segments, &request.audio_volumes, 2, music),
-            None => audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes),
+        let mut plan = if has_speed {
+            let base = audio_plan_timed(
+                if music.is_some() || sfx_input_idx.is_some() { "mix" } else { &request.audio_mode },
+                tracks,
+                &request.audio_timed_segments,
+                &request.audio_volumes,
+            );
+            if let (Some(m), Some(m_idx)) = (music, music_input_idx) {
+                let m_chain = music_chain(m_idx, m);
+                if base.maps.is_empty() {
+                    AudioPlan { filter: Some(m_chain), maps: vec!["[music]".into()] }
+                } else {
+                    let prefix = base.filter.map(|f| format!("{f};")).unwrap_or_default();
+                    let voice = &base.maps[0];
+                    AudioPlan {
+                        filter: Some(format!("{prefix}{m_chain};{voice}[music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final]")),
+                        maps: vec!["[final]".into()],
+                    }
+                }
+            } else {
+                base
+            }
+        } else {
+            match (music, music_input_idx) {
+                (Some(music), Some(m_idx)) => audio_plan_with_music(tracks, &request.audio_segments, &request.audio_volumes, m_idx, music),
+                _ => audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes),
+            }
         };
+        if let Some(sfx_idx) = sfx_input_idx {
+            plan = mix_sfx_into_plan(plan, sfx_idx, duration);
+        }
         if let Some(filter) = &plan.filter { command.args(["-filter_complex", filter]); }
         for map in &plan.maps { command.args(["-map", map]); }
     }
-    let duration = request.frame_count as f64 / request.fps as f64;
     command
         .args([
             "-c:v",
@@ -638,6 +925,7 @@ fn create_export_using_tools(
         Ok(child) => child,
         Err(error) => {
             let _ = fs::remove_file(&log_path);
+            if let Some(sfx) = &sfx_temp { let _ = fs::remove_file(sfx); }
             return Err(crate::tr!("无法启动 MP4 编码器：{}", "Could not start the MP4 encoder: {}", error));
         }
     };
@@ -657,6 +945,7 @@ fn create_export_using_tools(
             output,
             temporary,
             log_path,
+            sfx_temp,
             gif_ffmpeg: gif.then(|| ffmpeg.to_path_buf()),
         }),
     ))
@@ -935,8 +1224,10 @@ mod tests {
             frame_count: 600,
             audio_mode: "separate".into(),
             audio_segments: vec![],
+            audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
+            sfx_wav_base64: None,
         }
     }
 
@@ -1004,6 +1295,36 @@ mod tests {
     }
 
     #[test]
+    fn parses_ffmpeg_input_banner_dimensions_fps_duration_and_audio_streams() {
+        let banner = r#"Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'demo.mp4':
+  Metadata:
+    major_brand     : isom
+  Duration: 00:01:05.50, start: 0.000000, bitrate: 4521 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 4120 kb/s, 59.94 fps, 60 tbr, 15360 tbn (default)
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706d), 48000 Hz, stereo, fltp, 192 kb/s (default)
+  Stream #0:2[0x3](und): Audio: aac (LC) (mp4a / 0x6134706d), 48000 Hz, mono, fltp, 128 kb/s
+At least one output file must be specified"#;
+        let probed = parse_ffmpeg_probe_stderr(banner).unwrap();
+        assert_eq!(probed.width, Some(1920));
+        assert_eq!(probed.height, Some(1080));
+        assert_eq!(probed.audio_tracks, 2);
+        assert!((probed.duration.unwrap() - 65.5).abs() < 1e-6);
+        assert!((probed.fps.unwrap() - 59.94).abs() < 1e-6);
+
+        let mkv = r#"Input #0, matroska,webm, from 'live.mkv':
+  Duration: N/A, start: 0.000000, bitrate: N/A
+  Stream #0:0: Video: h264, yuv420p, 1280x720, 30 tbr, 1k tbn
+    Metadata:
+      DURATION        : 00:00:04.250000000"#;
+        let mkv_probed = parse_ffmpeg_probe_stderr(mkv).unwrap();
+        assert_eq!(mkv_probed.width, Some(1280));
+        assert_eq!(mkv_probed.height, Some(720));
+        assert_eq!(mkv_probed.fps, Some(30.0));
+        assert!((mkv_probed.duration.unwrap() - 4.25).abs() < 1e-6);
+        assert!(parse_ffmpeg_probe_stderr("demo.mp4: Invalid data found when processing input").is_err());
+    }
+
+    #[test]
     fn ffmpeg_export_preserves_two_audio_tracks_and_cleans_cancellation() {
         // Windows 的包在 ffmpeg/ffmpeg-8.0.1-essentials_build/bin，macOS 的在 ffmpeg/bin
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ffmpeg");
@@ -1013,14 +1334,8 @@ mod tests {
         } else {
             "ffmpeg"
         });
-        let ffprobe = bin.join(if cfg!(windows) {
-            "ffprobe.exe"
-        } else {
-            "ffprobe"
-        });
-        // This integration check uses the project's bundled tools; other hosts
-        // still run all deterministic validation tests without that bundle.
-        if !ffmpeg.is_file() || !ffprobe.is_file() {
+        // This integration check uses the project's bundled ffmpeg; ffprobe is no longer required.
+        if !ffmpeg.is_file() {
             return;
         }
         let directory =
@@ -1063,7 +1378,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let source_info = load_source_using_tool(&ffprobe, &source.to_string_lossy()).unwrap();
+        let source_info = load_source_using_tool(&ffmpeg, &source.to_string_lossy()).unwrap();
         assert!(
             source_info.cursor_baked,
             "unknown baked cursor state is conservative"
@@ -1088,7 +1403,7 @@ mod tests {
             br#"[{"key":"Ctrl","is_down":true,"timestamp_ms":500}]"#,
         )
         .unwrap();
-        let source_info = load_source_using_tool(&ffprobe, &source.to_string_lossy()).unwrap();
+        let source_info = load_source_using_tool(&ffmpeg, &source.to_string_lossy()).unwrap();
         assert!(!source_info.cursor_baked);
         assert_eq!(source_info.mouse_events.len(), 1);
         assert_eq!(source_info.keyboard_events.len(), 1);
@@ -1104,10 +1419,12 @@ mod tests {
             frame_count: 30,
             audio_mode: "separate".into(),
             audio_segments: vec![],
+            audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
+            sfx_wav_base64: None,
         };
-        let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+        let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         let frame = vec![128u8; 160 * 90 * 4];
         assert!(
             write_frame(&job, 1, &frame).is_err(),
@@ -1126,25 +1443,11 @@ mod tests {
         }
         finish_job(&job).unwrap();
         assert!(output.is_file());
-        let metadata = probe_using_tool(&ffprobe, &output).unwrap();
-        let streams = metadata["streams"].as_array().unwrap();
-        assert_eq!(
-            streams
-                .iter()
-                .filter(|s| s["codec_type"] == "audio")
-                .count(),
-            2
-        );
-        let video = streams.iter().find(|s| s["codec_type"] == "video").unwrap();
-        assert_eq!(video["width"], 160);
-        assert_eq!(video["height"], 90);
-        assert_eq!(video["nb_frames"], "30");
-        let duration: f64 = metadata["format"]["duration"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
-        assert!((duration - 1.0).abs() < 0.08);
+        let metadata = probe_using_ffmpeg(&ffmpeg, &output).unwrap();
+        assert_eq!(metadata.audio_tracks, 2);
+        assert_eq!(metadata.width, Some(160));
+        assert_eq!(metadata.height, Some(90));
+        assert!((metadata.duration.unwrap() - 1.0).abs() < 0.08);
         drop(job);
         // 背景音乐：比成片短的音乐循环铺满，和录屏的两条音轨混成一条；录屏静音时只剩音乐
         let music_file = directory.join("music.wav");
@@ -1160,17 +1463,18 @@ mod tests {
                 frame_count: 30,
                 audio_mode: "separate".into(),
                 audio_segments: vec![],
+                audio_timed_segments: vec![],
                 audio_volumes: volumes,
                 music: Some(ExportMusic { path: music_file.to_string_lossy().to_string(), volume: 0.8, offset: 0.1, fade_in: 0.2, fade_out: 0.2, repeat: true, duration: 1.0 }),
+                sfx_wav_base64: None,
             };
-            let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+            let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
             for index in 0..30 { write_frame(&job, index, &frame).unwrap(); }
             finish_job(&job).unwrap();
-            let metadata = probe_using_tool(&ffprobe, &output).unwrap();
-            let audio: Vec<_> = metadata["streams"].as_array().unwrap().iter().filter(|s| s["codec_type"] == "audio").collect();
-            assert_eq!(audio.len(), 1, "{name}: 有背景音乐时只输出一条混好的音轨");
+            let metadata = probe_using_ffmpeg(&ffmpeg, &output).unwrap();
+            assert_eq!(metadata.audio_tracks, 1, "{name}: 有背景音乐时只输出一条混好的音轨");
             // 0.4 秒的音乐循环之后，声音要一直持续到成片结尾附近
-            let length: f64 = audio[0]["duration"].as_str().unwrap().parse().unwrap();
+            let length = metadata.duration.unwrap();
             assert!((length - 1.0).abs() < 0.12, "{name}: 音轨长度 {length}");
             let detect = hidden_command(&ffmpeg).args(["-hide_banner", "-ss", "0.6", "-i"]).arg(&output).args(["-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
             let report = String::from_utf8_lossy(&detect.stderr).to_string();
@@ -1181,10 +1485,11 @@ mod tests {
         let request = ExportRequest {
             source_path: source.to_string_lossy().to_string(),
             output_path: directory.join("missing-music.mp4").to_string_lossy().to_string(),
-            width: 160, height: 90, fps: 30, frame_count: 30, audio_mode: "mix".into(), audio_segments: vec![], audio_volumes: vec![],
+            width: 160, height: 90, fps: 30, frame_count: 30, audio_mode: "mix".into(), audio_segments: vec![], audio_timed_segments: vec![], audio_volumes: vec![],
             music: Some(ExportMusic { path: directory.join("nope.mp3").to_string_lossy().to_string(), volume: 1.0, offset: 0.0, fade_in: 0.0, fade_out: 0.0, repeat: false, duration: 1.0 }),
+            sfx_wav_base64: None,
         };
-        assert!(create_export_using_tools(&ffmpeg, &ffprobe, request).is_err());
+        assert!(create_export_using_tools(&ffmpeg, request).is_err());
         // GIF：同一条流程，结束时转成 GIF，不留下临时文件
         let gif_output = directory.join("edited.gif");
         let request = ExportRequest {
@@ -1196,10 +1501,12 @@ mod tests {
             frame_count: 10,
             audio_mode: "mix".into(),
             audio_segments: vec![],
+            audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
+            sfx_wav_base64: None,
         };
-        let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+        let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         for index in 0..10 {
             write_frame(&job, index, &frame).unwrap();
         }
@@ -1220,10 +1527,12 @@ mod tests {
             frame_count: 30,
             audio_mode: "mix".into(),
             audio_segments: vec![],
+            audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
+            sfx_wav_base64: None,
         };
-        let (_, job) = create_export_using_tools(&ffmpeg, &ffprobe, request).unwrap();
+        let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         write_frame(&job, 0, &frame).unwrap();
         let temporary = job.temporary.clone();
         let log_path = job.log_path.clone();
@@ -1288,5 +1597,29 @@ mod tests {
         assert_eq!(audio_plan("mix", 2, &[], &[0.0, 0.0]), AudioPlan { filter: None, maps: vec![] });
         let mixed = audio_plan("mix", 2, &[[0.5, 3.0]], &[]);
         assert!(mixed.filter.unwrap().ends_with("[a0][a1]amix=inputs=2:duration=longest:dropout_transition=0[aout]"));
+    }
+
+    #[test]
+    fn timed_speed_audio_chains_atempo_stages_and_mixes_auto_sfx() {
+        assert_eq!(atempo_steps(1.0), Vec::<String>::new());
+        assert_eq!(atempo_steps(4.0), vec!["atempo=2.000", "atempo=2.000"]);
+        assert_eq!(atempo_steps(6.0), vec!["atempo=2.000", "atempo=2.000", "atempo=1.500"]);
+        assert_eq!(atempo_steps(0.25), vec!["atempo=0.500", "atempo=0.500"]);
+
+        let timed = audio_plan_timed("mix", 1, &[[0.0, 2.0, 1.0], [2.0, 6.0, 4.0]], &[1.0]);
+        assert_eq!(timed.maps, vec!["[a0]".to_string()]);
+        let f = timed.filter.unwrap();
+        assert!(f.contains("atrim=2.000000:6.000000,asetpts=N/SR/TB,atempo=2.000,atempo=2.000[at0_1]"), "{f}");
+        assert!(f.contains("[at0_0][at0_1]concat=n=2:v=0:a=1[a0]"), "{f}");
+
+        // 无原声音轨时，自动音效单独输出为 [sfx]
+        let silent_with_sfx = mix_sfx_into_plan(AudioPlan { filter: None, maps: vec![] }, 2, 4.5);
+        assert_eq!(silent_with_sfx.maps, vec!["[sfx]".to_string()]);
+        assert!(silent_with_sfx.filter.unwrap().contains("[2:a:0]atrim=0:4.500000"));
+
+        // 有原声或音乐时，自动音效与现有输出流无衰减混合
+        let combined = mix_sfx_into_plan(AudioPlan { filter: Some("[1:a:0]anull[a0]".into()), maps: vec!["[a0]".into()] }, 3, 5.0);
+        assert_eq!(combined.maps, vec!["[final_sfx]".to_string()]);
+        assert!(combined.filter.unwrap().contains("[a0][sfx]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[final_sfx]"));
     }
 }

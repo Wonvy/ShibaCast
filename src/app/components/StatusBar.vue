@@ -36,7 +36,7 @@ import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, LoaderCircle } 
 import { t } from '@/shared/i18n'
 import { statusEntries } from '@/shared/statusBar'
 
-const MIN_HEIGHT = 32
+const MIN_HEIGHT = 28
 const STORAGE_KEY = 'main_statusbar_height'
 const icons = { info: Info, success: CircleCheck, error: CircleAlert, progress: LoaderCircle }
 
@@ -74,10 +74,10 @@ onUnmounted(() => { window.removeEventListener('resize', onWindowResize); docume
 </script>
 
 <style scoped>
-.status-bar { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 32px; background: var(--bg-secondary); border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; overflow: hidden; }
-.status-resizer { position: absolute; top: -3px; left: 0; right: 0; height: 7px; cursor: ns-resize; z-index: 2; }
-.status-resizer:hover, .status-resizer:focus-visible { background: rgba(var(--accent-rgb, 242, 154, 56), 0.35); outline: none; }
-.status-row { flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 31px; padding: 0 12px; min-width: 0; }
+.status-bar { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 28px; background: var(--bg-primary); border-top: 1px solid var(--border); color: var(--text-tertiary); font-size: 12px; overflow: hidden; }
+.status-resizer { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 2; }
+.status-resizer:hover, .status-resizer:focus-visible { background: rgba(var(--accent-rgb, 242, 154, 56), 0.25); outline: none; }
+.status-row { flex-shrink: 0; display: flex; align-items: center; gap: 10px; height: 27px; padding: 0 14px; min-width: 0; }
 .status-message { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .status-message.idle { color: var(--text-tertiary); }
 .status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

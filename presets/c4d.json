@@ -1,0 +1,571 @@
+{
+  "preset_id": "c4d",
+  "name": "Cinema 4D 快捷键",
+  "app_name": "cinema4d.exe",
+  "app_icon": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23011A27'%3E%3Cpath d='M12 2L2 7v10c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-10-5z'/%3E%3Cpath d='M12 2v20c5.16-1.26 9-6.45 9-12V7l-9-5z' fill='%23FFFFFF' opacity='0.1'/%3E%3Cpath d='M8 8h8v8H8V8zm2 2v4h4v-4h-4z' fill='%23FFFFFF'/%3E%3C/svg%3E",
+  "exe_path": "cinema4d.exe",
+  "platform": "windows",
+  "mappings": [
+    {
+      "keys": "Ctrl+N",
+      "label": "新建项目",
+      "description": "创建一个新项目",
+      "action_id": null,
+      "tags": ["file", "new"]
+    },
+    {
+      "keys": "Ctrl+O",
+      "label": "打开项目",
+      "description": "打开现有项目文件",
+      "action_id": null,
+      "tags": ["file", "open"]
+    },
+    {
+      "keys": "Ctrl+S",
+      "label": "保存",
+      "description": "保存当前项目",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+Shift+S",
+      "label": "另存为",
+      "description": "将项目保存为新文件",
+      "action_id": null,
+      "tags": ["file", "save"]
+    },
+    {
+      "keys": "Ctrl+E",
+      "label": "导出",
+      "description": "导出当前场景",
+      "action_id": null,
+      "tags": ["file", "export"]
+    },
+    {
+      "keys": "Ctrl+I",
+      "label": "导入",
+      "description": "导入文件到场景",
+      "action_id": null,
+      "tags": ["file", "import"]
+    },
+    {
+      "keys": "Ctrl+Z",
+      "label": "撤销",
+      "description": "撤销上一步操作",
+      "action_id": null,
+      "tags": ["edit", "undo"]
+    },
+    {
+      "keys": "Ctrl+Y",
+      "label": "重做",
+      "description": "重做刚才撤销的操作",
+      "action_id": null,
+      "tags": ["edit", "redo"]
+    },
+    {
+      "keys": "Ctrl+X",
+      "label": "剪切",
+      "description": "剪切选中对象",
+      "action_id": null,
+      "tags": ["edit", "cut"]
+    },
+    {
+      "keys": "Ctrl+C",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "copy"]
+    },
+    {
+      "keys": "Ctrl+V",
+      "label": "粘贴",
+      "description": "粘贴剪贴板内容",
+      "action_id": null,
+      "tags": ["edit", "paste"]
+    },
+    {
+      "keys": "Delete",
+      "label": "删除",
+      "description": "删除选中对象",
+      "action_id": null,
+      "tags": ["edit", "delete"]
+    },
+    {
+      "keys": "Ctrl+D",
+      "label": "复制",
+      "description": "复制选中对象",
+      "action_id": null,
+      "tags": ["edit", "duplicate"]
+    },
+    {
+      "keys": "Ctrl+Shift+D",
+      "label": "实例化",
+      "description": "创建对象实例",
+      "action_id": null,
+      "tags": ["edit", "instance"]
+    },
+    {
+      "keys": "Ctrl+A",
+      "label": "全选",
+      "description": "选择所有对象",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+Shift+A",
+      "label": "取消选择",
+      "description": "取消所有选择",
+      "action_id": null,
+      "tags": ["edit", "select"]
+    },
+    {
+      "keys": "Ctrl+G",
+      "label": "编组",
+      "description": "将选中对象编组",
+      "action_id": null,
+      "tags": ["object", "group"]
+    },
+    {
+      "keys": "Ctrl+Shift+G",
+      "label": "取消编组",
+      "description": "取消对象编组",
+      "action_id": null,
+      "tags": ["object", "ungroup"]
+    },
+    {
+      "keys": "Space",
+      "label": "播放/暂停",
+      "description": "播放或暂停动画",
+      "action_id": null,
+      "tags": ["animation", "playback"]
+    },
+    {
+      "keys": "F1",
+      "label": "透视图",
+      "description": "切换到透视图",
+      "action_id": null,
+      "tags": ["view", "perspective"]
+    },
+    {
+      "keys": "F2",
+      "label": "顶视图",
+      "description": "切换到顶视图",
+      "action_id": null,
+      "tags": ["view", "top"]
+    },
+    {
+      "keys": "F3",
+      "label": "右视图",
+      "description": "切换到右视图",
+      "action_id": null,
+      "tags": ["view", "right"]
+    },
+    {
+      "keys": "F4",
+      "label": "正视图",
+      "description": "切换到正视图",
+      "action_id": null,
+      "tags": ["view", "front"]
+    },
+    {
+      "keys": "F5",
+      "label": "四视图",
+      "description": "切换到四视图布局",
+      "action_id": null,
+      "tags": ["view", "quad"]
+    },
+    {
+      "keys": "Alt+V",
+      "label": "视图设置",
+      "description": "打开视图设置",
+      "action_id": null,
+      "tags": ["view", "settings"]
+    },
+    {
+      "keys": "H",
+      "label": "适合窗口",
+      "description": "使场景适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "Shift+H",
+      "label": "适合选择",
+      "description": "使选中对象适合窗口",
+      "action_id": null,
+      "tags": ["view", "fit"]
+    },
+    {
+      "keys": "O",
+      "label": "优化显示",
+      "description": "优化视图显示",
+      "action_id": null,
+      "tags": ["view", "optimize"]
+    },
+    {
+      "keys": "Ctrl+R",
+      "label": "渲染活动视图",
+      "description": "渲染当前活动视图",
+      "action_id": null,
+      "tags": ["render", "view"]
+    },
+    {
+      "keys": "Shift+R",
+      "label": "渲染到图片查看器",
+      "description": "渲染到图片查看器",
+      "action_id": null,
+      "tags": ["render", "picture"]
+    },
+    {
+      "keys": "Alt+R",
+      "label": "渲染设置",
+      "description": "打开渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "N",
+      "label": "立方体",
+      "description": "创建立方体对象",
+      "action_id": null,
+      "tags": ["object", "primitive"]
+    },
+    {
+      "keys": "Shift+N",
+      "label": "球体",
+      "description": "创建球体对象",
+      "action_id": null,
+      "tags": ["object", "primitive"]
+    },
+    {
+      "keys": "Ctrl+N",
+      "label": "新建项目",
+      "description": "创建新项目",
+      "action_id": null,
+      "tags": ["file", "new"]
+    },
+    {
+      "keys": "E",
+      "label": "移动工具",
+      "description": "切换到移动工具",
+      "action_id": null,
+      "tags": ["tool", "move"]
+    },
+    {
+      "keys": "R",
+      "label": "旋转工具",
+      "description": "切换到旋转工具",
+      "action_id": null,
+      "tags": ["tool", "rotate"]
+    },
+    {
+      "keys": "T",
+      "label": "缩放工具",
+      "description": "切换到缩放工具",
+      "action_id": null,
+      "tags": ["tool", "scale"]
+    },
+    {
+      "keys": "L",
+      "label": "实时选择工具",
+      "description": "切换到实时选择工具",
+      "action_id": null,
+      "tags": ["tool", "select"]
+    },
+    {
+      "keys": "W",
+      "label": "框选工具",
+      "description": "切换到框选工具",
+      "action_id": null,
+      "tags": ["tool", "select"]
+    },
+    {
+      "keys": "C",
+      "label": "转换为可编辑对象",
+      "description": "将参数对象转换为可编辑对象",
+      "action_id": null,
+      "tags": ["object", "convert"]
+    },
+    {
+      "keys": "M",
+      "label": "材质管理器",
+      "description": "打开材质管理器",
+      "action_id": null,
+      "tags": ["material", "manager"]
+    },
+    {
+      "keys": "Shift+M",
+      "label": "创建新材质",
+      "description": "创建新材质",
+      "action_id": null,
+      "tags": ["material", "create"]
+    },
+    {
+      "keys": "U",
+      "label": "UV编辑",
+      "description": "打开UV编辑器",
+      "action_id": null,
+      "tags": ["edit", "uv"]
+    },
+    {
+      "keys": "I",
+      "label": "等参线",
+      "description": "显示或隐藏等参线",
+      "action_id": null,
+      "tags": ["view", "isoparm"]
+    },
+    {
+      "keys": "K",
+      "label": "切刀工具",
+      "description": "切换到切刀工具",
+      "action_id": null,
+      "tags": ["tool", "knife"]
+    },
+    {
+      "keys": "B",
+      "label": "桥接工具",
+      "description": "切换到桥接工具",
+      "action_id": null,
+      "tags": ["tool", "bridge"]
+    },
+    {
+      "keys": "X",
+      "label": "轴心",
+      "description": "显示或隐藏轴心",
+      "action_id": null,
+      "tags": ["view", "axis"]
+    },
+    {
+      "keys": "Y",
+      "label": "坐标",
+      "description": "显示或隐藏坐标",
+      "action_id": null,
+      "tags": ["view", "coordinate"]
+    },
+    {
+      "keys": "Z",
+      "label": "缩放",
+      "description": "缩放视图",
+      "action_id": null,
+      "tags": ["view", "zoom"]
+    },
+    {
+      "keys": "1",
+      "label": "点模式",
+      "description": "切换到点编辑模式",
+      "action_id": null,
+      "tags": ["mode", "point"]
+    },
+    {
+      "keys": "2",
+      "label": "边模式",
+      "description": "切换到边编辑模式",
+      "action_id": null,
+      "tags": ["mode", "edge"]
+    },
+    {
+      "keys": "3",
+      "label": "多边形模式",
+      "description": "切换到多边形编辑模式",
+      "action_id": null,
+      "tags": ["mode", "polygon"]
+    },
+    {
+      "keys": "4",
+      "label": "对象模式",
+      "description": "切换到对象模式",
+      "action_id": null,
+      "tags": ["mode", "object"]
+    },
+    {
+      "keys": "Ctrl+Shift+C",
+      "label": "连接对象+删除",
+      "description": "连接对象并删除原始对象",
+      "action_id": null,
+      "tags": ["object", "connect"]
+    },
+    {
+      "keys": "Alt+C",
+      "label": "连接对象",
+      "description": "连接选中对象",
+      "action_id": null,
+      "tags": ["object", "connect"]
+    },
+    {
+      "keys": "Alt+G",
+      "label": "对齐到网格",
+      "description": "将对象对齐到网格",
+      "action_id": null,
+      "tags": ["object", "align"]
+    },
+    {
+      "keys": "Alt+F",
+      "label": "对齐到活动对象",
+      "description": "将对象对齐到活动对象",
+      "action_id": null,
+      "tags": ["object", "align"]
+    },
+    {
+      "keys": "Alt+B",
+      "label": "对齐到法线",
+      "description": "对齐到法线",
+      "action_id": null,
+      "tags": ["object", "align"]
+    },
+    {
+      "keys": "Ctrl+Shift+F",
+      "label": "冻结变换",
+      "description": "冻结对象变换",
+      "action_id": null,
+      "tags": ["object", "freeze"]
+    },
+    {
+      "keys": "Alt+D",
+      "label": "重置PSR",
+      "description": "重置位置、缩放、旋转",
+      "action_id": null,
+      "tags": ["object", "reset"]
+    },
+    {
+      "keys": "Shift+F",
+      "label": "帧选择",
+      "description": "使选中对象适合帧",
+      "action_id": null,
+      "tags": ["view", "frame"]
+    },
+    {
+      "keys": "Alt+F",
+      "label": "帧全部",
+      "description": "使所有对象适合帧",
+      "action_id": null,
+      "tags": ["view", "frame"]
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "description": "在对象管理器中查找",
+      "action_id": null,
+      "tags": ["search", "find"]
+    },
+    {
+      "keys": "F8",
+      "label": "播放动画",
+      "description": "播放动画",
+      "action_id": null,
+      "tags": ["animation", "playback"]
+    },
+    {
+      "keys": "F9",
+      "label": "渲染到图片查看器",
+      "description": "渲染到图片查看器",
+      "action_id": null,
+      "tags": ["render", "picture"]
+    },
+    {
+      "keys": "F10",
+      "label": "渲染设置",
+      "description": "打开渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "F11",
+      "label": "编辑渲染设置",
+      "description": "编辑渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "F12",
+      "label": "渲染活动视图",
+      "description": "渲染当前活动视图",
+      "action_id": null,
+      "tags": ["render", "view"]
+    },
+    {
+      "keys": "Shift+F12",
+      "label": "渲染所有视图",
+      "description": "渲染所有视图",
+      "action_id": null,
+      "tags": ["render", "view"]
+    },
+    {
+      "keys": "Ctrl+Shift+F",
+      "label": "冻结变换",
+      "description": "冻结对象变换",
+      "action_id": null,
+      "tags": ["object", "freeze"]
+    },
+    {
+      "keys": "Alt+D",
+      "label": "重置PSR",
+      "description": "重置位置、缩放、旋转",
+      "action_id": null,
+      "tags": ["object", "reset"]
+    },
+    {
+      "keys": "Shift+F",
+      "label": "帧选择",
+      "description": "使选中对象适合帧",
+      "action_id": null,
+      "tags": ["view", "frame"]
+    },
+    {
+      "keys": "Alt+F",
+      "label": "帧全部",
+      "description": "使所有对象适合帧",
+      "action_id": null,
+      "tags": ["view", "frame"]
+    },
+    {
+      "keys": "Ctrl+F",
+      "label": "查找",
+      "description": "在对象管理器中查找",
+      "action_id": null,
+      "tags": ["search", "find"]
+    },
+    {
+      "keys": "F8",
+      "label": "播放动画",
+      "description": "播放动画",
+      "action_id": null,
+      "tags": ["animation", "playback"]
+    },
+    {
+      "keys": "F9",
+      "label": "渲染到图片查看器",
+      "description": "渲染到图片查看器",
+      "action_id": null,
+      "tags": ["render", "picture"]
+    },
+    {
+      "keys": "F10",
+      "label": "渲染设置",
+      "description": "打开渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "F11",
+      "label": "编辑渲染设置",
+      "description": "编辑渲染设置",
+      "action_id": null,
+      "tags": ["render", "settings"]
+    },
+    {
+      "keys": "F12",
+      "label": "渲染活动视图",
+      "description": "渲染当前活动视图",
+      "action_id": null,
+      "tags": ["render", "view"]
+    },
+    {
+      "keys": "Shift+F12",
+      "label": "渲染所有视图",
+      "description": "渲染所有视图",
+      "action_id": null,
+      "tags": ["render", "view"]
+    }
+  ]
+}
+

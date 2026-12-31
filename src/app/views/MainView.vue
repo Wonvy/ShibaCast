@@ -1,28 +1,22 @@
 <template>
   <div class="main-view">
-    <header class="header">
+    <header
+      class="header"
+      data-tauri-drag-region
+      @mousedown="startWindowDrag"
+      @dblclick="handleTitlebarDblClick($event, canMaximizeMain)"
+    >
       <div class="logo">
-        <ShibaLogo :size="30" />
+        <ShibaLogo :size="20" />
         <h1>ShibaCast</h1>
       </div>
-      <nav class="tabs-header" :aria-label="t('nav.main')">
-        <button
-          v-for="tab in tabs"
-          :key="tab.id"
-          class="tab-button"
-          :class="{ active: tab.matches.includes(activeTab) }"
-          @click="activeTab = tab.id"
-        >
-          <component :is="tab.icon" class="tab-icon" />
-          <span class="tab-label">{{ t(tab.label) }}</span>
-        </button>
-      </nav>
+      <WindowControls :show-maximize="canMaximizeMain" />
     </header>
     <SetupGuide />
     <ToastHost />
 
     <div class="tabs-container">
-      <!-- “设置”里的两个子页面 -->
+      <!-- “设置”里的子页面 -->
       <div v-if="activeTab === 'general' || activeTab === 'shortcuts' || activeTab === 'presets'" class="sub-tabs" role="tablist">
         <button role="tab" :aria-selected="activeTab === 'general'" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'">{{ t('nav.general') }}</button>
         <button role="tab" :aria-selected="activeTab === 'shortcuts'" :class="{ active: activeTab === 'shortcuts' }" @click="activeTab = 'shortcuts'">{{ t('nav.keyDisplay') }}</button>
@@ -32,8 +26,19 @@
       <div class="tabs-content">
         <Transition name="fade" mode="out-in">
           <div :key="activeTab" class="tab-panel">
-            <RecordingPanel v-if="activeTab === 'recording'" />
-            <VideoList v-else-if="activeTab === 'playback'" />
+            <RecordingPanel
+              v-if="activeTab === 'recording'"
+              :active-app-name="currentApp?.app_name || ''"
+              @drawer-change="advancedOpen = $event"
+              @card-height="launcherCardHeight = $event"
+              @open-live-settings="activeTab = 'shortcuts'"
+            />
+            <VideoList
+              v-else-if="activeTab === 'playback'"
+              :focus-video-path="pendingFocusVideoPath"
+              :focus-video-seq="pendingFocusVideoSeq"
+              @focus-handled="onLibraryFocusHandled"
+            />
             <ShortcutSettings v-else-if="activeTab === 'shortcuts'" />
             <PresetManager v-else-if="activeTab === 'presets'" />
             <GeneralSettings v-else-if="activeTab === 'general'" />
@@ -41,17 +46,36 @@
         </Transition>
       </div>
     </div>
+
     <StatusBar>
       <template #live>
-    <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : recordingPaused ? t('main.recordingPaused') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
+        <div v-if="recordingActive || recordingStopping" class="recording-status" role="status"><span class="recording-dot"></span>{{ recordingStopping ? t('main.stoppingRecording') : recordingPaused ? t('main.recordingPaused') : t('main.recordingActive') }}<button :disabled="recordingStopping" @click="stopCurrentRecording">{{ recordingStopping ? t('main.saving') : t('main.stopAndSave') }}</button></div>
       </template>
     </StatusBar>
+
+    <!-- 窗口最底部的三大主导航：录制 / 视频库 / 设置 -->
+    <nav class="tabs-footer" :aria-label="t('nav.main')">
+      <div class="tabs-footer-inner">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="tab-button"
+          :class="{ active: tab.matches.includes(activeTab) }"
+          :aria-current="tab.matches.includes(activeTab) ? 'page' : undefined"
+          @click="activeTab = tab.id"
+        >
+          <component :is="tab.icon" class="tab-icon" />
+          <span class="tab-label">{{ t(tab.label) }}</span>
+        </button>
+      </div>
+    </nav>
   </div>
 </template>
 
 <script setup lang="ts">
 import { t, locale } from '@/shared/i18n'
-import { ref, onMounted, onUnmounted, watch, h } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useSessionStore } from '@/shared/stores/session'
 import { useSettingsStore } from '@/shared/stores/settings'
 import { usePresetStore } from '@/shared/stores/preset'
@@ -65,14 +89,17 @@ import VideoList from '../components/VideoList.vue'
 import SetupGuide from '../components/SetupGuide.vue'
 import GeneralSettings from '../components/GeneralSettings.vue'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
+import WindowControls from '@/shared/components/WindowControls.vue'
 import ToastHost from '@/shared/components/ToastHost.vue'
 import StatusBar from '../components/StatusBar.vue'
 import { setStatus } from '@/shared/statusBar'
+import { handleTitlebarDblClick, resizeMainWindowLogical, startWindowDrag } from '@/shared/windowFrame'
+import { syncExternalSessionState, useWorkMode } from '@/shared/workMode'
 import { autoCheckForUpdate } from '@/shared/updater'
-import { createProject, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
+import { createProject, applyScene3DPreset, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { showToast } from '@/shared/toast'
-import { storedAfterRecording, storedHideMain } from '@/shared/recordingWorkflow'
+import { storedAfterRecording, storedDefault3DPreset, storedHideMain } from '@/shared/recordingWorkflow'
 import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
 
 const sessionStore = useSessionStore()
@@ -94,6 +121,41 @@ async function stopCurrentRecording() {
 }
 
 const activeTab = ref<TabId>('recording')
+const advancedOpen = ref(false)
+const launcherCardHeight = ref(0)
+const pendingFocusVideoPath = ref<string | null>(null)
+const pendingFocusVideoSeq = ref(0)
+const { workMode } = useWorkMode()
+const canMaximizeMain = computed(() => true)
+
+function focusNewRecordingInLibrary(outputPath: string) {
+  if (!outputPath) return
+  pendingFocusVideoPath.value = outputPath
+  pendingFocusVideoSeq.value += 1
+  activeTab.value = 'playback'
+}
+
+function onLibraryFocusHandled(seq: number) {
+  if (seq >= pendingFocusVideoSeq.value) {
+    pendingFocusVideoPath.value = null
+  }
+}
+
+watch(
+  [activeTab, advancedOpen, workMode, launcherCardHeight],
+  ([tab, drawer, mode, shellH]) => {
+    if (tab === 'recording') {
+      const fallbackH = drawer ? (mode === 'live' ? 740 : 660) : (mode === 'live' ? 560 : 480)
+      const maxH = drawer ? 800 : 600
+      // 顶栏 38 + 状态栏 28 + 底部导航 44 + 边框余量 2 = 112
+      const measuredH = shellH > 120 ? Math.min(maxH, Math.max(460, Math.ceil(shellH + 112))) : fallbackH
+      void resizeMainWindowLogical(456, measuredH)
+    } else {
+      void resizeMainWindowLogical(580, 640)
+    }
+  },
+  { immediate: true },
+)
 
 // 顶部导航：label 是多语言键名。“设置”包含通用、按键显示（shortcuts）和快捷键预设（presets）三个子页面。
 // 编辑器在独立窗口里打开（从视频库进入），主窗口不再内嵌一份
@@ -298,6 +360,7 @@ watch(locale, () => {
 }, { immediate: true })
 
 onMounted(async () => {
+  document.documentElement.style.setProperty('--bottom-nav-height', '44px')
   unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => {
     recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused
     // 录制开始时把主窗口收起来（不把自己录进去），结束后恢复。只恢复自己收起来的那一次。
@@ -308,16 +371,21 @@ onMounted(async () => {
   const refreshRecording = async () => { const status = await ipc.getRecordingStatus().catch(() => null); // “忙”的结果不确定（见后端 get_recording_status 的说明）：这一次不更新，等下一次查询
     if (status && !status.busy) { recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused } }
   await refreshRecording()
-  recordingPoll = setInterval(refreshRecording, 1500)
+  recordingPoll = setInterval(refreshRecording, 4000)
   unlistenRecording = await ipc.onRecordingStopped(async ({ output_path }) => {
+    // 录制结束后收起桌面选区框，并自动切换到视频库选中最新录制的视频
+    void ipc.closeRegionSelector().catch(() => {})
+    focusNewRecordingInLibrary(output_path)
     setStatus(t('main.analyzing'), 'progress')
     try {
       const info = await loadSource(output_path)
       const project = createProject({ path: info.videoPath, width: info.width, height: info.height, duration: info.duration, fps: info.fps, cursorBaked: info.cursorBaked }, info.mouseEvents as RawMouseEvent[], info.keyboardEvents as RawKeyEvent[])
+      const preset3d = storedDefault3DPreset()
+      if (preset3d !== 'off') project.scene3d = applyScene3DPreset(project.scene3d, preset3d)
       await saveProjectFile(`${output_path}.shibacast.json`, project)
       setStatus(t('main.projectReady', { count: project.clicks.length }), 'success', { label: t('main.openEditor'), run: () => { void ipc.openVideoPlayer(output_path, null).catch(error => showToast(t('library.openEditorFailed', { error: String(error) }))) } })
     } catch (error) { setStatus(t('main.projectFailed', { error: String(error) }), 'error') }
-    // 录完之后的去向（工程文件已经建好，编辑器打开就能用）
+    // 录完之后的附加动作（工程文件已经建好，编辑器打开就能用）
     const after = storedAfterRecording()
     if (after === 'editor') await ipc.openVideoPlayer(output_path, null).catch(error => showToast(t('library.openEditorFailed', { error: String(error) })))
     else if (after === 'folder') await ipc.openFolderAndSelectFile(output_path).catch(() => {})
@@ -348,6 +416,7 @@ onMounted(async () => {
   unlistenState = await ipc.onSessionStateChanged((state) => {
     sessionStore.isActive = state.active
     sessionStore.isPaused = state.paused
+    syncExternalSessionState(state.active, state.paused)
   })
 
   // 主窗口 DOM 键盘兜底（只影响本窗口焦点时）
@@ -358,6 +427,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  document.documentElement.style.removeProperty('--bottom-nav-height')
   if (unlistenKey) unlistenKey()
   if (unlistenState) unlistenState()
   if (unlistenDomKeydown) unlistenDomKeydown()
@@ -372,86 +442,132 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 录制状态显示在底部状态栏的最左边 */
 .recording-status { flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--record); font-size: 12px; white-space: nowrap; }
-.recording-dot { width: 7px; height: 7px; background: #ff6776; border-radius: 50%; }
-.recording-status button { background: #b73e52; color: white; border: 0; border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.recording-dot { width: 6px; height: 6px; background: var(--record); border-radius: 50%; }
+.recording-status button { background: rgba(var(--record-rgb), 0.14); color: var(--record); border: 1px solid rgba(var(--record-rgb), 0.3); border-radius: 5px; padding: 2px 8px; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
+.recording-status button:hover:not(:disabled) { background: rgba(var(--record-rgb), 0.24); }
 .recording-status button:disabled { opacity: .5; cursor: wait; }
+
 .main-view {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  box-sizing: border-box;
   background: var(--bg-primary);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
   overflow: hidden;
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  justify-content: space-between;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 0.75rem 1.25rem;
-  background: var(--bg-secondary);
+  height: 38px;
+  padding: 0 8px 0 14px;
+  background: var(--bg-primary);
   border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .logo {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  flex-shrink: 0;
+  gap: 7px;
+  min-width: 0;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 1.05rem;
-  font-weight: 650;
-  letter-spacing: -0.2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
-.tabs-header {
-  display: flex;
-  gap: 0.25rem;
+.header :deep(.window-controls) {
   margin-left: auto;
-  padding: 0.25rem;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+}
+
+/* 窗口最底部主导航栏 */
+.tabs-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  height: 44px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tabs-footer-inner {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  max-width: 452px;
+  height: 100%;
 }
 
 .tab-button {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.45rem 0.8rem;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px;
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
   cursor: pointer;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
+  line-height: 1;
   white-space: nowrap;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .tab-button:hover {
-  color: var(--text-primary);
+  color: var(--text-secondary);
 }
 
 .tab-button.active {
-  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.tab-button.active::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 24%;
+  right: 24%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.tab-button.active .tab-icon {
   color: var(--accent);
 }
 
 .tab-icon {
-  width: 16px;
-  height: 16px;
+  display: block;
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
   color: currentColor;
+  transition: color 0.14s ease;
 }
 
 .tab-label {
+  display: inline-flex;
+  align-items: center;
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .tabs-container {
@@ -463,22 +579,28 @@ onUnmounted(() => {
 
 .sub-tabs {
   display: flex;
-  gap: 1.25rem;
+  justify-content: center;
+  gap: 1.5rem;
   flex-shrink: 0;
-  padding: 0 1.25rem;
-  background: var(--bg-secondary);
+  height: 36px;
+  align-items: stretch;
+  padding: 0 1rem;
+  background: var(--bg-primary);
   border-bottom: 1px solid var(--border);
 }
 
 .sub-tabs button {
-  padding: 0.7rem 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.2rem;
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .sub-tabs button:hover {
@@ -486,45 +608,28 @@ onUnmounted(() => {
 }
 
 .sub-tabs button.active {
-  color: var(--accent);
+  color: var(--text-primary);
   border-bottom-color: var(--accent);
 }
 
 .tabs-content {
   flex: 1;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg-primary);
 }
 
 .tab-panel {
   height: 100%;
-  animation: fadeIn 0.3s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.14s ease;
 }
 
-.fade-enter-from {
-  opacity: 0;
-  transform: translateY(10px);
-}
-
+.fade-enter-from,
 .fade-leave-to {
   opacity: 0;
-  transform: translateY(-10px);
 }
-
 </style>
