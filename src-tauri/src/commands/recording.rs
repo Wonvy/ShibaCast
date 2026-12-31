@@ -1,11 +1,12 @@
 use crate::services::recording_service::{RecordingMode, RecordingRect};
+#[cfg(not(target_os = "windows"))]
 use crate::platform::mouse_hook::{create_mouse_hook, MouseButton, MouseEventType, MouseHook};
 use crate::core::state::RecordingState;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,7 +140,7 @@ pub fn set_region_selector_rect(app: AppHandle, rect: RecordingRect) -> Result<(
 /// 把选区窗口裁剪成只剩 `rects` 这些矩形（物理像素，相对窗口内容区左上角），并把真实 DOM 交互热区同步给穿透控制器。
 ///
 /// Windows 上同时调用 `SetWindowRgn` 裁剪窗口，防止显卡透明合成偶尔失效时整屏变白；
-/// 所有平台都会把换算成全局屏幕物理坐标的 `toolbar_rects` 与 `hit_rects` 存入 `RegionSelectorControllerState`，
+/// 所有平台都会把 `toolbar_rects` 与 `hit_rects` 存入 `RegionSelectorControllerState`，
 /// 让全局鼠标穿透控制器精确对齐前端居中胶囊工具栏，彻底解决“上方录屏工具条看得见点不到”的问题。
 #[tauri::command]
 pub fn set_region_selector_shape(
@@ -182,7 +183,7 @@ pub fn set_region_selector_shape(
                 SetWindowRgn(hwnd, HRGN::default(), true);
             } else if !has_coords {
                 SetWindowRgn(hwnd, HRGN::default(), true);
-                return Err("无法确定窗口坐标".into());
+                log::warn!("[region-selector] 无法确定窗口坐标，暂不裁剪窗口");
             } else {
                 // 窗口区域的坐标相对整个窗口（含不可见边框），前端给的是相对内容区的：加上两者的差
                 let (dx, dy) = (client_origin.x - window_rect.left, client_origin.y - window_rect.top);
@@ -207,17 +208,8 @@ pub fn set_region_selector_shape(
         }
     }
 
-    if let Some((ox, oy)) = client_screen_origin {
-        let to_global = |list: Vec<[i32; 4]>| -> Vec<[i32; 4]> {
-            list.into_iter().map(|[x, y, w, h]| [x + ox, y + oy, w, h]).collect()
-        };
-        if let Ok(mut guard) = controller.toolbar_hit_rects.lock() {
-            *guard = to_global(raw_toolbar);
-        }
-        if let Ok(mut guard) = controller.hit_rects.lock() {
-            *guard = to_global(raw_hits);
-        }
-        controller.force_refresh.store(true, Ordering::SeqCst);
+    if let Ok(mut shape) = controller.shape.lock() {
+        *shape = SelectorShape { origin: client_screen_origin.or(shape.origin), toolbar: raw_toolbar, handles: raw_hits };
     }
     Ok(())
 }
@@ -248,39 +240,70 @@ fn macos_place_selector(win: &tauri::WebviewWindow, display: &crate::platform::m
     let _ = win.emit("region-selector-origin-sync", [x, y]);
 }
 
+/// 前端上报的可点区域：物理像素，相对窗口内容区左上角。
+#[derive(Debug, Clone, Default)]
+struct SelectorShape {
+    /// 上报那一刻内容区左上角在屏幕上的位置。Windows 上窗口显示后还会被挪动，命中判断时会重新读取。
+    origin: Option<(i32, i32)>,
+    toolbar: Vec<[i32; 4]>,
+    handles: Vec<[i32; 4]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SelectorHit { Toolbar, Handle, Outside }
+
+impl SelectorShape {
+    fn hit(&self, origin: (i32, i32), mouse: (i32, i32), pad: i32) -> SelectorHit {
+        let (x, y) = (mouse.0 - origin.0, mouse.1 - origin.1);
+        if point_in_rects(x, y, &self.toolbar, pad) { SelectorHit::Toolbar }
+        else if point_in_rects(x, y, &self.handles, 0) { SelectorHit::Handle }
+        else { SelectorHit::Outside }
+    }
+}
+
+/// 正在运行的穿透控制线程。每个线程有自己的停止标记，旧线程不会因为新线程启动而“复活”。
+struct SelectorWorker { alive: Arc<AtomicBool>, handle: thread::JoinHandle<()> }
+
 pub struct RegionSelectorControllerState {
-    hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
-    toolbar_hit_rects: Arc<Mutex<Vec<[i32; 4]>>>,
-    force_refresh: Arc<AtomicBool>,
-    running: Arc<AtomicBool>,
-    hook: Arc<Mutex<Option<Box<dyn MouseHook>>>>,
-    worker: Mutex<Option<thread::JoinHandle<()>>>,
+    shape: Arc<Mutex<SelectorShape>>,
+    worker: Mutex<Option<SelectorWorker>>,
+    /// 显示 / 收起选区窗口依次执行，不能交错。
+    window_ops: Mutex<()>,
+    /// 最近一次显示 / 收起请求的编号：几个请求挤在一起时，以最后一个为准。
+    latest_request: AtomicU64,
 }
 
 impl RegionSelectorControllerState {
     pub fn new() -> Self {
         Self {
-            hit_rects: Arc::new(Mutex::new(Vec::new())),
-            toolbar_hit_rects: Arc::new(Mutex::new(Vec::new())),
-            force_refresh: Arc::new(AtomicBool::new(true)),
-            running: Arc::new(AtomicBool::new(false)),
-            hook: Arc::new(Mutex::new(None)),
+            shape: Arc::new(Mutex::new(SelectorShape::default())),
             worker: Mutex::new(None),
+            window_ops: Mutex::new(()),
+            latest_request: AtomicU64::new(0),
         }
     }
-}
 
-fn current_cursor_physical_pos() -> Option<(i32, i32)> {
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        let mut pt = POINT::default();
-        if unsafe { GetCursorPos(&mut pt).is_ok() } {
-            return Some((pt.x, pt.y));
+    fn new_request(&self) -> u64 { self.latest_request.fetch_add(1, Ordering::SeqCst) + 1 }
+    fn is_latest(&self, request: u64) -> bool { self.latest_request.load(Ordering::SeqCst) == request }
+
+    /// 控制线程已经在跑时什么也不做；没有启动过、已停止或意外退出时启动一个新的。
+    fn start_worker(&self, spawn: impl FnOnce(Arc<AtomicBool>) -> Result<thread::JoinHandle<()>, String>) -> Result<(), String> {
+        let mut worker = self.worker.lock().map_err(|_| "Lock error")?;
+        if worker.as_ref().is_some_and(|w| w.alive.load(Ordering::SeqCst) && !w.handle.is_finished()) { return Ok(()); }
+        let alive = Arc::new(AtomicBool::new(true));
+        let handle = spawn(alive.clone())?;
+        *worker = Some(SelectorWorker { alive, handle });
+        Ok(())
+    }
+
+    fn stop_worker(&self) {
+        // 先取出来再等待，等待期间不占着锁。
+        let worker = self.worker.lock().ok().and_then(|mut worker| worker.take());
+        if let Some(SelectorWorker { alive, handle }) = worker {
+            alive.store(false, Ordering::SeqCst);
+            let _ = handle.join();
         }
     }
-    None
 }
 
 fn point_in_rects(mouse_x: i32, mouse_y: i32, rects: &[[i32; 4]], pad: i32) -> bool {
@@ -289,115 +312,140 @@ fn point_in_rects(mouse_x: i32, mouse_y: i32, rects: &[[i32; 4]], pad: i32) -> b
     })
 }
 
-/// 鼠标是否在选区窗口真正能点的地方。命中区域完全以前端上报的 DOM 位置为准：
-/// 前端还没上报时一律穿透，宁可晚一帧响应，也不能凭估算的位置挡住用户桌面上的控件。
-fn is_point_in_interactive_area(
-    app: &AppHandle,
-    mouse_x: i32,
-    mouse_y: i32,
-    sf: f64,
-    hit_rects: &[[i32; 4]],
-    toolbar_hit_rects: &[[i32; 4]],
-) -> bool {
-    // 只留 1 个逻辑像素的余量，避免工具条旁边的控件被一起挡住。
-    let pad = sf.round().max(1.0) as i32;
-    if point_in_rects(mouse_x, mouse_y, toolbar_hit_rects, pad) { return true; }
-    if !point_in_rects(mouse_x, mouse_y, hit_rects, 0) { return false; }
-    // 录制中（以及正在开始/停止时）选框手柄不可用，保持穿透。
-    let recording = app.try_state::<RecordingState>().map(|state| {
+/// 选区窗口此刻该不该接收鼠标。按住鼠标时保持原样：在工具条上按下后拖出去不会断开；
+/// 从别处按住拖过工具条（拖窗口、选文字）也不会被它截住。
+fn next_interactive(current: bool, over: bool, pressed: bool) -> bool {
+    if pressed { current } else { over }
+}
+
+/// 录制中（以及正在开始/停止时）选框手柄不可用，保持穿透。
+fn handles_locked(app: &AppHandle) -> bool {
+    app.try_state::<RecordingState>().map(|state| {
         match state.service.try_lock() {
             Ok(service) => service.get_recording_status().map(|s| s.recording).unwrap_or(false),
             Err(_) => true,
         }
-    }).unwrap_or(false);
-    !recording
+    }).unwrap_or(false)
 }
 
-fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
-    state.force_refresh.store(true, Ordering::SeqCst);
-    if state.running.swap(true, Ordering::SeqCst) { return Ok(()); }
-    {
-        let mut hook_guard = state.hook.lock().map_err(|_| "Lock error")?;
-        if hook_guard.is_none() {
-            let mut hook = create_mouse_hook();
-            hook.start().map_err(|e| e.to_string())?;
-            *hook_guard = Some(hook);
+/// 鼠标位置和左键状态的来源。
+/// Windows 上直接查询系统，不用鼠标钩子：程序卡顿时系统会悄悄摘掉钩子，之后工具条就一直点不到。
+#[cfg(target_os = "windows")]
+struct PointerSource;
+
+#[cfg(target_os = "windows")]
+impl PointerSource {
+    fn new() -> Result<Self, String> { Ok(Self) }
+
+    fn read(&mut self) -> Option<((i32, i32), bool)> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_SWAPBUTTON};
+        let mut point = POINT::default();
+        unsafe {
+            GetCursorPos(&mut point).ok()?;
+            // 这里读到的是物理按键：左右键对调时，主键是右边那个
+            let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+            Some(((point.x, point.y), GetAsyncKeyState(primary.0 as i32) < 0))
         }
     }
-
-    let running = state.running.clone();
-    let hit_rects_arc = state.hit_rects.clone();
-    let toolbar_rects_arc = state.toolbar_hit_rects.clone();
-    let force_refresh = state.force_refresh.clone();
-    let hook_arc = state.hook.clone();
-
-    let worker = thread::spawn(move || {
-        let mut locked = false;
-        let mut last_ignore: Option<bool> = None;
-        let mut last_cursor: Option<(i32, i32)> = current_cursor_physical_pos();
-        let mut sf = 1.0;
-
-        while running.load(Ordering::SeqCst) {
-            if let Some(win) = app.get_webview_window("region-selector") {
-                sf = win.scale_factor().unwrap_or(1.0);
-            }
-
-            let mut latest_event = None;
-            {
-                if let Ok(mut hook_guard) = hook_arc.lock() {
-                    if let Some(ref mut h) = *hook_guard {
-                        while let Ok(e) = h.receiver().try_recv() {
-                            if matches!(e.event_type, MouseEventType::Click) && matches!(e.button, Some(MouseButton::Left)) {
-                                let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                                let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                                if is_point_in_interactive_area(&app, e.x, e.y, sf, &hits, &tbs) {
-                                    locked = true;
-                                }
-                            }
-                            if matches!(e.event_type, MouseEventType::DragEnd) && matches!(e.button, Some(MouseButton::Left)) {
-                                locked = false;
-                            }
-                            last_cursor = Some((e.x, e.y));
-                            latest_event = Some(e);
-                        }
-                    }
-                }
-            }
-
-            let forced = force_refresh.swap(false, Ordering::SeqCst);
-            if latest_event.is_some() || forced {
-                let cursor_pos = latest_event
-                    .as_ref()
-                    .map(|e| (e.x, e.y))
-                    .or_else(current_cursor_physical_pos)
-                    .or(last_cursor);
-                if let Some((cx, cy)) = cursor_pos {
-                    last_cursor = Some((cx, cy));
-                    let hits = hit_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                    let tbs = toolbar_rects_arc.lock().map(|g| g.clone()).unwrap_or_default();
-                    let is_over = is_point_in_interactive_area(&app, cx, cy, sf, &hits, &tbs);
-                    let should_ignore = if locked { false } else { !is_over };
-
-                    if forced || last_ignore != Some(should_ignore) {
-                        if let Some(win) = app.get_webview_window("region-selector") {
-                            let _ = win.set_ignore_cursor_events(should_ignore);
-                        }
-                        last_ignore = Some(should_ignore);
-                    }
-                }
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    });
-
-    if let Ok(mut w) = state.worker.lock() { *w = Some(worker); }
-    Ok(())
 }
 
-fn stop_region_selector_controller(state: &RegionSelectorControllerState) {
-    state.running.store(false, Ordering::SeqCst);
-    if let Ok(mut w) = state.worker.lock() { if let Some(h) = w.take() { let _ = h.join(); } }
-    if let Ok(mut hook_guard) = state.hook.lock() { if let Some(mut h) = hook_guard.take() { let _ = h.stop(); } }
+#[cfg(not(target_os = "windows"))]
+struct PointerSource { hook: Box<dyn MouseHook>, position: Option<(i32, i32)>, pressed: bool }
+
+#[cfg(not(target_os = "windows"))]
+impl PointerSource {
+    fn new() -> Result<Self, String> {
+        let mut hook = create_mouse_hook();
+        hook.start().map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let position = crate::platform::macos::cursor_position();
+        #[cfg(not(target_os = "macos"))]
+        let position = None;
+        Ok(Self { hook, position, pressed: false })
+    }
+
+    fn read(&mut self) -> Option<((i32, i32), bool)> {
+        while let Ok(event) = self.hook.receiver().try_recv() {
+            self.position = Some((event.x, event.y));
+            if matches!(event.button, Some(MouseButton::Left)) {
+                match event.event_type {
+                    MouseEventType::Click => self.pressed = true,
+                    MouseEventType::DragEnd => self.pressed = false,
+                    _ => {}
+                }
+            }
+        }
+        self.position.map(|position| (position, self.pressed))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+impl Drop for PointerSource {
+    fn drop(&mut self) { let _ = self.hook.stop(); }
+}
+
+/// 没有生效时，隔多久再设置一次穿透状态。
+const SELECTOR_RETRY: Duration = Duration::from_millis(200);
+
+fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
+    let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
+    #[cfg(target_os = "windows")]
+    let hwnd = win.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    let shape = state.shape.clone();
+    state.start_worker(move |alive| {
+        let mut pointer = PointerSource::new()?;
+        Ok(thread::spawn(move || {
+            let mut interactive = false;
+            // 上一次设置的穿透状态和时间
+            let mut sent: Option<(bool, Instant)> = None;
+            while alive.load(Ordering::SeqCst) {
+                // 窗口位置、缩放和实际穿透状态都直接问系统，不经过主线程：主线程忙的时候也能及时响应。
+                #[cfg(target_os = "windows")]
+                let (live_origin, scale, actual_ignore) = {
+                    use windows::Win32::Foundation::{HWND, POINT};
+                    use windows::Win32::Graphics::Gdi::ClientToScreen;
+                    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+                    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
+                    let hwnd = HWND(hwnd);
+                    let mut origin = POINT::default();
+                    unsafe {
+                        (
+                            ClientToScreen(hwnd, &mut origin).as_bool().then_some((origin.x, origin.y)),
+                            GetDpiForWindow(hwnd).max(96) as f64 / 96.0,
+                            Some(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0),
+                        )
+                    }
+                };
+                #[cfg(not(target_os = "windows"))]
+                let (live_origin, scale, actual_ignore): (Option<(i32, i32)>, f64, Option<bool>) = (None, win.scale_factor().unwrap_or(1.0), None);
+
+                if let Some((mouse, pressed)) = pointer.read() {
+                    // 只留 1 个逻辑像素的余量，避免工具条旁边的控件被一起挡住。
+                    let pad = scale.round().max(1.0) as i32;
+                    // 命中区域完全以前端上报的位置为准；还没上报时一律穿透，不能凭估算挡住用户桌面上的控件。
+                    let hit = shape.lock().ok()
+                        .and_then(|shape| live_origin.or(shape.origin).map(|origin| shape.hit(origin, mouse, pad)))
+                        .unwrap_or(SelectorHit::Outside);
+                    let over = match hit {
+                        SelectorHit::Toolbar => true,
+                        SelectorHit::Handle => !handles_locked(&app),
+                        SelectorHit::Outside => false,
+                    };
+                    interactive = next_interactive(interactive, over, pressed);
+                    let ignore = !interactive;
+                    let applied = actual_ignore.map_or(sent.is_some_and(|(last, _)| last == ignore), |actual| actual == ignore);
+                    let waiting = sent.is_some_and(|(last, at)| last == ignore && at.elapsed() < SELECTOR_RETRY);
+                    if !applied && !waiting {
+                        let _ = win.set_ignore_cursor_events(ignore);
+                        sent = Some((ignore, Instant::now()));
+                    }
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }))
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -458,7 +506,7 @@ pub async fn start_recording(
         // 只有在非区域录制模式下，才考虑停止（如果用户是从区域选择器切过去的）
         if !matches!(mode, RecordingMode::Region(_)) {
             if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
-                stop_region_selector_controller(rsc_state.inner());
+                rsc_state.stop_worker();
             }
         }
 
@@ -525,6 +573,9 @@ pub async fn get_windows() -> Result<Vec<crate::platform::window_detector::Windo
 
 #[tauri::command]
 pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
+    let request = controller.new_request();
+    let _window_ops = controller.window_ops.lock().map_err(|_| "Lock error")?;
+    if !controller.is_latest(request) { return Ok(()); }
     let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
     #[cfg(target_os = "windows")]
     let mut desired: Option<(i32, i32, u32, u32)> = None;
@@ -713,7 +764,6 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
         if let Ok(hwnd) = win.hwnd() { unsafe { let _ = SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(hwnd.0 as _), WDA_EXCLUDEFROMCAPTURE); } }
     }
     start_region_selector_controller(app.clone(), controller.inner())?;
-    controller.force_refresh.store(true, Ordering::SeqCst);
     Ok(())
 }
 
@@ -721,22 +771,25 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
 #[tauri::command]
 pub async fn close_region_selector(
     app: AppHandle,
-    _controller: State<'_, RegionSelectorControllerState>,
+    controller: State<'_, RegionSelectorControllerState>,
 ) -> Result<(), String> {
+    let request = controller.new_request();
     let app_inner = app.clone();
-    // 同样，将停止逻辑移到阻塞线程中，避免主线程卡顿
+    // 停止和隐藏都放到阻塞线程中，避免主线程卡顿
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(rsc_state) = app_inner.try_state::<RegionSelectorControllerState>() {
-            stop_region_selector_controller(rsc_state.inner());
+        let controller = app_inner.state::<RegionSelectorControllerState>();
+        let _window_ops = controller.window_ops.lock().map_err(|_| "Lock error")?;
+        // 刚要收起又要求显示：以后来的显示为准
+        if !controller.is_latest(request) { return Ok(()); }
+        controller.stop_worker();
+        if let Some(w) = app_inner.get_webview_window("region-selector") {
+            w.hide().map_err(|e| e.to_string())?;
         }
         Ok::<(), String>(())
     })
     .await
     .map_err(|e| e.to_string())??;
 
-    if let Some(w) = app.get_webview_window("region-selector") {
-        w.hide().map_err(|e| e.to_string())?;
-    }
     // 录制途中收起了选区窗口：工具条跟着没了，换成悬浮控制条，保证始终有地方可以停止。
     let recording = app.try_state::<RecordingState>()
         .and_then(|state| state.service.try_lock().ok().and_then(|service| service.get_recording_status().ok()))
@@ -748,7 +801,7 @@ pub async fn close_region_selector(
 #[tauri::command] pub fn cancel_region_selection(app: AppHandle) -> Result<(), String> { if let Some(m) = app.get_webview_window("main") { m.emit("region-selection-cancelled", ()).map_err(|e| e.to_string())?; } Ok(()) }
 
 #[derive(Debug, Clone, Serialize, Deserialize)] pub struct RegionSelectedEvent { pub rect: RecordingRect }
-#[tauri::command] pub fn region_selected(rect: RecordingRect, app: AppHandle, controller: State<'_, RegionSelectorControllerState>) -> Result<(), String> {
+#[tauri::command] pub fn region_selected(rect: RecordingRect, app: AppHandle) -> Result<(), String> {
     let global_rect = {
         let mut sf = 1.0;
         let (mut origin_x, mut origin_y) = (0i32, 0i32);
@@ -793,7 +846,6 @@ pub async fn close_region_selector(
             height: ((rect.height as f64) * sf).round().max(1.0) as u32,
         }
     };
-    controller.force_refresh.store(true, Ordering::SeqCst);
     if let Some(m) = app.get_webview_window("main") { m.emit("region-selected", RegionSelectedEvent { rect: global_rect }).map_err(|e| e.to_string())?; }
     Ok(())
 }
@@ -1543,6 +1595,66 @@ fn capture_screen_region_raw_gdi_padded(
     }
 }
 #[tauri::command] pub fn read_log_file(app: AppHandle, lines: Option<usize>) -> Result<Vec<String>, String> { use std::fs; use std::io::{BufRead, BufReader}; let path = crate::core::logging::get_log_file_path(&app).map_err(|e| e.to_string())?; if !path.exists() { return Ok(vec!["No log".into()]); } let file = fs::File::open(&path).map_err(|e| e.to_string())?; let all: Vec<String> = BufReader::new(file).lines().collect::<Result<_, _>>().map_err(|e| e.to_string())?; let n = lines.unwrap_or(100); let start = all.len().saturating_sub(n); Ok(all[start..].to_vec()) }
+
+#[cfg(test)]
+mod region_selector_tests {
+    use super::*;
+
+    fn idle_worker(alive: Arc<AtomicBool>) -> Result<thread::JoinHandle<()>, String> {
+        Ok(thread::spawn(move || while alive.load(Ordering::SeqCst) { thread::sleep(Duration::from_millis(1)) }))
+    }
+
+    #[test]
+    fn hit_areas_follow_the_window_after_it_moves() {
+        let shape = SelectorShape { origin: Some((0, 0)), toolbar: vec![[100, 50, 200, 36]], handles: vec![[400, 200, 16, 16]] };
+        assert_eq!(shape.hit((0, 0), (150, 60), 1), SelectorHit::Toolbar);
+        assert_eq!(shape.hit((-1920, 30), (150, 60), 1), SelectorHit::Outside);
+        assert_eq!(shape.hit((-1920, 30), (-1770, 90), 1), SelectorHit::Toolbar);
+        assert_eq!(shape.hit((-1920, 30), (-1512, 238), 1), SelectorHit::Handle);
+        assert_eq!(SelectorShape::default().hit((0, 0), (0, 0), 1), SelectorHit::Outside);
+    }
+
+    #[test]
+    fn a_pressed_button_keeps_the_current_owner_of_the_drag() {
+        assert!(next_interactive(false, true, false));
+        assert!(next_interactive(true, false, true), "从工具条拖出去不能断开");
+        assert!(!next_interactive(false, true, true), "从别处拖过来不能被截住");
+        assert!(!next_interactive(true, false, false));
+    }
+
+    #[test]
+    fn the_worker_survives_overlapping_start_and_stop() {
+        let state = Arc::new(RegionSelectorControllerState::new());
+        let threads: Vec<_> = (0..8).map(|i| {
+            let state = state.clone();
+            thread::spawn(move || for _ in 0..40 { if i % 2 == 0 { state.start_worker(idle_worker).unwrap() } else { state.stop_worker() } })
+        }).collect();
+        for thread in threads { thread.join().unwrap(); }
+        state.start_worker(idle_worker).unwrap();
+        let running = || state.worker.lock().unwrap().as_ref().is_some_and(|w| w.alive.load(Ordering::SeqCst) && !w.handle.is_finished());
+        assert!(running());
+        state.stop_worker();
+        assert!(!running());
+    }
+
+    #[test]
+    fn a_worker_that_died_is_replaced() {
+        let state = RegionSelectorControllerState::new();
+        state.start_worker(|_| Ok(thread::spawn(|| {}))).unwrap();
+        while !state.worker.lock().unwrap().as_ref().unwrap().handle.is_finished() { thread::sleep(Duration::from_millis(1)); }
+        state.start_worker(idle_worker).unwrap();
+        assert!(!state.worker.lock().unwrap().as_ref().unwrap().handle.is_finished());
+        state.stop_worker();
+    }
+
+    #[test]
+    fn only_the_last_show_or_hide_request_counts() {
+        let state = RegionSelectorControllerState::new();
+        let (hide, show) = (state.new_request(), state.new_request());
+        assert!(!state.is_latest(hide));
+        assert!(state.is_latest(show));
+    }
+}
 
 #[cfg(test)]
 mod library_tests {
