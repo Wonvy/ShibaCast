@@ -11,11 +11,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 /// 发布页所在的仓库。写死在这里：下载地址只接受这个仓库的发布文件。
 const REPO: &str = "Wonvy/ShibaCast";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+const DOWNLOAD_MAX_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +49,167 @@ fn installer_suffix() -> Option<&'static str> {
 #[tauri::command]
 pub fn update_supported(app: AppHandle) -> bool { configured_pubkey(&app).is_some() || installer_suffix().is_some() }
 
+// ---------- 网络与代理配置 ----------
+
+fn has_proxy_env() -> bool {
+    ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"]
+        .iter()
+        .any(|name| std::env::var(name).ok().is_some_and(|value| !value.trim().is_empty()))
+}
+
+/// 解析 `hyper-util` 的 `system-proxy` 尚不支持的 Windows `ProxyServer` 写法：
+/// - 分协议格式，如 `http=127.0.0.1:7890;https=127.0.0.1:7890;socks=127.0.0.1:7891`
+/// - 非标准 `socks://host:port` 前缀
+///
+/// 普通的单地址写法（例如 `127.0.0.1:10808`、`http://...`、`socks5://...`）返回 `None`，
+/// 直接交给 `reqwest` 内置的 `system-proxy` 处理。
+fn parse_windows_fallback_proxy(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return None; }
+    if trimmed.contains('=') {
+        let mut http_entry = None;
+        let mut https_entry = None;
+        let mut socks_entry = None;
+        for part in trimmed.split(';') {
+            let Some((scheme, addr)) = part.split_once('=') else { continue };
+            let scheme = scheme.trim().to_ascii_lowercase();
+            let addr = addr.trim();
+            if addr.is_empty() { continue; }
+            match scheme.as_str() {
+                "https" => https_entry = Some(format_proxy_addr("http", addr)),
+                "http" => http_entry = Some(format_proxy_addr("http", addr)),
+                "socks" | "socks5h" => socks_entry = Some(format_proxy_addr("socks5h", addr)),
+                "socks5" => socks_entry = Some(format_proxy_addr("socks5", addr)),
+                "socks4" | "socks4a" => socks_entry = Some(format_proxy_addr(&scheme, addr)),
+                _ => {}
+            }
+        }
+        return https_entry.or(http_entry).or(socks_entry);
+    }
+    if trimmed.len() > "socks://".len() && trimmed[.."socks://".len()].eq_ignore_ascii_case("socks://") {
+        return Some(format!("socks5h://{}", &trimmed["socks://".len()..]));
+    }
+    None
+}
+
+fn format_proxy_addr(default_scheme: &str, addr: &str) -> String {
+    if let Some(rest) = addr.strip_prefix("socks://").or_else(|| addr.strip_prefix("SOCKS://")) {
+        return format!("socks5h://{rest}");
+    }
+    if addr.contains("://") { addr.to_string() } else { format!("{default_scheme}://{addr}") }
+}
+
+fn ipv4_wildcard_to_cidr(value: &str) -> Option<String> {
+    let parts: Vec<&str> = value.split('.').collect();
+    let wildcard = parts.iter().position(|part| *part == "*")?;
+    if wildcard == 0 || wildcard > 3 || parts[wildcard..].iter().any(|part| *part != "*") {
+        return None;
+    }
+    let mut octets = [0u8; 4];
+    for (index, part) in parts[..wildcard].iter().enumerate() {
+        octets[index] = part.parse().ok()?;
+    }
+    Some(format!("{}.{}.{}.{}/{}", octets[0], octets[1], octets[2], octets[3], wildcard * 8))
+}
+
+fn normalize_windows_proxy_override(raw: &str) -> String {
+    raw.split(';')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && !entry.eq_ignore_ascii_case("<local>"))
+        .map(|entry| {
+            if let Some(cidr) = ipv4_wildcard_to_cidr(entry) { cidr }
+            else if let Some(rest) = entry.strip_prefix("*.") { format!(".{rest}") }
+            else { entry.to_string() }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_fallback_proxy() -> Option<(String, Option<String>)> {
+    use windows::{core::{w, PCWSTR}, Win32::System::Registry::*};
+    unsafe fn read_reg_string(subkey: PCWSTR, name: PCWSTR) -> Option<String> {
+        let mut bytes = 0u32;
+        RegGetValueW(HKEY_CURRENT_USER, subkey, name, RRF_RT_REG_SZ, None, None, Some(&mut bytes)).ok()?;
+        if bytes < 2 { return None; }
+        let mut buf = vec![0u16; (bytes as usize + 1) / 2];
+        let mut actual = (buf.len() * 2) as u32;
+        RegGetValueW(HKEY_CURRENT_USER, subkey, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut actual)).ok()?;
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let text = String::from_utf16_lossy(&buf[..len]).trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
+    if has_proxy_env() { return None; }
+    let subkey = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
+    let enabled = unsafe {
+        let mut value = 0u32;
+        let mut bytes = std::mem::size_of::<u32>() as u32;
+        RegGetValueW(HKEY_CURRENT_USER, subkey, w!("ProxyEnable"), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes)).ok()?;
+        value
+    };
+    if enabled == 0 { return None; }
+    let server = unsafe { read_reg_string(subkey, w!("ProxyServer")) }?;
+    let proxy_url = parse_windows_fallback_proxy(&server)?;
+    let override_list = unsafe { read_reg_string(subkey, w!("ProxyOverride")) }
+        .map(|raw| normalize_windows_proxy_override(&raw))
+        .filter(|value| !value.is_empty());
+    Some((proxy_url, override_list))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_windows_fallback_proxy() -> Option<(String, Option<String>)> {
+    let _ = has_proxy_env;
+    None
+}
+
+fn configure_http_client(mut builder: reqwest::ClientBuilder, direct: bool) -> reqwest::ClientBuilder {
+    builder = builder.connect_timeout(CONNECT_TIMEOUT).read_timeout(READ_TIMEOUT);
+    if direct {
+        return builder.no_proxy();
+    }
+    if let Some((proxy_url, override_list)) = read_windows_fallback_proxy() {
+        match reqwest::Proxy::all(&proxy_url) {
+            Ok(mut proxy) => {
+                if let Some(no_proxy) = override_list.as_deref().and_then(reqwest::NoProxy::from_string) {
+                    proxy = proxy.no_proxy(Some(no_proxy));
+                }
+                log::info!("使用 Windows 分协议系统代理: {proxy_url}");
+                builder = builder.proxy(proxy);
+            }
+            Err(error) => log::warn!("无法应用 Windows 系统代理 {proxy_url}: {error}"),
+        }
+    }
+    builder
+}
+
+fn error_source_chain(err: &(dyn std::error::Error + 'static)) -> Vec<String> {
+    let mut chain = Vec::new();
+    let mut current = err.source();
+    while let Some(source) = current {
+        let text = source.to_string();
+        if !text.is_empty() && chain.last().map(String::as_str) != Some(text.as_str()) {
+            chain.push(text);
+        }
+        current = source.source();
+    }
+    chain
+}
+
+fn describe_reqwest_error(err: &reqwest::Error) -> String {
+    let base = err.to_string();
+    let causes = error_source_chain(err);
+    if causes.is_empty() { base } else { format!("{base} ({})", causes.join(": ")) }
+}
+
+fn is_proxy_refused_text(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("connection refused")
+        || lower.contains("os error 10061")
+        || lower.contains("actively refused")
+        || lower.contains("proxy connect")
+}
+
 // ---------- 方式一：带签名的更新包 ----------
 
 fn custom_update_endpoint() -> Option<String> {
@@ -69,36 +234,52 @@ enum SignedCheckOutcome {
     FallbackToInstaller,
 }
 
-async fn find_signed_update(app: &AppHandle) -> Result<SignedCheckOutcome, String> {
-    let custom = custom_update_endpoint();
-    let updater = if let Some(endpoint) = &custom {
+fn build_signed_updater(app: &AppHandle, custom: Option<&str>, direct: bool) -> Result<tauri_plugin_updater::Updater, String> {
+    let mut builder = app
+        .updater_builder()
+        .configure_client(move |client| configure_http_client(client, direct));
+    if let Some(endpoint) = custom {
         let url: tauri::Url = endpoint
             .parse()
             .map_err(|e| crate::tr!("更新地址格式无效：{}", "Invalid update endpoint URL: {}", e))?;
-        app.updater_builder()
+        builder = builder
             .endpoints(vec![url])
-            .map_err(|e| crate::tr!("无法配置更新源：{}", "Could not configure update endpoint: {}", e))?
-            .build()
-            .map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))?
-    } else {
-        app.updater().map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))?
-    };
+            .map_err(|e| crate::tr!("无法配置更新源：{}", "Could not configure update endpoint: {}", e))?;
+    }
+    builder
+        .build()
+        .map_err(|e| crate::tr!("无法启动更新：{}", "Could not start the updater: {}", e))
+}
 
-    match updater.check().await {
-        Ok(update) => Ok(SignedCheckOutcome::Checked(update)),
-        Err(error) => {
-            let text = error.to_string();
-            if custom.is_none() && installer_suffix().is_some() && should_fallback_to_release_installer(&text) {
-                log::info!("签名清单暂不可用（{text}），回退到发布页安装包检查");
-                return Ok(SignedCheckOutcome::FallbackToInstaller);
+async fn find_signed_update(app: &AppHandle) -> Result<SignedCheckOutcome, String> {
+    let custom = custom_update_endpoint();
+    let mut last_error = None;
+    for direct in [false, true] {
+        let updater = build_signed_updater(app, custom.as_deref(), direct)?;
+        match updater.check().await {
+            Ok(update) => return Ok(SignedCheckOutcome::Checked(update)),
+            Err(error) => {
+                let text = error.to_string();
+                if !direct && is_proxy_refused_text(&text) {
+                    log::warn!("签名更新检查通过代理失败（{text}），改用直连重试");
+                    last_error = Some(text);
+                    continue;
+                }
+                if custom.is_none() && installer_suffix().is_some() && should_fallback_to_release_installer(&text) {
+                    log::info!("签名清单暂不可用（{text}），回退到发布页安装包检查");
+                    return Ok(SignedCheckOutcome::FallbackToInstaller);
+                }
+                last_error = Some(text);
+                break;
             }
-            Err(crate::tr!(
-                "无法获取更新信息：{}。请检查网络，或打开下载页面手动更新",
-                "Could not get update information: {}. Check your network, or open the download page to update manually",
-                error
-            ))
         }
     }
+    let error = last_error.unwrap_or_default();
+    Err(crate::tr!(
+        "无法获取更新信息：{}。请检查网络，或打开下载页面手动更新",
+        "Could not get update information: {}. Check your network, or open the download page to update manually",
+        error
+    ))
 }
 
 // ---------- 方式二：直接下载安装包 ----------
@@ -111,9 +292,11 @@ struct Release { tag_name: String, #[serde(default)] body: Option<String>, #[ser
 /// 发布页上比当前版本新、并且有这个系统安装包的版本。
 struct InstallerUpdate { version: String, notes: Option<String>, date: Option<String>, asset: ReleaseAsset }
 
-fn http_client() -> Result<reqwest::Client, String> {
+fn http_client(direct: bool) -> Result<reqwest::Client, String> {
     // 请求里只带一个固定的客户端名称，不包含任何用户信息
-    reqwest::Client::builder().user_agent("ShibaCast-Updater").build().map_err(|e| e.to_string())
+    configure_http_client(reqwest::Client::builder().user_agent("ShibaCast-Updater"), direct)
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 /// 从发布信息里挑出可以安装的更新。纯逻辑，方便测试。
@@ -129,9 +312,25 @@ fn pick_installer_update(release: Release, current: &semver::Version, suffix: &s
 
 async fn find_installer_update(app: &AppHandle) -> Result<Option<InstallerUpdate>, String> {
     let suffix = installer_suffix().ok_or_else(|| crate::tr!("这个系统没有可以在线更新的安装包，请打开下载页面手动更新", "There is no installer for online updates on this system. Open the download page to update manually"))?;
-    let response = http_client()?.get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .header("Accept", "application/vnd.github+json").send().await
-        .map_err(|e| crate::tr!("无法连接发布页：{}。请检查网络", "Could not reach the releases page: {}. Check your network", e))?;
+    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let mut response = None;
+    let mut last_error = String::new();
+    for direct in [false, true] {
+        match http_client(direct)?.get(&url).header("Accept", "application/vnd.github+json").send().await {
+            Ok(resp) => { response = Some(resp); break; }
+            Err(error) => {
+                let detail = describe_reqwest_error(&error);
+                log::warn!("获取发布页信息失败（direct={direct}）: {detail}");
+                last_error = detail;
+                if !direct && is_proxy_refused_text(&last_error) {
+                    log::info!("系统代理拒绝连接，改用直连重试获取发布页");
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    let response = response.ok_or_else(|| crate::tr!("无法连接发布页：{}。请检查网络", "Could not reach the releases page: {}. Check your network", last_error))?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(crate::tr!("读不到发布页：它目前不是公开的，或者还没有发布过版本", "The releases page cannot be read: it is not public, or nothing has been released yet"));
     }
@@ -142,36 +341,202 @@ async fn find_installer_update(app: &AppHandle) -> Result<Option<InstallerUpdate
     pick_installer_update(release, &app.package_info().version, suffix)
 }
 
-/// 下载安装包并核对大小和指纹，返回保存的位置。
-async fn download_installer(app: &AppHandle, asset: &ReleaseAsset) -> Result<PathBuf, String> {
-    use tokio::io::AsyncWriteExt;
-    let dir = std::env::temp_dir().join("ShibaCast-update");
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+/// 解析 `Content-Range: bytes <start>-<end>/<total>`，返回 `(start, total)`。
+fn parse_content_range(header: &str) -> Option<(u64, Option<u64>)> {
+    let range = header.trim().strip_prefix("bytes ")?;
+    let (span, total_str) = range.split_once('/')?;
+    let (start_str, _end_str) = span.split_once('-')?;
+    let start = start_str.trim().parse::<u64>().ok()?;
+    let total = if total_str.trim() == "*" { None } else { total_str.trim().parse::<u64>().ok() };
+    Some((start, total))
+}
+
+fn is_retryable_status(status: reqwest::StatusCode) -> bool {
+    status.is_server_error()
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+}
+
+async fn hash_file_sha256(path: &Path) -> Result<(u64, String), String> {
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path).await
+        .map_err(|e| crate::tr!("无法读取已下载的更新文件：{}", "Could not read the downloaded update file: {}", e))?;
+    let mut hasher = Sha256::new();
+    let mut total = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf).await
+            .map_err(|e| crate::tr!("无法读取已下载的更新文件：{}", "Could not read the downloaded update file: {}", e))?;
+        if read == 0 { break; }
+        hasher.update(&buf[..read]);
+        total += read as u64;
+    }
+    let digest = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    Ok((total, digest))
+}
+
+/// 下载安装包到指定目录，支持断点续传、失败重试、系统代理异常时自动回退直连，并核对大小和指纹。
+async fn download_installer_to_dir<F>(dir: &Path, asset: &ReleaseAsset, mut on_progress: F) -> Result<PathBuf, String>
+where
+    F: FnMut(UpdateProgress),
+{
+    use std::io::SeekFrom;
+    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+
+    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     // 文件名来自网络：只取最后一段，防止写到别的目录
     let name = Path::new(&asset.name).file_name().ok_or_else(|| "invalid asset name".to_string())?;
-    let path = dir.join(name);
-    let response = http_client()?.get(&asset.browser_download_url).send().await
-        .and_then(|response| response.error_for_status())
-        .map_err(|e| crate::tr!("下载失败：{}", "The download failed: {}", e))?;
-    let total = response.content_length().or(Some(asset.size));
-    let mut file = tokio::fs::File::create(&path).await.map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
-    let mut hasher = Sha256::new();
-    let (mut downloaded, mut reported) = (0u64, std::time::Instant::now());
-    let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| crate::tr!("下载中断：{}", "The download was interrupted: {}", e))?;
-        hasher.update(&chunk);
-        file.write_all(&chunk).await.map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
-        downloaded += chunk.len() as u64;
-        // 进度每 80 毫秒报一次，避免界面被事件淹没
-        if reported.elapsed().as_millis() >= 80 { let _ = app.emit("update-progress", UpdateProgress { downloaded, total }); reported = std::time::Instant::now(); }
+    let final_path = dir.join(name);
+    let part_path = dir.join(format!("{}.part", name.to_string_lossy()));
+    let _ = tokio::fs::remove_file(&part_path).await;
+
+    let mut downloaded = 0u64;
+    let mut total = (asset.size > 0).then_some(asset.size);
+    let mut use_direct = false;
+    let mut last_error = String::new();
+    let mut reported = std::time::Instant::now();
+
+    for attempt in 1..=DOWNLOAD_MAX_ATTEMPTS {
+        let client = http_client(use_direct)?;
+        let mut request = client.get(&asset.browser_download_url);
+        if downloaded > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={downloaded}-"));
+        }
+
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(error) => {
+                let detail = describe_reqwest_error(&error);
+                log::warn!("更新下载请求失败（第 {attempt}/{DOWNLOAD_MAX_ATTEMPTS} 次，direct={use_direct}）: {detail}");
+                last_error = crate::tr!("下载失败：{}", "The download failed: {}", detail);
+                if !use_direct && (is_proxy_refused_text(&detail) || (attempt + 1 == DOWNLOAD_MAX_ATTEMPTS && downloaded == 0)) {
+                    log::info!("代理连接失败，下次重试切换为直连");
+                    use_direct = true;
+                }
+                if attempt < DOWNLOAD_MAX_ATTEMPTS {
+                    tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+                    continue;
+                }
+                break;
+            }
+        };
+
+        let status = response.status();
+        if downloaded > 0 && status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            if asset.size > 0 && downloaded == asset.size {
+                last_error.clear();
+                break;
+            }
+            downloaded = 0;
+            let _ = tokio::fs::remove_file(&part_path).await;
+            if attempt < DOWNLOAD_MAX_ATTEMPTS { continue; }
+        }
+
+        if !status.is_success() {
+            let detail = format!("HTTP {status} ({})", response.url());
+            log::warn!("更新下载返回异常状态（第 {attempt}/{DOWNLOAD_MAX_ATTEMPTS} 次）: {detail}");
+            last_error = crate::tr!("下载失败：{}", "The download failed: {}", detail);
+            if is_retryable_status(status) && attempt < DOWNLOAD_MAX_ATTEMPTS {
+                tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+                continue;
+            }
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(last_error);
+        }
+
+        let parsed_range = response.headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(parse_content_range);
+        let resuming = downloaded > 0
+            && status == reqwest::StatusCode::PARTIAL_CONTENT
+            && parsed_range.is_some_and(|(start, _)| start == downloaded);
+
+        let mut file = if resuming {
+            total = parsed_range.and_then(|(_, total)| total)
+                .or_else(|| response.content_length().map(|len| downloaded + len))
+                .or(total);
+            let mut file = tokio::fs::OpenOptions::new().create(true).write(true).open(&part_path).await
+                .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+            file.set_len(downloaded).await
+                .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+            file.seek(SeekFrom::Start(downloaded)).await
+                .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+            log::info!("更新断点续传：从 {downloaded} 字节继续下载");
+            file
+        } else {
+            downloaded = 0;
+            total = response.content_length().or_else(|| (asset.size > 0).then_some(asset.size));
+            tokio::fs::File::create(&part_path).await
+                .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?
+        };
+
+        let mut stream = response.bytes_stream();
+        let mut stream_err = None;
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(chunk) => {
+                    file.write_all(&chunk).await
+                        .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+                    downloaded += chunk.len() as u64;
+                    // 进度每 80 毫秒报一次，避免界面被事件淹没
+                    if reported.elapsed().as_millis() >= 80 {
+                        on_progress(UpdateProgress { downloaded, total });
+                        reported = std::time::Instant::now();
+                    }
+                }
+                Err(error) => {
+                    let detail = describe_reqwest_error(&error);
+                    log::warn!("更新下载中断（第 {attempt}/{DOWNLOAD_MAX_ATTEMPTS} 次，已下载 {downloaded} 字节）: {detail}");
+                    stream_err = Some(crate::tr!("下载中断：{}", "The download was interrupted: {}", detail));
+                    break;
+                }
+            }
+        }
+        file.flush().await.map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+        drop(file);
+        on_progress(UpdateProgress { downloaded, total });
+
+        if let Some(error) = stream_err {
+            last_error = error;
+            if attempt < DOWNLOAD_MAX_ATTEMPTS {
+                tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+                continue;
+            }
+            break;
+        }
+        if asset.size > 0 && downloaded < asset.size && attempt < DOWNLOAD_MAX_ATTEMPTS {
+            log::warn!("更新下载提前结束（第 {attempt}/{DOWNLOAD_MAX_ATTEMPTS} 次，{downloaded}/{} 字节），尝试续传", asset.size);
+            last_error = crate::tr!("下载的文件不完整（{} / {} 字节），请重试", "The downloaded file is incomplete ({} / {} bytes). Try again", downloaded, asset.size);
+            tokio::time::sleep(Duration::from_secs(attempt as u64)).await;
+            continue;
+        }
+        last_error.clear();
+        break;
     }
-    file.flush().await.map_err(|e| e.to_string())?;
-    drop(file);
-    let _ = app.emit("update-progress", UpdateProgress { downloaded, total });
-    let digest = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    if let Err(error) = verify_download(downloaded, &digest, asset) { let _ = tokio::fs::remove_file(&path).await; return Err(error); }
-    Ok(path)
+
+    if !last_error.is_empty() && (asset.size == 0 || downloaded != asset.size) {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(last_error);
+    }
+
+    let (actual_size, digest) = hash_file_sha256(&part_path).await?;
+    if let Err(error) = verify_download(actual_size, &digest, asset) {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(error);
+    }
+    let _ = tokio::fs::remove_file(&final_path).await;
+    tokio::fs::rename(&part_path, &final_path).await
+        .map_err(|e| crate::tr!("无法保存更新文件：{}", "Could not save the update file: {}", e))?;
+    Ok(final_path)
+}
+
+/// 下载安装包并核对大小和指纹，返回保存的位置。
+async fn download_installer(app: &AppHandle, asset: &ReleaseAsset) -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("ShibaCast-update");
+    download_installer_to_dir(&dir, asset, |progress| {
+        let _ = app.emit("update-progress", progress);
+    }).await
 }
 
 /// 下载下来的文件和发布页上登记的是否一致。
@@ -352,5 +717,115 @@ mod tests {
         assert!(!should_fallback_to_release_installer("signature verification failed"));
         assert!(!should_fallback_to_release_installer("minisign public key mismatch"));
         assert!(!should_fallback_to_release_installer("connection timed out"));
+    }
+
+    #[test]
+    fn windows_per_protocol_proxy_strings_and_overrides_are_parsed() {
+        // 单地址由 reqwest 内置 system-proxy 原生处理
+        assert_eq!(parse_windows_fallback_proxy("127.0.0.1:10808"), None);
+        assert_eq!(parse_windows_fallback_proxy("http://127.0.0.1:7890"), None);
+        // 分协议写法：优先 https，其次 http，再次 socks
+        assert_eq!(
+            parse_windows_fallback_proxy("http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892").as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            parse_windows_fallback_proxy("http=127.0.0.1:7890").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(
+            parse_windows_fallback_proxy("socks=127.0.0.1:10808").as_deref(),
+            Some("socks5h://127.0.0.1:10808")
+        );
+        assert_eq!(
+            parse_windows_fallback_proxy("socks://127.0.0.1:10808").as_deref(),
+            Some("socks5h://127.0.0.1:10808")
+        );
+        assert_eq!(
+            normalize_windows_proxy_override("<local>;localhost;127.*;10.*;192.168.*;*.example.com"),
+            "localhost,127.0.0.0/8,10.0.0.0/8,192.168.0.0/16,.example.com"
+        );
+        assert_eq!(parse_content_range("bytes 1024-2047/4096"), Some((1024, Some(4096))));
+        assert_eq!(parse_content_range("bytes 0-9/*"), Some((0, None)));
+        assert_eq!(parse_content_range("invalid"), None);
+        assert!(is_proxy_refused_text("tcp connect error: 由于目标计算机积极拒绝，无法连接。 (os error 10061)"));
+        assert!(!is_proxy_refused_text("operation timed out"));
+    }
+
+    #[tokio::test]
+    async fn download_resumes_after_mid_stream_cut_and_verifies_sha256() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let payload: Vec<u8> = (0..12000u32).map(|i| (i % 251) as u8).collect();
+        let sha = format!("{:x}", Sha256::digest(&payload));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_payload = payload.clone();
+
+        let server = tokio::spawn(async move {
+            for hit in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut req_buf = [0u8; 2048];
+                let n = socket.read(&mut req_buf).await.unwrap();
+                let req = String::from_utf8_lossy(&req_buf[..n]);
+                if hit == 0 {
+                    // 第一次故意只发前 4000 字节然后断开，模拟下载中断
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        server_payload.len()
+                    );
+                    socket.write_all(header.as_bytes()).await.unwrap();
+                    socket.write_all(&server_payload[..4000]).await.unwrap();
+                    let _ = socket.shutdown().await;
+                } else {
+                    assert!(req.contains("range: bytes=4000-") || req.contains("Range: bytes=4000-"), "missing Range header: {req}");
+                    let rest = &server_payload[4000..];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes 4000-{}/{}\r\nConnection: close\r\n\r\n",
+                        rest.len(),
+                        server_payload.len() - 1,
+                        server_payload.len()
+                    );
+                    socket.write_all(header.as_bytes()).await.unwrap();
+                    socket.write_all(rest).await.unwrap();
+                    let _ = socket.shutdown().await;
+                }
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("shibacast-update-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let asset = ReleaseAsset {
+            name: "ShibaCast_test-setup.exe".into(),
+            browser_download_url: format!("http://{addr}/ShibaCast_test-setup.exe"),
+            size: payload.len() as u64,
+            digest: Some(format!("sha256:{sha}")),
+        };
+        let mut last_downloaded = 0u64;
+        let saved = download_installer_to_dir(&dir, &asset, |progress| {
+            last_downloaded = progress.downloaded;
+        }).await.unwrap();
+        server.await.unwrap();
+
+        assert_eq!(last_downloaded, payload.len() as u64);
+        assert_eq!(std::fs::read(&saved).unwrap(), payload);
+        assert!(!dir.join("ShibaCast_test-setup.exe.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network access to GitHub Releases"]
+    async fn live_github_release_download_uses_system_proxy() {
+        let client = http_client(false).unwrap();
+        let response = client
+            .get("https://github.com/Wonvy/ShibaCast/releases/download/v0.4.11/ShibaCast_0.4.11_x64-setup.exe")
+            .header(reqwest::header::RANGE, "bytes=0-1023")
+            .send()
+            .await
+            .expect("GitHub release download request should succeed via system proxy");
+        assert!(response.status().is_success(), "unexpected status: {}", response.status());
+        let bytes = response.bytes().await.unwrap();
+        assert_eq!(bytes.len(), 1024);
     }
 }
