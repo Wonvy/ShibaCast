@@ -562,8 +562,18 @@ export function useLayerEditing(context: LayerEditingContext) {
       const files = await pickBrowserImageFiles(multiple)
       entries = files.map(file => ({ name: file.name, path: URL.createObjectURL(file) }))
     }
+    return addImageEntries(p, entries)
+  }
+  /** 把已知位置的图片加入素材；已经有同一张就直接用它。 */
+  async function addImageAssetFromPath(path: string): Promise<ProjectAsset | null> {
+    const p = project.value
+    if (!p || exporting.value) return null
+    const existing = p.assets?.find(asset => asset.path === path)
+    if (existing && hasLayerImage(existing.id)) { context.remember(); return existing }
+    return (await addImageEntries(p, [{ name: path.split(/[\\/]/).pop() || path, path }]))[0] ?? null
+  }
+  async function addImageEntries(p: EditorProject, entries: Array<{ name: string; path: string }>): Promise<ProjectAsset[]> {
     if (!entries.length) return []
-
     const loaded: Array<{ asset: ProjectAsset; image: HTMLImageElement }> = []
     for (const entry of entries) {
       try {
@@ -583,7 +593,7 @@ export function useLayerEditing(context: LayerEditingContext) {
         context.notify(context.t('media.importFailed', { name: entry.name }), true)
       }
     }
-    if (!loaded.length) return []
+    if (!loaded.length || project.value !== p) return []
     context.remember()
     const assets = (p.assets ??= [])
     for (const { asset, image } of loaded) {
@@ -623,7 +633,7 @@ export function useLayerEditing(context: LayerEditingContext) {
 
   return { addClip, addPreset, setSpace, layerBox, layerQuad, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
     alignSelected, pathHandles, dragPathHandle, removePathNode,
-    penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addAsset, removeAsset }
+    penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addImageAssetFromPath, addAsset, removeAsset }
 }
 
 /** 时间轴上片段显示的名字：文字显示内容，其它显示类型。 */

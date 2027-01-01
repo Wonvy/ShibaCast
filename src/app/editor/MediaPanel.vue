@@ -37,19 +37,6 @@
         <button class="media-card import" :disabled="disabled" @click="emit('import')"><Plus :size="20" aria-hidden="true" /><span>{{ t('media.importImage') }}</span></button>
       </div>
       <p class="media-note">{{ t('media.assetNote') }}</p>
-      <h4>{{ t('media.groupMusic') }}</h4>
-      <div v-if="music" class="music-card">
-        <div class="music-name"><Music :size="14" aria-hidden="true" /><span :title="music.path">{{ music.name }}</span><button :title="t('media.removeMusic')" :aria-label="t('media.removeMusic')" :disabled="disabled" @click="emit('remove-music')"><X :size="12" /></button></div>
-        <fieldset :disabled="disabled">
-          <ParameterBar :label="t('media.musicVolume')" :range-label="t('media.musicVolumeLabel')" unit="%" :model-value="Math.round(music.volume * 100)" min="0" max="100" step="5" @focus="emit('remember')" @update:model-value="emit('music', { volume: $event / 100 })" />
-          <ParameterBar :label="t('media.musicFadeIn')" :range-label="t('media.musicFadeInLabel')" unit="s" :model-value="music.fadeIn" min="0" max="10" step="0.5" @focus="emit('remember')" @update:model-value="emit('music', { fadeIn: $event })" />
-          <ParameterBar :label="t('media.musicFadeOut')" :range-label="t('media.musicFadeOutLabel')" unit="s" :model-value="music.fadeOut" min="0" max="10" step="0.5" @focus="emit('remember')" @update:model-value="emit('music', { fadeOut: $event })" />
-          <ParameterBar :label="t('media.musicOffset')" :range-label="t('media.musicOffsetLabel')" unit="s" :model-value="Math.round(music.offset)" min="0" :max="Math.max(0, Math.floor(music.duration) - 1)" step="1" @focus="emit('remember')" @update:model-value="emit('music', { offset: $event })" />
-          <label class="music-loop"><span>{{ t('media.musicLoop') }}</span><input type="checkbox" :checked="music.loop" :aria-label="t('media.musicLoop')" @pointerdown="emit('remember')" @change="emit('music', { loop: ($event.target as HTMLInputElement).checked })"></label>
-        </fieldset>
-      </div>
-      <button v-else class="media-card import music-import" :disabled="disabled" @click="emit('import-music')"><Music :size="20" aria-hidden="true" /><span>{{ t('media.addMusic') }}</span></button>
-      <p class="media-note">{{ t('media.musicNote') }}</p>
     </template>
   </div>
 </template>
@@ -57,16 +44,14 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
-import { Music, Plus, Video, X } from '@lucide/vue'
-import ParameterBar from '@/shared/components/ParameterBar.vue'
+import { Plus, Video, X } from '@lucide/vue'
 import { t } from '@/shared/i18n'
 import { drawLayerClip } from '@/shared/editor/layers'
-import type { AnnotationClip, ProjectAsset, ProjectMusic } from '@/shared/editor/model'
+import type { AnnotationClip, ProjectAsset } from '@/shared/editor/model'
 import { MARK_PRESETS, SHAPE_PRESETS, TEXT_PRESETS, customPresets, presetTab, removeCustomPreset, type LayerPreset } from './presets'
 
-const props = defineProps<{ tab: 'text' | 'shape' | 'mark' | 'assets'; assets: ProjectAsset[]; sourceName: string; disabled: boolean; music?: ProjectMusic }>()
-const emit = defineEmits<{ (event: 'add', preset: LayerPreset): void; (event: 'add-asset', asset: ProjectAsset): void; (event: 'remove-asset', asset: ProjectAsset): void; (event: 'import'): void
-  (event: 'import-music'): void; (event: 'remove-music'): void; (event: 'remember'): void; (event: 'music', patch: Partial<ProjectMusic>): void }>()
+const props = defineProps<{ tab: 'text' | 'shape' | 'mark' | 'assets'; assets: ProjectAsset[]; sourceName: string; disabled: boolean }>()
+const emit = defineEmits<{ (event: 'add', preset: LayerPreset): void; (event: 'add-asset', asset: ProjectAsset): void; (event: 'remove-asset', asset: ProjectAsset): void; (event: 'import'): void }>()
 
 const titlePresets = computed(() => TEXT_PRESETS.filter(preset => preset.group === 'title'))
 const socialPresets = computed(() => TEXT_PRESETS.filter(preset => preset.group === 'social'))
@@ -134,19 +119,5 @@ button.media-card:hover:not(:disabled), .media-card .asset-add:hover:not(:disabl
 .media-card .asset-add img { display: block; width: 100%; height: 56px; object-fit: contain; border-radius: 5px; background: var(--ed-well, #0d0d12); }
 .media-card .asset-remove { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(10, 10, 14, 0.8); color: #e2e4ec; cursor: pointer; transition: background .12s ease; }
 .media-card .asset-remove:hover { background: #d14358; color: #fff; }
-.music-import { min-height: 56px; }
-.music-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.065)); border-radius: 9px; background: var(--ed-surface, #17171f); }
-.music-card fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.music-name, .music-loop { display: flex; align-items: center; gap: 6px; height: 34px; min-width: 0; padding: 0 10px; border: 1px solid var(--ed-border, rgba(255, 255, 255, 0.06)); border-radius: 7px; background: var(--ed-well, #0e0e13); color: var(--ed-text, #d8dae4); font-size: 12px; }
-.music-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.music-name svg { flex-shrink: 0; color: #8acdbb; }
-.music-name button { display: grid; place-items: center; width: 20px; height: 20px; min-height: 20px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.06); color: #d8dae4; cursor: pointer; }
-.music-name button:hover:not(:disabled) { background: #d14358; color: #fff; }
-.music-loop { justify-content: space-between; color: var(--ed-text-soft, #a6a9b8); }
-.music-loop input { appearance: none; -webkit-appearance: none; position: relative; width: 28px; height: 16px; flex-shrink: 0; margin: 0; border-radius: 20px; background: #363642; cursor: pointer; transition: background .14s ease; }
-.music-loop input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c2c4d0; transition: transform .14s ease, background .14s ease; }
-.music-loop input:checked { background: var(--ed-accent, #f29a38); }
-.music-loop input:checked::after { transform: translateX(12px); background: #1a1106; }
-.music-card .parameter-bar { height: 34px; border-radius: 7px; }
 .media-note { margin: 2px 2px 0; color: var(--ed-muted, #7d8090); font-size: 12px; line-height: 1.55; }
 </style>

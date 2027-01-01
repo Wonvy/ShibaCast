@@ -29,7 +29,7 @@
           >
             <div class="key-keys kd-keys">
               <template v-for="(k, i) in key.keys" :key="i">
-                <span class="key-item kd-key">{{ k }}</span>
+                <span class="key-item kd-key" :class="{ 'is-down': isKeyDown(key, i) }">{{ k }}</span>
                 <span v-if="i < key.keys.length - 1" class="key-separator kd-sep">+</span>
               </template>
             </div>
@@ -61,7 +61,7 @@
           <div 
             v-for="key in row" 
             :key="key.code"
-            class="kb-key"
+            class="kb-key kb-cap"
             :class="[
               key.size || '',
               { 'active': isKeyPressed(key.code) }
@@ -79,6 +79,7 @@
 import { t } from '@/shared/i18n'
 import '@/shared/ui/key-display-styles.css'
 import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
+import { KEY_SYMBOLS } from '@/shared/editor/keyNames'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import * as ipc from '@/shared/ipc'
 import { useSettingsStore } from '@/shared/stores/settings'
@@ -172,6 +173,10 @@ const renderCustomTemplate = (key: ActiveKey) => {
 
 interface ActiveKey {
   keys: string[]
+  /** 和 keys 一一对应的按键代码，用来判断这个键现在是不是还按着 */
+  codes?: string[]
+  /** rest：刚出现，键帽还是弹起的；tap：播放按下的动作；live：跟着实际按键走 */
+  press?: 'rest' | 'tap' | 'live'
   label?: string
   timestamp: number
   isNew: boolean
@@ -181,6 +186,30 @@ interface ActiveKey {
 const activeKeys = ref<ActiveKey[]>([])
 const currentlyPressedCodes = ref<Set<string>>(new Set())
 const isInTestMode = ref(false)
+
+// 现在真正按着的键。和 currentlyPressedCodes 分开：那个会在 1.5 秒后清空，长按时键帽会提前弹起。
+const heldCodes = ref<Set<string>>(new Set())
+const trackHeldKeys = (event: TimelineEvent) => {
+  const codes = event.keys ?? []
+  if (event.type === 'keyUp') codes.forEach(code => heldCodes.value.delete(code))
+  // 组合键事件带着当前按住的全部按键；单键按下说明此刻没有按住辅助键。都以后端为准，漏掉的松开事件会自己纠正。
+  else if (event.type === 'chord') heldCodes.value = new Set(codes)
+  else heldCodes.value = new Set([...Array.from(heldCodes.value).filter(code => !isModifier(code)), ...codes])
+}
+/** 敲得再快，键帽也至少沉下去这么久，否则看不出按过 */
+const TAP_MS = 130
+const isKeyDown = (entry: ActiveKey, index: number) => {
+  if (entry.press === 'tap') return true
+  // 只有最新的一条跟着手指动，上面的历史记录保持弹起
+  return entry.press === 'live' && activeKeys.value[activeKeys.value.length - 1] === entry && !!entry.codes && heldCodes.value.has(entry.codes[index])
+}
+/** 先让键帽以弹起的样子出现一帧，再按下去，这样才有下沉的过程 */
+const playPress = (timestamp: number) => {
+  const find = () => activeKeys.value.find(k => k.timestamp === timestamp)
+  // 电脑忙或窗口被隐藏时，动画帧可能比下面的定时器还晚到：那时已经是 live，不能再改回 tap，否则键帽弹不起来
+  requestAnimationFrame(() => requestAnimationFrame(() => { const entry = find(); if (entry?.press === 'rest') entry.press = 'tap' }))
+  window.setTimeout(() => { const entry = find(); if (entry) entry.press = 'live' }, TAP_MS + 32)
+}
 
 // --- 缓冲区，用于“放开后显示”逻辑 ---
 const strokeBuffer = ref<Set<string>>(new Set())
@@ -244,6 +273,7 @@ const isKeyPressed = (code: string) => currentlyPressedCodes.value.has(code)
 
 const formatKeyName = (key: string): string => {
   const keyMap: Record<string, string> = {
+    ...KEY_SYMBOLS,
     'ControlLeft': 'Ctrl',
     'ControlRight': 'Ctrl',
     'AltLeft': altKeyLabel,
@@ -257,10 +287,6 @@ const formatKeyName = (key: string): string => {
     'Space': 'Space',
     'Backspace': 'Backspace',
     'Delete': 'Del',
-    'ArrowUp': '↑',
-    'ArrowDown': '↓',
-    'ArrowLeft': '←',
-    'ArrowRight': '→',
     'Tab': 'Tab',
     'CapsLock': 'Caps',
   }
@@ -310,6 +336,7 @@ let lastCommitTime = 0
 let lastCommitKeyId = ''
 
 const handleKeyEvent = (event: TimelineEvent) => {
+  trackHeldKeys(event)
   if (event.type === 'keyDown') {
     if (chordTimer) {
       window.clearTimeout(chordTimer)
@@ -385,7 +412,8 @@ const handleKeyEvent = (event: TimelineEvent) => {
 const commitStroke = (keys: string[], label?: string) => {
   if (!keys || keys.length === 0) return
   const sortedKeys = sortKeys([...keys])
-  const formattedKeys = sortedKeys.map(formatKeyName).filter(k => k !== '')
+  const shown = sortedKeys.map(code => ({ code, name: formatKeyName(code) })).filter(k => k.name !== '')
+  const formattedKeys = shown.map(k => k.name)
   if (formattedKeys.length === 0) return
   const keyId = formattedKeys.join('+')
   const now = Date.now()
@@ -400,6 +428,8 @@ const commitStroke = (keys: string[], label?: string) => {
 
   const entry: ActiveKey = {
     keys: formattedKeys,
+    codes: shown.map(k => k.code),
+    press: 'rest',
     label: label || undefined,
     timestamp: now,
     isNew: true,
@@ -425,6 +455,8 @@ const commitStroke = (keys: string[], label?: string) => {
   if (activeKeys.value.length > maxDisplayCount.value * 2) {
     activeKeys.value.shift()
   }
+
+  playPress(now)
 
   const duration = Math.max(displayDuration.value || 2500, 500)
   setTimeout(() => {
@@ -575,16 +607,16 @@ watch(maxDisplayCount, (newCount) => {
   opacity: 0 !important;
 }
 
-/* ==================== 虚拟键盘样式 ==================== */
+/* ==================== 虚拟键盘样式（配色和按下效果在 key-display-styles.css） ==================== */
 .virtual-keyboard {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 10px;
-  background: rgba(20, 20, 20, 0.8);
+  background: var(--kb-board);
   border-radius: 12px;
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--kb-edge);
   width: fit-content;
   margin: 0 auto;
 }
@@ -599,31 +631,6 @@ watch(maxDisplayCount, (newCount) => {
   min-width: 32px;
   height: 32px;
   padding: 0 4px;
-  box-sizing: border-box;
-  white-space: nowrap;
-  background: rgba(45, 45, 45, 0.9);
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-bottom: 2px solid rgba(0, 0, 0, 0.3);
-  transition: all 0.1s;
-}
-
-.kb-key-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #aaa;
-}
-
-.kb-key.active {
-  background: var(--accent, #f29a38);
-  border-bottom-color: rgba(0, 0, 0, 0.45);
-  transform: translateY(1px);
-}
-
-.kb-key.active .kb-key-label {
-  color: var(--accent-contrast, #1a1106);
 }
 
 /* 按键尺寸 */
@@ -632,30 +639,6 @@ watch(maxDisplayCount, (newCount) => {
 .kb-key.extra-wide { min-width: 56px; }
 .kb-key.jumbo { min-width: 72px; }
 .kb-key.space { min-width: 160px; }
-
-/* Mac 风格键盘额外微调 */
-.keyboard-mac {
-  background: rgba(230, 230, 230, 0.9);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-}
-
-.keyboard-mac .kb-key {
-  background: #fff;
-  border-bottom: 1.5px solid #ccc;
-}
-
-.keyboard-mac .kb-key-label {
-  color: #333;
-}
-
-.keyboard-mac .kb-key.active {
-  background: #333;
-  border-bottom-color: #000;
-}
-
-.keyboard-mac .kb-key.active .kb-key-label {
-  color: #fff;
-}
 
 /* --- 基础动画效果 (当 maxDisplayCount > 1 时生效) --- */
 .key-enter-active {

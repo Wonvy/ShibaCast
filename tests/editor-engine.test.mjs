@@ -8,20 +8,24 @@ import ts from 'typescript'
 
 // Run the production TypeScript without adding a test framework or bundler to the application.
 const dir = await mkdtemp(join(tmpdir(), 'shibacast-editor-test-'))
-for (const name of ['model', 'layers', 'scene3d', 'sfx', 'engine']) {
+for (const name of ['inputLooks', 'keyNames', 'pointerImage', 'wallpapers', 'musicShapes', 'musicLibrary', 'model', 'layers', 'scene3d', 'sfx', 'engine']) {
   const source = await readFile(new URL(`../src/shared/editor/${name}.ts`, import.meta.url), 'utf8')
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
   await writeFile(
     join(dir, `${name}.mjs`),
     output
+      .replaceAll("'./inputLooks'", "'./inputLooks.mjs'")
+      .replaceAll("'./keyNames'", "'./keyNames.mjs'")
+      .replaceAll("'./pointerImage'", "'./pointerImage.mjs'")
+      .replaceAll("'./wallpapers'", "'./wallpapers.mjs'")
       .replaceAll("'./model'", "'./model.mjs'")
       .replaceAll("'./layers'", "'./layers.mjs'")
       .replaceAll("'./scene3d'", "'./scene3d.mjs'")
       .replaceAll("'./sfx'", "'./sfx.mjs'"),
   )
 }
-const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint, applyScene3DPreset, resolvePose3D, createProjector3D, sourceToDisplayNormalized, displayToSourceNormalized, frameProjector3D, stageCropRect, adjustStageCrop, createScene3DClip, layerSurface, sourceBoxOfStageRect } = await import(pathToFileURL(join(dir, 'engine.mjs')))
-const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain, resolveCanvasDimensions, computeVideoContentRect } = await import(pathToFileURL(join(dir, 'model.mjs')))
+const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint, applyScene3DPreset, resolvePose3D, createProjector3D, sourceToDisplayNormalized, displayToSourceNormalized, frameProjector3D, stageCropRect, adjustStageCrop, createScene3DClip, layerSurface, sourceBoxOfStageRect, keyPressDepth, cursorPressDepth } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+const { SHORTCUT_STYLES, CURSOR_SHAPES, keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain, resolveCanvasDimensions, computeVideoContentRect } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
 test('kept segments subtract trim and overlapping cuts, and map output time back to source time', () => {
@@ -1464,4 +1468,222 @@ test('shapes, arrows, spotlights, pen paths and images tilt with the 3D stage wh
     // 文字、序号和固定在画面上的形状不倾斜
     for (const extra of [{ kind: 'text' }, { shape: 'badge' }, { shape: 'card' }, { shape: 'rect', space: 'screen' }, { ...picture, space: 'screen' }]) assert.equal(draw(extra).bounds.quad, undefined)
   }
+})
+
+test('keycaps sink while a key is held, stay down long enough to be seen, and rise after release', () => {
+  const key = (name, is_down, timestamp_ms) => ({ key: name, is_down, timestamp_ms })
+  const p = createProject(media, [], [
+    key('ControlLeft', true, 1000), key('Ctrl+C', true, 1200), key('Ctrl+C', true, 1700), key('C', false, 2500), key('ControlLeft', false, 3000),
+    // 旧录像没有单独的 Shift 记录；这一下只按了 10 毫秒
+    key('Shift+R', true, 5000), key('Shift+R', false, 5010),
+  ])
+  assert.equal(keyPressDepth(p, 0.9, 'Ctrl'), 0)
+  assert.ok(keyPressDepth(p, 1.03, 'Ctrl') > 0 && keyPressDepth(p, 1.03, 'Ctrl') < 1)
+  assert.equal(keyPressDepth(p, 1.1, 'Ctrl'), 1)
+  assert.equal(keyPressDepth(p, 1.1, 'C'), 0)
+  // 长按的重复按下不会让键帽弹起再按下
+  assert.equal(keyPressDepth(p, 1.71, 'C'), 1)
+  const rising = keyPressDepth(p, 2.58, 'C')
+  assert.ok(rising > 0 && rising < 1)
+  assert.equal(keyPressDepth(p, 2.7, 'C'), 0)
+  assert.equal(keyPressDepth(p, 2.7, 'Ctrl'), 1)
+  // 敲得很快也至少按住一小会儿；组合键里的 Shift 跟着 R 一起动
+  assert.equal(keyPressDepth(p, 5.1, 'R'), 1)
+  assert.equal(keyPressDepth(p, 5.1, 'Shift'), 1)
+  assert.equal(keyPressDepth(p, 5.4, 'R'), 0)
+  assert.equal(keyPressDepth(p, 5.4, 'Shift'), 0)
+  // 松开后提示再停留一会儿，弹起的过程看得见；之后只剩还按着的 Ctrl
+  assert.deepEqual(sampleFrame(p, 2.6).keys, ['ControlLeft', 'Ctrl+C'])
+  assert.deepEqual(sampleFrame(p, 2.9).keys, ['ControlLeft'])
+  assert.deepEqual(sampleFrame(p, 3.1).keys, ['ControlLeft'])
+  assert.deepEqual(sampleFrame(p, 3.4).keys, [])
+})
+
+test('a new shortcut replaces the lingering one instead of merging with it', () => {
+  const key = (name, is_down, timestamp_ms) => ({ key: name, is_down, timestamp_ms })
+  const p = createProject(media, [], [key('ControlLeft', true, 1000), key('Ctrl+C', true, 2000), key('C', false, 2100), key('Ctrl+V', true, 2200), key('V', false, 2300), key('ControlLeft', false, 4000)])
+  assert.deepEqual(sampleFrame(p, 2.15).keys, ['ControlLeft', 'Ctrl+C'])
+  assert.deepEqual(sampleFrame(p, 2.25).keys, ['ControlLeft', 'Ctrl+V'])
+})
+
+test('quick successive shortcuts stay separate after every key is released', () => {
+  const key = (name, is_down, timestamp_ms) => ({ key: name, is_down, timestamp_ms })
+  // 每次都把 Ctrl 一起松开
+  const apart = createProject(media, [], [
+    key('ControlLeft', true, 1000), key('ControlLeft+C', true, 1050), key('ControlLeft+C', false, 1100), key('ControlLeft', false, 1120),
+    key('ControlLeft', true, 1300), key('ControlLeft+V', true, 1350), key('ControlLeft+V', false, 1400), key('ControlLeft', false, 1420),
+  ])
+  assert.deepEqual(sampleFrame(apart, 1.2).keys, ['ControlLeft', 'ControlLeft+C'])
+  for (const time of [1.5, 2.1]) assert.deepEqual(sampleFrame(apart, time).keys, ['ControlLeft', 'ControlLeft+V'])
+  assert.deepEqual(sampleFrame(apart, 2.2).keys, [])
+  // 一直按住 Ctrl，连按 C、V
+  const held = createProject(media, [], [
+    key('ControlLeft', true, 1000), key('ControlLeft+C', true, 1100), key('ControlLeft+C', false, 1150),
+    key('ControlLeft+V', true, 1300), key('ControlLeft+V', false, 1350), key('ControlLeft', false, 1400),
+  ])
+  assert.deepEqual(sampleFrame(held, 1.5).keys, ['ControlLeft', 'ControlLeft+V'])
+})
+
+test('symbol keys show what is printed on the keyboard, including the numpad plus', () => {
+  const names = { BracketLeft: '[', BracketRight: ']', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\', ArrowLeft: '←' }
+  for (const [name, symbol] of Object.entries(names)) assert.equal(formatShortcut(`ControlLeft+${name}`), `Ctrl + ${symbol}`)
+  assert.equal(formatShortcut('+'), '+')
+  assert.equal(formatShortcut('ControlLeft++'), 'Ctrl + +')
+  assert.equal(formatShortcut('Ctrl + +'), 'Ctrl + +')
+  const key = (name, is_down, timestamp_ms) => ({ key: name, is_down, timestamp_ms })
+  const p = createProject(media, [], [key('ControlLeft', true, 1000), key('ControlLeft++', true, 1100), key('ControlLeft++', false, 1300), key('ControlLeft', false, 1400)])
+  assert.equal(keyPressDepth(p, 1.25, '+'), 1)
+  assert.equal(keyPressDepth(p, 1.25, 'Ctrl'), 1)
+  assert.equal(keyPressDepth(p, 1.6, '+'), 0)
+  assert.deepEqual(keyIntervals(p.originalKeys, 5).map(k => [k.key, k.end]), [['ControlLeft', 1.4], ['ControlLeft++', 1.3]])
+})
+
+test('cursor buttons press with real clicks and drags, and ignore disabled clicks', () => {
+  const p = createProject(media, [
+    { event_type: 'move', x: 10, y: 10, timestamp: 0 },
+    { event_type: 'click', button: 'left', x: 100, y: 100, timestamp: 1000 }, { event_type: 'drag_end', button: 'left', x: 300, y: 100, timestamp: 2000 },
+    { event_type: 'right_click', button: 'right', x: 300, y: 100, timestamp: 4000 }, { event_type: 'drag_end', button: 'right', x: 300, y: 100, timestamp: 4050 },
+  ], [])
+  assert.deepEqual(cursorPressDepth(p, 0.5), { left: 0, right: 0, middle: 0 })
+  assert.deepEqual(cursorPressDepth(p, 1.5), { left: 1, right: 0, middle: 0 })
+  assert.deepEqual(cursorPressDepth(p, 2.5), { left: 0, right: 0, middle: 0 })
+  assert.deepEqual(cursorPressDepth(p, 4.1), { left: 0, right: 1, middle: 0 })
+  p.clicks[0].enabled = false
+  assert.equal(cursorPressDepth(p, 1.5).left, 0)
+  p.trackVisibility = { clicks: false }
+  assert.equal(cursorPressDepth(p, 4.1).right, 0)
+})
+
+test('every shortcut style and cursor shape validates, draws differently when pressed, and keeps the hint box in place', () => {
+  const p = createProject(media, mouse)
+  const record = draw => {
+    const calls = [], stop = { addColorStop() {} }
+    const ctx = new Proxy({ canvas: { width: 1920, height: 1080 }, measureText: text => ({ width: text.length * 12 }), createLinearGradient: () => stop, createRadialGradient: () => stop, globalAlpha: 1 }, { get(object, name) {
+      if (name in object) return object[name]
+      return (...args) => { calls.push([name, ...args.filter(a => typeof a !== 'object'), typeof object.fillStyle === 'string' ? object.fillStyle : ''].join(',')) }
+    } })
+    const result = draw(ctx)
+    return { calls: calls.join(';'), result }
+  }
+  const resting = new Set()
+  for (const style of SHORTCUT_STYLES) {
+    const at = level => record(ctx => drawShortcutHint(ctx, ['Ctrl+C'], style, 1920, 1080, undefined, false, () => level))
+    const up = at(0), down = at(1)
+    assert.notEqual(up.calls, down.calls, `${style} 按下时应该有变化`)
+    assert.deepEqual(up.result, down.result)
+    resting.add(up.calls)
+    assert.doesNotThrow(() => validateProject({ ...p, cursor: { ...p.cursor, keyHintStyle: style } }))
+  }
+  assert.ok(resting.size >= SHORTCUT_STYLES.length - 1)
+  for (const shape of CURSOR_SHAPES) assert.doesNotThrow(() => validateProject({ ...p, cursor: { ...p.cursor, shape } }))
+  assert.throws(() => validateProject({ ...p, cursor: { ...p.cursor, shape: 'banana' } }), /鼠标外观/)
+  // 立体指针在点击时按下；点击位置不变，所以只比较画法
+  const click = p.clicks[0].time
+  for (const shape of CURSOR_SHAPES.slice(4)) {
+    p.cursor.shape = shape; p.cursor.ripple = false
+    const frame = time => record(ctx => renderFrame(ctx, {}, { ...p, cameras: [], motions: [], settings: { ...p.settings, preserveOriginal: true } }, time)).calls
+    assert.notEqual(frame(click), frame(click + 0.08), `${shape} 点击时应该有变化`)
+  }
+})
+
+const translations = Object.fromEntries(await Promise.all(['zh-CN', 'en'].map(async name => [name, await readFile(new URL(`../src/shared/i18n/${name}.ts`, import.meta.url), 'utf8')])))
+const translated = key => Object.values(translations).every(text => text.includes(`"${key}":`))
+
+test('camera whoosh is quiet by default, has its own volume and can be silenced', async () => {
+  const { collectProjectSfxEvents, buildExportSfxWavBase64 } = await import(pathToFileURL(join(dir, 'sfx.mjs')))
+  const p = createProject(media, mouse, [])
+  p.cameras = [{ id: 'cam', start: 1, end: 4, x: 0.5, y: 0.5, zoom: 2, easing: 'easeInOut', transitionIn: 0.5, transitionOut: 0.5, origin: 'manual', enabled: true }]
+  const loudest = sfx => { p.sfx = { enabled: true, typing: false, clicks: false, whoosh: true, volume: 1, ...sfx }; return Math.max(0, ...collectProjectSfxEvents(p).map(event => event.gain)) }
+  const full = loudest({ whooshVolume: 1 })
+  assert.ok(full > 0.5)
+  // 旧工程没有这一项：按新的默认音量，明显更轻
+  assert.ok(Math.abs(loudest({}) - full * 0.3) < 1e-9)
+  assert.ok(Math.abs(loudest({ whooshVolume: 0.5 }) - full / 2) < 1e-9)
+  assert.equal(loudest({ whooshVolume: 0 }), 0)
+  assert.ok(!buildExportSfxWavBase64(p, 5))
+  assert.throws(() => validateProject({ ...p, sfx: { ...p.sfx, whooshVolume: 2 } }), /自动音效/)
+})
+
+test('built-in wallpapers paint opaque, repeatable pictures whose brightness matches the stage shadow', async () => {
+  const { WALLPAPERS, renderWallpaperPixels, wallpaperInfo } = await import(pathToFileURL(join(dir, 'wallpapers.mjs')))
+  const { isLightStageBackdrop } = await import(pathToFileURL(join(dir, 'scene3d.mjs')))
+  const seen = new Set()
+  for (const item of WALLPAPERS) {
+    const pixels = renderWallpaperPixels(item.id, 48, 30)
+    let light = 0
+    for (let i = 0; i < pixels.length; i += 4) { light += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]; assert.equal(pixels[i + 3], 255) }
+    light /= pixels.length / 4 * 255
+    assert.ok(item.light ? light > 0.55 : light < 0.75, `${item.id} ${light}`)
+    assert.deepEqual(renderWallpaperPixels(item.id, 48, 30), pixels)
+    seen.add(Buffer.from(pixels).toString('base64'))
+    assert.ok(translated(`editor.wallpaper.${item.id}`), item.id)
+    assert.equal(isLightStageBackdrop({ backdrop: 'wallpaper', wallpaper: item.id }), item.light)
+  }
+  assert.equal(seen.size, WALLPAPERS.length)
+  // 以后的版本删掉某张背景时，旧工程仍能打开
+  assert.equal(wallpaperInfo('removed').id, WALLPAPERS[0].id)
+  const p = createProject(media, mouse, [])
+  p.scene3d = { ...applyScene3DPreset(undefined, 'left'), backdrop: 'wallpaper', wallpaper: 'tide' }
+  assert.equal(validateProject(p).scene3d.wallpaper, 'tide')
+  assert.equal(resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5 }).wallpaper, 'tide')
+  assert.throws(() => validateProject({ ...p, scene3d: { ...p.scene3d, wallpaper: 7 } }), /舞台背景/)
+})
+
+test('small recorded pointers are enlarged with crisp edges and only swapped for the same picture', async () => {
+  const { enlargePointer, samePointer } = await import(pathToFileURL(join(dir, 'pointerImage.mjs')))
+  /** 抗锯齿的圆：n 是边长，里面 inner、边上 outer */
+  const disc = (n, color, radius = 0.4) => {
+    const data = new Uint8ClampedArray(n * n * 4)
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const r = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2), cover = value => Math.max(0, Math.min(1, value * n - r + 0.5)), body = cover(radius - 0.06)
+      color.forEach((value, c) => { data[(y * n + x) * 4 + c] = value * body })
+      data[(y * n + x) * 4 + 3] = cover(radius) * 255
+    }
+    return { data, width: n, height: n }
+  }
+  const small = disc(32, [255, 255, 255]), large = enlargePointer(small)
+  assert.deepEqual([large.width, large.height], [256, 256])
+  const row = Array.from({ length: 256 }, (_, x) => large.data[(128 * 256 + x) * 4 + 3])
+  // 外轮廓的过渡带：直接放大 8 倍会有 8 像素以上，这里收在 5 像素以内；位置不变
+  const soft = row.slice(0, 128).filter(alpha => alpha > 12 && alpha < 243).length, firstSolid = row.findIndex(alpha => alpha > 127)
+  assert.ok(soft <= 5, `soft ${soft}`)
+  assert.ok(Math.abs(firstSolid - (128 - 0.4 * 256)) <= 3, `edge ${firstSolid}`)
+  assert.deepEqual([...large.data.slice((128 * 256 + 128) * 4, (128 * 256 + 128) * 4 + 4)], [255, 255, 255, 255])
+  // 彩色指针的颜色不变
+  const blue = enlargePointer(disc(32, [40, 120, 240])), middle = (128 * 256 + 128) * 4
+  for (const [c, value] of [40, 120, 240].entries()) assert.ok(Math.abs(blue.data[middle + c] - value) <= 2)
+  assert.ok(samePointer(small, disc(128, [255, 255, 255])))
+  assert.ok(!samePointer(small, disc(128, [255, 255, 255], 0.15)))
+  assert.ok(!samePointer(small, disc(128, [220, 30, 30])))
+  assert.ok(!samePointer(small, { ...disc(128, [255, 255, 255]), height: 64 }))
+})
+
+test('the built-in music library is complete, in key and encodes valid WAV files', async () => {
+  const { MUSIC_TRACKS, MUSIC_CATEGORIES, parseChord, voiceChord, encodeStereoWav, wavePeaks, trackFileId, trackSeconds, PEAKS_PER_SECOND } = await import(pathToFileURL(join(dir, 'musicLibrary.mjs')))
+  const { TRACK_SHAPES } = await import(pathToFileURL(join(dir, 'musicShapes.mjs')))
+  for (const category of MUSIC_CATEGORIES) { assert.equal(MUSIC_TRACKS.filter(track => track.category === category).length, 3); assert.ok(translated(`media.category.${category}`)) }
+  assert.equal(new Set(MUSIC_TRACKS.map(track => track.id)).size, MUSIC_TRACKS.length)
+  for (const track of MUSIC_TRACKS) {
+    assert.ok(translated(`media.track.${track.id}`), track.id)
+    assert.match(TRACK_SHAPES[track.id] ?? '', /^[0-9a-z]{60,}$/, track.id)
+    assert.match(trackFileId(track), /^[a-z0-9-]{1,64}$/)
+    assert.equal(track.bars % track.chords.length, 0, `${track.id} 循环时和弦要接得上`)
+    assert.ok(trackSeconds(track) > 35 && trackSeconds(track) < 60)
+    // 旋律的音阶和每个和弦都合得来：至少有两个共同音
+    const scale = (track.scale[1] === 'major' ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10]).map(interval => (interval + track.scale[0]) % 12)
+    if (track.lead) for (const name of track.chords) { const { root, intervals } = parseChord(name); assert.ok(intervals.filter(interval => scale.includes((root + interval) % 12)).length >= 2, `${track.id} ${name}`) }
+  }
+  assert.deepEqual(parseChord('Bbmaj7'), { root: 10, intervals: [0, 4, 7, 11] })
+  assert.throws(() => parseChord('H7'))
+  const first = voiceChord('C'), next = voiceChord('F', first)
+  assert.deepEqual(first.map(note => note % 12).sort((a, b) => a - b), [0, 4, 7])
+  assert.ok(next.every(note => Math.abs(note - first[1]) <= 9))
+
+  const left = Float32Array.from({ length: 4000 }, (_, i) => i < 2000 ? 0 : 0.5), right = new Float32Array(4000).fill(-2)
+  const wav = Buffer.from(encodeStereoWav({ left, right, sampleRate: 4000 }))
+  assert.equal(wav.subarray(0, 4).toString(), 'RIFF'); assert.equal(wav.subarray(8, 16).toString(), 'WAVEfmt ')
+  assert.equal(wav.readUInt16LE(22), 2); assert.equal(wav.readUInt32LE(24), 4000); assert.equal(wav.readUInt32LE(40), 16000); assert.equal(wav.length, 16044)
+  assert.equal(wav.readInt16LE(44 + 3000 * 4), 16383); assert.equal(wav.readInt16LE(46), -32767)
+  const peaks = wavePeaks([left], 4000)
+  assert.equal(peaks.length, PEAKS_PER_SECOND); assert.equal(peaks[5], 0); assert.equal(peaks[30], 0.5)
 })

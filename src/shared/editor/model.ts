@@ -1,7 +1,12 @@
 export type Easing = 'linear' | 'easeInOut' | 'easeOut' | 'spring'
 export type Origin = 'auto' | 'manual'
+import { SOLID_CURSOR_SHAPES, type SolidCursorShape } from './inputLooks'
 export type ShortcutStyle = 'dark' | 'keycaps-dark' | 'keycaps-light' | 'minimal' | 'glass' | 'gradient' | 'neon' | 'keycaps-3d' | 'keycaps-accent' | 'outline'
-export const SHORTCUT_STYLES: ShortcutStyle[] = ['dark', 'keycaps-dark', 'keycaps-light', 'minimal', 'glass', 'gradient', 'neon', 'keycaps-3d', 'keycaps-accent', 'outline']
+  | 'keycaps-pbt' | 'keycaps-mech' | 'keycaps-rgb' | 'keycaps-crystal' | 'keycaps-candy' | 'keycaps-metal' | 'keycaps-pixel'
+export const SHORTCUT_STYLES: ShortcutStyle[] = ['dark', 'keycaps-dark', 'keycaps-light', 'minimal', 'glass', 'gradient', 'neon', 'keycaps-3d', 'keycaps-accent', 'outline',
+  'keycaps-pbt', 'keycaps-mech', 'keycaps-rgb', 'keycaps-crystal', 'keycaps-candy', 'keycaps-metal', 'keycaps-pixel']
+export type CursorShape = 'system' | 'arrow' | 'circle' | 'crosshair' | SolidCursorShape
+export const CURSOR_SHAPES: CursorShape[] = ['system', 'arrow', 'circle', 'crosshair', ...SOLID_CURSOR_SHAPES]
 
 export type Scene3DBackdrop =
   | 'obsidian'
@@ -15,6 +20,7 @@ export type Scene3DBackdrop =
   | 'solid'
   | 'gradient'
   | 'image'
+  | 'wallpaper'
 export const SCENE3D_BACKDROPS: Scene3DBackdrop[] = [
   'obsidian',
   'midnight',
@@ -27,6 +33,7 @@ export const SCENE3D_BACKDROPS: Scene3DBackdrop[] = [
   'solid',
   'gradient',
   'image',
+  'wallpaper',
 ]
 export type Scene3DWindowFrame = 'none' | 'macos-light' | 'macos-dark' | 'minimal'
 export const SCENE3D_WINDOW_FRAMES: Scene3DWindowFrame[] = ['none', 'macos-light', 'macos-dark', 'minimal']
@@ -185,6 +192,8 @@ export interface Scene3DSettings {
   backgroundColorEnd?: string
   /** 自定义渐变角度（度，0 ~ 360，默认 135） */
   backgroundAngle?: number
+  /** 内置背景的编号（backdrop === 'wallpaper' 时生效，见 wallpapers.ts） */
+  wallpaper?: string
   /** 自定义背景图片素材 ID（对应 EditorProject.assets 中的 id） */
   backgroundImage?: string
   /** 自定义背景图片模糊度（相对 1920 宽画面的像素，0 ~ 60） */
@@ -310,7 +319,9 @@ export interface ProjectAsset { id: string; kind: 'image'; name: string; path: s
  * 背景音乐。铺在整个成片上（按成片的时间，不跟着画面一起被剪）：从音乐文件的 offset 秒开始放，
  * 比成片短时可以循环；开头淡入、结尾淡出。
  */
-export interface ProjectMusic { path: string; name: string; duration: number; volume: number; offset: number; fadeIn: number; fadeOut: number; loop: boolean }
+export interface ProjectMusic { path: string; name: string; duration: number; volume: number; offset: number; fadeIn: number; fadeOut: number; loop: boolean
+  /** 内置曲目的编号：文件不在时可以重新生成 */
+  library?: string }
 
 /**
  * 图层片段。历史原因叫 AnnotationClip：最早只有文字标注，现在还包括形状、钢笔路径和图片。
@@ -389,7 +400,11 @@ export interface AutoSfxSettings {
   whoosh: boolean
   /** 音效总音量（0 ~ 1.5） */
   volume: number
+  /** 运镜风声相对其它音效的音量（0 ~ 1）；旧工程没有这一项，按默认值算 */
+  whooshVolume?: number
 }
+/** 风声只做衬托：默认比打字、点击轻得多，镜头多的时候也不吵 */
+export const DEFAULT_WHOOSH_VOLUME = 0.3
 
 export const defaultAutoSfx = (): AutoSfxSettings => ({
   enabled: false,
@@ -397,6 +412,7 @@ export const defaultAutoSfx = (): AutoSfxSettings => ({
   clicks: true,
   whoosh: true,
   volume: 0.55,
+  whooshVolume: DEFAULT_WHOOSH_VOLUME,
 })
 
 export type OutroCardStyle = 'clean' | 'stack'
@@ -433,7 +449,7 @@ export interface EditorProject {
     zoom: number; holdDuration: number; transitionDuration: number; cameraSafeZone?: number; cameraAdvance?: number
   }
   cursor: {
-    visible: boolean; size: number; color: string; shape: 'system' | 'arrow' | 'circle' | 'crosshair'
+    visible: boolean; size: number; color: string; shape: CursorShape
     shadow: boolean; ripple: boolean; keyHints: boolean
     clickEffects?: Record<'left' | 'right', ClickEffect>
     keyHintStyle?: ShortcutStyle
@@ -830,6 +846,7 @@ export function validateProject(value: unknown): EditorProject {
     color(s.backgroundColor)
     if (s.backgroundColorEnd !== undefined) color(s.backgroundColorEnd)
     if (s.backgroundAngle !== undefined) finite(s.backgroundAngle, 0, 360, '背景渐变')
+    if (s.wallpaper !== undefined) string(s.wallpaper, '舞台背景', 64)
     if (s.backgroundImage !== undefined) string(s.backgroundImage, '背景图片', 1024)
     if (s.backgroundBlur !== undefined) finite(s.backgroundBlur, 0, 60, '背景图片')
     if (s.backgroundDim !== undefined) finite(s.backgroundDim, 0, 0.9, '背景图片')
@@ -846,7 +863,7 @@ export function validateProject(value: unknown): EditorProject {
   if (p.settings.cameraSafeZone !== undefined) finite(p.settings.cameraSafeZone, 0, 0.9, '镜头安全区')
   if (p.settings.cameraAdvance !== undefined) finite(p.settings.cameraAdvance, 0, 5, '提前开始')
   finite(p.cursor.size, 4, 256, '鼠标大小'); color(p.cursor.color)
-  oneOf(p.cursor.shape, ['system', 'arrow', 'circle', 'crosshair'], '鼠标外观')
+  oneOf(p.cursor.shape, CURSOR_SHAPES, '鼠标外观')
   for (const key of ['visible', 'shadow', 'ripple', 'keyHints'] as const) boolean(p.cursor[key], key)
   if (p.cursor.keyHintStyle !== undefined) oneOf(p.cursor.keyHintStyle, SHORTCUT_STYLES, '快捷键风格')
   if (p.cursor.keyHintLayout !== undefined) {
@@ -922,6 +939,7 @@ export function validateProject(value: unknown): EditorProject {
     if (!sfx || typeof sfx !== 'object' || Array.isArray(sfx)) fail('自动音效')
     boolean(sfx.enabled, '自动音效'); boolean(sfx.typing, '自动音效'); boolean(sfx.clicks, '自动音效'); boolean(sfx.whoosh, '自动音效')
     finite(sfx.volume, 0, 1.5, '自动音效')
+    if (sfx.whooshVolume !== undefined) finite(sfx.whooshVolume, 0, 1, '自动音效')
   }
   if (p.outroCard !== undefined) {
     const o = p.outroCard
@@ -982,6 +1000,7 @@ export function validateProject(value: unknown): EditorProject {
   if (p.music !== undefined) {
     const music = p.music
     if (!music || typeof music.loop !== 'boolean') fail('背景音乐')
+    if (music.library !== undefined) string(music.library, '背景音乐', 64)
     string(music.path, '背景音乐', 32768); string(music.name, '背景音乐', 512)
     finite(music.duration, 0.05, 86400, '背景音乐'); finite(music.volume, 0, 2, '背景音乐'); finite(music.offset, 0, 86400, '背景音乐')
     finite(music.fadeIn, 0, 60, '背景音乐'); finite(music.fadeOut, 0, 60, '背景音乐')

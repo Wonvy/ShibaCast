@@ -76,8 +76,17 @@ export type KeyDisplayStyle =
   | 'editorial'
   | 'spotlight'
   | 'outline'
+  | 'mech'
+  | 'rgb'
+  | 'crystal'
+  | 'candy'
+  | 'metal'
+  | 'pixel'
   | 'keyboard-win'
   | 'keyboard-mac'
+  | 'keyboard-mech'
+  | 'keyboard-retro'
+  | 'keyboard-rgb'
   | 'custom'
   | string
 

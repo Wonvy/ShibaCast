@@ -68,16 +68,16 @@ A normal screen recorder saves only the picture. While ShibaCast records, it als
 - **Edit text in place**: double-click text on the picture and type. Click elsewhere or press Ctrl+Enter to finish, Esc to cancel.
 - **Refine pen paths**: with a path selected, drag its anchors and curve handles. Hold Alt and drag an anchor to pull out handles, Alt+click for a sharp corner, double-click to delete an anchor.
 - **Copy, align, presets**: Ctrl+C / X / V copy, cut and paste layer clips. The properties panel aligns a clip to the frame, aligns several clips to each other or spaces them evenly. "Save as preset" stores the look under My presets in the media panel.
-- **Background music**: add a track on the Media tab and set its volume, fades, start position and looping. The music runs under the whole video, is not cut with the footage, and is mixed with the recording into one audio track on export.
+- **Background music**: the Music tab has 18 built-in tracks in six categories (lo-fi, tech, upbeat, corporate, calm, cinematic) with previews and waveforms. The app synthesizes them itself, without third-party recordings or samples, so they can be used in commercial videos. You can also import your own music. Set its volume, fades, start position and looping. The music runs under the whole video, is not cut with the footage, and is mixed with the recording into one audio track on export.
 - **Trim the start and end**: drag the green handles at either end of the timeline, or press I / O to start or end at the playhead. Only the kept part is exported. Preview can play at 0.5×–2× speed.
 - **Cut sections from the middle**: press X to remove a section starting at the playhead, then drag either end to adjust. Click the × on a section to restore it.
 - **Volume and mute**: set the volume of each audio track (0–200%) or mute it. This applies on export.
-- **Shortcut hints**: ten styles (pills, keycaps, glass, gradient, neon and more). Drag the hint in the preview to move it and scroll to resize. Select shortcuts on the timeline to adjust only those, and right-click to copy position, size and style to the selected or all shortcuts.
+- **Shortcut hints**: 17 styles (pills, glass, neon, and 3D keycaps such as mechanical, RGB, crystal and metal). Keys sink on screen while they are held down. Drag the hint in the preview to move it and scroll to resize. Select shortcuts on the timeline to adjust only those, and right-click to copy position, size and style to the selected or all shortcuts.
 - **Timeline snapping**: clips and trim handles snap to other clip edges, the playhead and similar points while you drag, with a guide line. Hold Alt to turn it off temporarily.
 - **Shortcut list**: click "Shortcuts" in the bottom-right corner of the editor to see every shortcut.
 - **Automatic camera**: zooms, holds and smooth transitions are generated from where you clicked. Consecutive clicks in the same area are merged into one segment.
 - **Timeline**: zoom, mouse, shortcut, text and audio tracks. Drag a clip to move it, drag its ends to change its length.
-- **Cursor effects**: a uniform arrow, dot or crosshair cursor; click ripples with separate style, colour and size for left and right buttons.
+- **Cursor effects**: 10 cursor looks (arrow, dot, crosshair, and 3D ones such as an arrow, a hand and a mouse), with a press motion on the 3D ones when you click; click ripples with separate style, colour and size for left and right buttons.
 - **Shortcut hints**: key combinations you pressed are shown on screen, for example `Ctrl + C`.
 - **Text and manual zoom**: draw a zoom area on the picture, or add text captions.
 - **Export**: MP4 or GIF, with High quality, Balanced and Small file presets and an estimate of the time left. Preview and export use the same renderer, so the output matches what you see. The original recording is never overwritten.

@@ -39,6 +39,15 @@
   letter-spacing: 0.01em;
   line-height: 1.15;
   white-space: nowrap;
+  /* 按下快、弹起慢一点，手感更像真的按键 */
+  transition: transform 0.15s cubic-bezier(0.3, 1.5, 0.6, 1), box-shadow 0.15s ease-out, filter 0.15s ease-out;
+}
+/* 按下：键帽往下沉 --kd-travel；有厚度的样式在下面各自把侧面变薄 */
+.kd-key.is-down {
+  transform: translateY(var(--kd-travel, 2px));
+  filter: brightness(var(--kd-dim, 0.86));
+  transition-duration: 0.06s;
+  transition-timing-function: ease-out;
 }
 
 .kd-sep {
@@ -407,4 +416,304 @@
 }
 .kd-style-outline .kd-label {
   color: rgba(255, 255, 255, 0.82);
+}
+
+/* ==================== 已有样式按下时的侧面 ==================== */
+.kd-style-3d .kd-key,
+.kd-style-keycap-pbt .kd-key {
+  --kd-travel: 3px;
+}
+.kd-style-3d .kd-key.is-down {
+  box-shadow: 0 1px 0 #101116, 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.kd-style-keycap-pbt .kd-key.is-down {
+  box-shadow: 0 1px 0 #bfb6a4, 0 2px 4px rgba(44, 38, 30, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.kd-style-keycap-pbt .kd-key:first-child.is-down {
+  box-shadow: 0 1px 0 #a33811, 0 2px 4px rgba(163, 56, 17, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.kd-style-apple .kd-key.is-down {
+  --kd-dim: 0.93;
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0.08), inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.kd-style-spotlight .kd-key.is-down {
+  box-shadow: 0 0 0 #b45309;
+}
+.kd-style-cyber-neon .kd-key.is-down {
+  --kd-dim: 1.35;
+  background: rgba(34, 211, 238, 0.38);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.6);
+}
+.kd-style-terminal .kd-key.is-down {
+  --kd-dim: 1;
+  background: #4ade80;
+  color: #06210f;
+}
+
+/* ==================== 13–18. 有斜边和顶面的立体键帽 ====================
+   .kd-key 本身是键帽的侧面，::before 是比它小一圈的顶面；两侧和下方露出来的就是斜边。
+   --cap-* 是配色，--cap-depth 是侧面高度。 */
+.kd-style-mech,
+.kd-style-rgb,
+.kd-style-crystal,
+.kd-style-candy,
+.kd-style-metal,
+.kd-style-pixel {
+  --cap-depth: 8px;
+  --cap-radius: 8px;
+  --cap-rim: rgba(255, 255, 255, 0.28);
+}
+:is(.kd-style-mech, .kd-style-rgb, .kd-style-crystal, .kd-style-candy, .kd-style-metal, .kd-style-pixel).kd-capsule {
+  padding: 12px 16px 14px;
+  border-radius: 16px;
+}
+:is(.kd-style-mech, .kd-style-rgb, .kd-style-crystal, .kd-style-candy, .kd-style-metal, .kd-style-pixel) .kd-keys {
+  gap: 7px;
+}
+:is(.kd-style-mech, .kd-style-rgb, .kd-style-crystal, .kd-style-candy, .kd-style-metal, .kd-style-pixel) .kd-key {
+  --kd-travel: calc(var(--cap-depth) * 0.7);
+  position: relative;
+  isolation: isolate;
+  min-width: 38px;
+  height: 36px;
+  padding: 0 13px 4px;
+  margin-bottom: var(--cap-depth);
+  box-sizing: border-box;
+  border-radius: var(--cap-radius);
+  background: var(--cap-skirt);
+  color: var(--cap-text);
+  box-shadow: 0 var(--cap-depth) 0 var(--cap-side), 0 calc(var(--cap-depth) + 4px) 10px rgba(0, 0, 0, 0.42);
+}
+:is(.kd-style-mech, .kd-style-rgb, .kd-style-crystal, .kd-style-candy, .kd-style-metal, .kd-style-pixel) .kd-key::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1.5px 4px 5px;
+  border-radius: calc(var(--cap-radius) - 1.5px);
+  background: var(--cap-face);
+  box-shadow: inset 0 1px 0 var(--cap-rim), inset 2px 0 4px rgba(0, 0, 0, 0.07), inset -2px 0 4px rgba(255, 255, 255, 0.1);
+}
+:is(.kd-style-mech, .kd-style-rgb, .kd-style-crystal, .kd-style-candy, .kd-style-metal, .kd-style-pixel) .kd-key.is-down {
+  box-shadow: 0 calc(var(--cap-depth) * 0.3) 0 var(--cap-side), 0 calc(var(--cap-depth) * 0.3 + 1px) 4px rgba(0, 0, 0, 0.42);
+}
+
+/* 机械黑橙 */
+.kd-style-mech {
+  --cap-skirt: linear-gradient(180deg, #31343c, #1e2026);
+  --cap-side: #101115;
+  --cap-face: linear-gradient(180deg, #4c4f5a, #31343b);
+  --cap-text: #f4f5f8;
+}
+.kd-style-mech.kd-capsule {
+  background: linear-gradient(180deg, #1a1b20, #0e0f12);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5), inset 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.kd-style-mech .kd-key:not(:last-child) { --cap-text: #ffb45c; }
+.kd-style-mech .kd-sep { color: #ffb45c; }
+.kd-style-mech .kd-label { color: #b9bbc6; }
+
+/* RGB 背光：每个键一种颜色，按下时更亮 */
+.kd-style-rgb {
+  --cap-skirt: linear-gradient(180deg, #1c1d23, #121317);
+  --cap-side: #08090b;
+  --cap-face: linear-gradient(180deg, #2d2f38, #1a1b21);
+}
+.kd-style-rgb.kd-capsule {
+  background: linear-gradient(180deg, #111217, #08080b);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+}
+.kd-style-rgb .kd-key {
+  --hue: 190;
+  --cap-text: hsl(var(--hue) 100% 78%);
+  text-shadow: 0 0 8px hsl(var(--hue) 100% 62%);
+  box-shadow: 0 var(--cap-depth) 0 var(--cap-side), 0 var(--cap-depth) 14px 1px hsl(var(--hue) 100% 55% / 0.75);
+}
+.kd-style-rgb .kd-key:nth-of-type(4n + 3) { --hue: 275; }
+.kd-style-rgb .kd-key:nth-of-type(8n + 5) { --hue: 340; }
+.kd-style-rgb .kd-key:nth-of-type(8n + 1):not(:first-child) { --hue: 50; }
+.kd-style-rgb .kd-key.is-down {
+  --kd-dim: 1.35;
+  box-shadow: 0 calc(var(--cap-depth) * 0.3) 0 var(--cap-side), 0 2px 26px 5px hsl(var(--hue) 100% 58% / 0.95);
+}
+.kd-style-rgb .kd-sep { color: #8a8d99; }
+.kd-style-rgb .kd-label { color: #c9ccd8; }
+
+/* 水晶 */
+.kd-style-crystal {
+  --cap-radius: 11px;
+  --cap-skirt: linear-gradient(180deg, rgba(216, 239, 255, 0.85), rgba(140, 192, 234, 0.85));
+  --cap-side: rgba(95, 155, 208, 0.88);
+  --cap-face: linear-gradient(115deg, transparent 22%, rgba(255, 255, 255, 0.75) 24% 42%, transparent 44%), linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(196, 227, 251, 0.85));
+  --cap-rim: #ffffff;
+  --cap-text: #12355c;
+}
+.kd-style-crystal.kd-capsule {
+  background: linear-gradient(135deg, rgba(228, 242, 255, 0.8), rgba(186, 215, 243, 0.72));
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 14px 34px rgba(20, 50, 90, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.kd-style-crystal .kd-sep { color: #2f5f8f; opacity: 0.9; }
+.kd-style-crystal .kd-label { color: #1b456f; text-shadow: none; }
+
+/* 糖果：几种颜色轮流用 */
+.kd-style-candy { --cap-radius: 14px; --cap-depth: 9px; --cap-rim: rgba(255, 255, 255, 0.7); }
+.kd-style-candy.kd-capsule {
+  background: linear-gradient(180deg, #fffaf5, #ffeedd);
+  border: 1px solid rgba(160, 90, 60, 0.14);
+  box-shadow: 0 12px 28px rgba(120, 60, 40, 0.24);
+}
+.kd-style-candy .kd-key {
+  --cap-skirt: #f07f9f;
+  --cap-side: #c04a69;
+  --cap-face: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 8%, transparent 42%), linear-gradient(180deg, #ffb3c7, #ff8aa8);
+  --cap-text: #5c1029;
+}
+.kd-style-candy .kd-key:nth-of-type(4n + 3) {
+  --cap-skirt: #5fb3ea;
+  --cap-side: #2f7db5;
+  --cap-face: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 8%, transparent 42%), linear-gradient(180deg, #a5dbff, #74c2f7);
+  --cap-text: #0b3553;
+}
+.kd-style-candy .kd-key:nth-of-type(8n + 5) {
+  --cap-skirt: #ecbb45;
+  --cap-side: #b18118;
+  --cap-face: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 8%, transparent 42%), linear-gradient(180deg, #ffe596, #ffd05c);
+  --cap-text: #4f3600;
+}
+.kd-style-candy .kd-key.is-down { --kd-dim: 0.95; }
+.kd-style-candy .kd-sep { color: #b4755c; opacity: 0.9; }
+.kd-style-candy .kd-label { color: #7d4a38; }
+
+/* 铝合金：顶面有细的拉丝纹 */
+.kd-style-metal {
+  --cap-depth: 6px;
+  --cap-radius: 7px;
+  --cap-skirt: linear-gradient(180deg, #a9b0ba, #868d97);
+  --cap-side: #5d636d;
+  --cap-face: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0 1px, rgba(30, 36, 46, 0.05) 1px 2px), linear-gradient(180deg, #f3f5f8, #bcc2cb);
+  --cap-rim: #ffffff;
+  --cap-text: #272c34;
+}
+.kd-style-metal.kd-capsule {
+  background: linear-gradient(180deg, #43474f, #2a2d33);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.kd-style-metal .kd-sep { color: #cdd2da; }
+.kd-style-metal .kd-label { color: #cdd2da; }
+
+/* 像素：直角、硬边、没有渐变 */
+.kd-style-pixel {
+  --cap-depth: 6px;
+  --cap-radius: 0px;
+  --cap-skirt: #1a1c2c;
+  --cap-side: #1a1c2c;
+  --cap-face: #f4f4f4;
+  --cap-rim: #ffffff;
+  --cap-text: #1a1c2c;
+}
+.kd-style-pixel.kd-capsule {
+  border-radius: 0;
+  background: #333c57;
+  border: 3px solid #1a1c2c;
+  box-shadow: 5px 5px 0 rgba(26, 28, 44, 0.55);
+  font-family: 'Cascadia Mono', Consolas, Menlo, monospace;
+}
+.kd-style-pixel .kd-key { font-weight: 700; box-shadow: 0 var(--cap-depth) 0 var(--cap-side); transition: none; }
+.kd-style-pixel .kd-key::before { inset: 3px 3px 0; border-radius: 0; box-shadow: inset 0 -5px 0 #94b0c2; }
+.kd-style-pixel .kd-key:not(:last-child) { --cap-face: #73eff7; }
+.kd-style-pixel .kd-key.is-down { --cap-face: #ffcd75; --kd-dim: 1; box-shadow: 0 2px 0 var(--cap-side); }
+.kd-style-pixel .kd-key.is-down::before { box-shadow: none; }
+.kd-style-pixel .kd-sep { color: #f4f4f4; opacity: 1; }
+.kd-style-pixel .kd-label { color: #f4f4f4; }
+
+/* ==================== 虚拟键盘配色 ====================
+   桌面浮窗里的整块键盘和设置里的缩小预览都从这里取颜色。 */
+.keyboard-win,
+.keyboard-mac,
+.keyboard-mech,
+.keyboard-retro,
+.keyboard-rgb {
+  --kb-board: linear-gradient(180deg, rgba(34, 35, 42, 0.94), rgba(18, 19, 23, 0.94));
+  --kb-edge: rgba(255, 255, 255, 0.1);
+  --kb-key: linear-gradient(180deg, #3a3c45, #2b2d34);
+  --kb-side: #131418;
+  --kb-text: #c2c2cc;
+  --kb-depth: 3px;
+  --kb-radius: 5px;
+  --kb-on: var(--accent, #f29a38);
+  --kb-on-side: #9a4a08;
+  --kb-on-text: #1a1106;
+  --kb-on-glow: transparent;
+}
+.keyboard-mac {
+  --kb-board: linear-gradient(180deg, #f2f2f6, #dedee5);
+  --kb-edge: rgba(0, 0, 0, 0.1);
+  --kb-key: #ffffff;
+  --kb-side: #c0c0c9;
+  --kb-text: #27272a;
+  --kb-depth: 2px;
+  --kb-on: #2b2b30;
+  --kb-on-side: #000000;
+  --kb-on-text: #ffffff;
+}
+.keyboard-mech {
+  --kb-board: linear-gradient(180deg, #1b1c21, #0d0e11);
+  --kb-key: linear-gradient(180deg, #50535e 0%, #363942 74%, #24262c 76%);
+  --kb-side: #0a0b0d;
+  --kb-text: #f0f1f5;
+  --kb-depth: 5px;
+  --kb-radius: 6px;
+  --kb-on: linear-gradient(180deg, #ffb45c 0%, #ec8c24 74%, #b5640f 76%);
+  --kb-on-side: #6b3803;
+}
+.keyboard-retro {
+  --kb-board: linear-gradient(180deg, #d9cfbb, #bfb39b);
+  --kb-edge: rgba(72, 62, 48, 0.3);
+  --kb-key: linear-gradient(180deg, #faf6ec 0%, #e9e0ce 74%, #cfc3aa 76%);
+  --kb-side: #9a8d72;
+  --kb-text: #3a342b;
+  --kb-depth: 5px;
+  --kb-radius: 6px;
+  --kb-on: linear-gradient(180deg, #f47d55 0%, #dd5a33 74%, #b8431f 76%);
+  --kb-on-side: #842a0e;
+  --kb-on-text: #fff8f2;
+}
+.keyboard-rgb {
+  --kb-board: linear-gradient(100deg, rgba(0, 229, 255, 0.5), rgba(124, 77, 255, 0.55) 35%, rgba(255, 45, 140, 0.55) 68%, rgba(255, 196, 0, 0.5)), #08080b;
+  --kb-key: linear-gradient(180deg, #292b33, #17181d);
+  --kb-side: #050506;
+  --kb-text: #e9ecff;
+  --kb-depth: 4px;
+  --kb-radius: 6px;
+  --kb-on: linear-gradient(180deg, #ffffff, #b9f6ff);
+  --kb-on-side: #2aa9c4;
+  --kb-on-text: #08222a;
+  --kb-on-glow: #6ff0ff;
+}
+.kb-cap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin-bottom: var(--kb-depth);
+  border-radius: var(--kb-radius);
+  background: var(--kb-key);
+  color: var(--kb-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 var(--kb-depth) 0 var(--kb-side);
+  transition: transform 0.14s cubic-bezier(0.3, 1.5, 0.6, 1), box-shadow 0.14s ease-out;
+}
+.kb-cap.active {
+  background: var(--kb-on);
+  color: var(--kb-on-text);
+  transform: translateY(calc(var(--kb-depth) * 0.7));
+  box-shadow: 0 calc(var(--kb-depth) * 0.3) 0 var(--kb-on-side), 0 0 16px 2px var(--kb-on-glow);
+  transition-duration: 0.05s;
 }

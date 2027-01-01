@@ -1,20 +1,24 @@
+import { drawSculptedCap, drawSolidCursor, isSolidCursor, SCULPTED_CAPS, type CursorPress, type SculptedCaps } from './inputLooks'
+import { KEY_SYMBOLS, splitShortcut } from './keyNames'
 import { drawLayerClip, type LayerEnv } from './layers'
+import { preparePointer, type SharpPointerSource } from './pointerImage'
 import { clamp, computeVideoContentRect, defaultScene3D, makeId, normalizeMouseEvents, resolveCanvasDimensions, validateProject, defaultClickEffects, KEY_HINT_SCALE_MAX, KEY_HINT_SCALE_MIN } from './model'
-import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle, KeyHintLayout } from './model'
+import type { AnnotationClip, CameraClip, ClickClip, CursorSnapshot, Easing, EditorProject, FrameState, KeyEvent, MediaSource, MotionClip, Point, RawKeyEvent, RawMouseEvent, ShortcutStyle, CursorShape, KeyHintLayout } from './model'
 import { createProjector3D, layerSurface, drawStageBackdrop, renderOutroCard3D, renderScene3DStage, resolvePose3D, smootherstep, stepCriticallyDampedSpring, type Projector3D, type ResolvedPose3D } from './scene3d'
 export * from './model'
 export * from './scene3d'
-const pointerImages = new Map<string, HTMLImageElement>()
-export async function prepareCursorImages(project: EditorProject): Promise<void> {
-  const images = [...new Set(project.originalEvents.map(e => e.cursorImage?.image_data).filter((s): s is string => !!s))]
-  await Promise.all(images.map(data => {
-    if (pointerImages.has(data)) return Promise.resolve()
-    return new Promise<void>((resolve, reject) => {
-      const img = new Image()
-      img.onload = () => { pointerImages.set(data, img); resolve() }
-      img.onerror = () => reject(new Error(translate('editor.cursorImageFailed', '无法解码录制的鼠标指针图像')))
-      img.src = `data:image/png;base64,${data}`
-    })
+const pointerImages = new Map<string, CanvasImageSource>()
+/** 把录下来的指针图都准备好（包括放大也清晰的版本）。sharpSource 用来向系统要高清的系统指针。 */
+export async function prepareCursorImages(project: EditorProject, sharpSource?: SharpPointerSource): Promise<void> {
+  // 同一张图可能对应好几条记录，取第一个认得出的指针类型
+  const images = new Map<string, string | undefined>()
+  for (const { cursorImage, cursorState } of project.originalEvents) if (cursorImage?.image_data) {
+    const known = cursorState === 'unknown' ? undefined : cursorState
+    images.set(cursorImage.image_data, images.get(cursorImage.image_data) ?? known)
+  }
+  await Promise.all([...images].filter(([data]) => !pointerImages.has(data)).map(async ([data, state]) => {
+    try { pointerImages.set(data, await preparePointer(data, state, sharpSource)) }
+    catch { throw new Error(translate('editor.cursorImageFailed', '无法解码录制的鼠标指针图像')) }
   }))
 }
 const cursorTimelineCache = new WeakMap<EditorProject['originalEvents'], { length: number; items: Array<{ time: number; state?: string; image?: CursorSnapshot }> }>()
@@ -101,14 +105,14 @@ const MAC_KEY_SYMBOLS: Record<string, string> = {
   arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', left: '←', right: '→', up: '↑', down: '↓',
 }
 export function formatShortcut(key: string): string {
-  return key.split(/\s*\+\s*/).map(token => {
-    const k = token.trim().replace(/^(Key|Digit)(?=\w$)/, '')
+  return splitShortcut(key).map(token => {
+    const k = token.replace(/^(Key|Digit)(?=\w$)/, '')
     if (/^(Control|Ctrl)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌃' : 'Ctrl'
     if (/^(Meta|Win|Cmd|Command)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌘' : 'Win'
     if (/^(Alt|Option)(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⌥' : 'Alt'
     if (/^Shift(Left|Right)?$/i.test(k)) return macShortcutLabels ? '⇧' : 'Shift'
     if (macShortcutLabels && MAC_KEY_SYMBOLS[k.toLowerCase()]) return MAC_KEY_SYMBOLS[k.toLowerCase()]
-    return k.length === 1 ? k.toUpperCase() : k
+    return KEY_SYMBOLS[k] ?? (k.length === 1 ? k.toUpperCase() : k)
   }).join(' + ')
 }
 
@@ -117,7 +121,7 @@ export function formatShortcut(key: string): string {
 export function keyIntervals(events: KeyEvent[], duration: number): Array<KeyEvent & { end: number }> {
   const intervals: Array<KeyEvent & { end: number }> = []
   const held = new Map<string, typeof intervals[number]>()
-  const physicalKey = (key: string) => (key.trim().split(/\s*\+\s*/).pop() || key).replace(/^(Key|Digit)(?=\w$)/, '').toLowerCase()
+  const physicalKey = (key: string) => (splitShortcut(key).pop() || key).replace(/^(Key|Digit)(?=\w$)/, '').toLowerCase()
   for (const event of events) {
     if (event.time > duration) break
     const identity = physicalKey(event.key)
@@ -133,7 +137,7 @@ export function keyIntervals(events: KeyEvent[], duration: number): Array<KeyEve
   }
   return intervals
 }
-type HeldInterval = { start: number; end: number; release: Point & { time: number; id: string } }
+type HeldInterval = { button: string; start: number; end: number; release: Point & { time: number; id: string } }
 const heldCache = new WeakMap<EditorProject['originalEvents'], { length: number; duration: number; intervals: HeldInterval[] }>()
 export function heldIntervals(p: EditorProject): HeldInterval[] {
   const cached = heldCache.get(p.originalEvents)
@@ -145,13 +149,13 @@ export function heldIntervals(p: EditorProject): HeldInterval[] {
     if (clickTypes.has(e.eventType) || e.eventType === 'drag_start') { if (!pressed.has(button)) pressed.set(button, e) }
     else if (e.eventType === 'drag_end' || e.eventType === 'button_up') {
       const down = pressed.get(button)
-      if (down && e.time >= down.time) intervals.push({ start: down.time, end: e.time, release: e })
+      if (down && e.time >= down.time) intervals.push({ button, start: down.time, end: e.time, release: e })
       pressed.delete(button)
     }
   }
   for (const down of pressed.values()) if (down.button || down.eventType === 'drag_start') {
     const last = p.originalEvents[p.originalEvents.length - 1]
-    intervals.push({ start: down.time, end: p.source.duration, release: { ...last, time: p.source.duration } })
+    intervals.push({ button: clickButton(down), start: down.time, end: p.source.duration, release: { ...last, time: p.source.duration } })
   }
   intervals.sort((a, b) => a.start - b.start)
   heldCache.set(p.originalEvents, { length: p.originalEvents.length, duration: p.source.duration, intervals })
@@ -456,24 +460,100 @@ function cameraAt(plan: CameraSegment[], time: number): Camera {
   return lo ? segmentValue(plan[lo - 1], time) : fullCamera
 }
 
+// ---------- 按键和鼠标键按下的深度（0 弹起，1 按到底） ----------
+const PRESS_DOWN = 0.07, PRESS_UP = 0.16
+/** 敲得再快也至少按住这么久，否则 30 帧的视频里只有一两帧，看不出按下过 */
+const PRESS_MIN_HOLD = 0.12
+/** 松开之后提示再停留一会儿，让键帽弹起来的过程看得见 */
+const KEY_RELEASE_LINGER = 0.3
+function pressDepth(time: number, down: number, up: number): number {
+  if (time < down) return 0
+  const release = Math.max(up, down + PRESS_MIN_HOLD)
+  if (time > release) return 1 - ease((time - release) / PRESS_UP, 'easeInOut')
+  return 1 - Math.pow(1 - clamp((time - down) / PRESS_DOWN), 2)
+}
+type PressSpan = { down: number; up: number }
+const keySpanCache = new WeakMap<KeyEvent[], { length: number; mac: boolean; spans: Map<string, PressSpan[]> }>()
+/** 每个键（按画面上显示的名字）的全部按下区间。长按产生的重复按下只算一次。 */
+function keySpans(events: KeyEvent[]): Map<string, PressSpan[]> {
+  const cached = keySpanCache.get(events)
+  if (cached?.length === events.length && cached.mac === macShortcutLabels) return cached.spans
+  const spans = new Map<string, PressSpan[]>(), implied = new Map<string, string[]>()
+  const held = (token: string) => { const last = spans.get(token)?.slice(-1)[0]; return last && last.up === Infinity ? last : undefined }
+  const press = (token: string, time: number) => { const list = spans.get(token); if (list) list.push({ down: time, up: Infinity }); else spans.set(token, [{ down: time, up: Infinity }]) }
+  for (const event of events) {
+    const tokens = formatShortcut(event.key).split(' + ').filter(Boolean), main = tokens.pop()
+    if (!main) continue
+    if (event.isDown) {
+      if (!held(main)) press(main, event.time)
+      // 有的录制只有 “Ctrl+C” 这一条记录，没有单独的 Ctrl：跟着 C 一起按下和松开
+      for (const token of tokens) if (!held(token)) { press(token, event.time); implied.set(main, [...(implied.get(main) ?? []), token]) }
+    } else {
+      for (const token of [main, ...(implied.get(main) ?? [])]) { const span = held(token); if (span) span.up = event.time }
+      implied.delete(main)
+    }
+  }
+  keySpanCache.set(events, { length: events.length, mac: macShortcutLabels, spans })
+  return spans
+}
+/** 画面上某个键在这一刻按下了多少。`token` 是显示的名字，例如 Ctrl、C。 */
+export function keyPressDepth(project: EditorProject, time: number, token: string): number {
+  const spans = keySpans(project.originalKeys).get(token)
+  if (!spans) return 0
+  let lo = 0, hi = spans.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (spans[mid].down <= time) lo = mid + 1; else hi = mid }
+  return lo ? pressDepth(time, spans[lo - 1].down, spans[lo - 1].up) : 0
+}
+/** 鼠标左、右、中键在这一刻各按下了多少。停用的点击不算。 */
+export function cursorPressDepth(project: EditorProject, time: number): CursorPress {
+  const press: CursorPress = { left: 0, right: 0, middle: 0 }
+  if (project.trackVisibility?.clicks === false) return press
+  const add = (button: string, down: number, up: number) => {
+    if (button === 'left' || button === 'right' || button === 'middle') press[button] = Math.max(press[button], pressDepth(time, down, up))
+  }
+  const over = (up: number, down: number) => time > Math.max(up, down + PRESS_MIN_HOLD) + PRESS_UP
+  for (const held of heldIntervals(project)) {
+    if (held.start > time) break
+    if (over(held.end, held.start) || project.clicks.some(c => !c.enabled && c.time === held.start)) continue
+    add(held.button, held.start, held.end)
+  }
+  // 没有松开记录的点击：按一下就弹起
+  for (const click of project.clicks) if (click.enabled && click.time <= time && !over(click.time, click.time)) add(clickButton(click), click.time, click.time)
+  return press
+}
+
 export function sampleFrame(project: EditorProject, time: number): FrameState {
   const t = clamp(Number.isFinite(time) ? time : 0, 0, project.source.duration)
   const pointer = project.trackVisibility?.motions === false ? originalPosition(project, t) : motionPosition(project, t)
   const recorded = recordedCursor(project, t)
   const pressed = new Set<string>()
   let lastDown = -Infinity
+  // 最近一次快捷键：最后一个键新按下的那一刻，一起按着的全部按键
+  let stroke: string[] = []
   // 当前提示属于哪一次按键：最近一次“新按下”的键（按住不放产生的重复按下不算）
   let keyOwner: string | undefined
+  // 刚松开的键；再按下别的键时清空，免得 Ctrl+C 紧接着 Ctrl+V 显示成 Ctrl+C+V
+  let released: { time: number; keys: string[] } | undefined
   for (const e of project.originalKeys) {
     if (e.time > t) break
-    if (e.isDown) { if (!pressed.has(e.key)) keyOwner = e.id; pressed.add(e.key); lastDown = e.time } else {
+    if (e.isDown) {
+      if (!pressed.has(e.key)) { keyOwner = e.id; released = undefined; pressed.add(e.key); stroke = [...pressed] }
+      lastDown = e.time
+    } else {
+      const before = [...pressed]
       pressed.delete(e.key)
       // Older hooks could label a keydown as a chord and its release as the physical key.
       for (const key of pressed) if (key.endsWith(`+${e.key}`)) pressed.delete(key)
+      if (pressed.size < before.length) {
+        // 按原来的顺序保留，所以 Ctrl 先松开时也还是显示 Ctrl + C
+        const earlier = released && e.time - released.time < KEY_RELEASE_LINGER ? released.keys : []
+        released = { time: e.time, keys: [...new Set([...earlier.filter(key => !before.includes(key)), ...before])] }
+      }
     }
   }
-  const recentKeys = project.originalKeys.filter(e => e.isDown && e.time <= t && e.time > t - 0.8)
-  const keys = pressed.size ? [...pressed] : t - lastDown < 0.8 ? [...new Set(recentKeys.map(e => e.key))] : []
+  // 全部松开后提示再留到按下满 0.8 秒，只留最近这一次：紧接着按的 Ctrl+C、Ctrl+V 不会合成一条
+  const keys = released && t - released.time < KEY_RELEASE_LINGER && (pressed.size || t - lastDown >= 0.8) ? released.keys
+    : pressed.size ? [...pressed] : t - lastDown < 0.8 ? stroke : []
   return {
     cursor: { x: clamp(pointer.x), y: clamp(pointer.y), visible: project.cursor.visible && (project.cursor.shape !== 'system' || recorded.image?.visible !== false), state: recorded.state, image: recorded.image },
     camera: project.trackVisibility?.cameras === false ? fullCamera : cameraPosition(project.cameras, t, project.source.duration),
@@ -655,6 +735,22 @@ export function displayToSourceNormalized(project: EditorProject, time: number, 
   return { x: camera.x + (uv.x - 0.5) / camera.zoom, y: camera.y + (uv.y - 0.5) / camera.zoom }
 }
 
+/** 画一个固定外观的指针，点击位置在原点。成片和外观卡片共用；'system' 没有录到图像时画成普通箭头。 */
+export function drawCursorShape(ctx: CanvasRenderingContext2D, shape: CursorShape, size: number, color: string,
+  press: CursorPress = { left: 0, right: 0, middle: 0 }, colors = { left: defaultClickEffects().left.color, right: defaultClickEffects().right.color }): void {
+  if (isSolidCursor(shape)) { drawSolidCursor(ctx, shape, size, color, press, colors); return }
+  ctx.fillStyle = color; ctx.strokeStyle = '#111827'; ctx.lineWidth = Math.max(1, size / 15); ctx.beginPath()
+  if (shape === 'circle') { ctx.arc(0, 0, size / 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke() }
+  else if (shape === 'crosshair') {
+    ctx.moveTo(-size / 2, 0); ctx.lineTo(size / 2, 0); ctx.moveTo(0, -size / 2); ctx.lineTo(0, size / 2)
+    ctx.strokeStyle = color; ctx.lineWidth = size / 8; ctx.stroke()
+  } else {
+    ctx.moveTo(0, 0); ctx.lineTo(size * 0.08, size); ctx.lineTo(size * 0.35, size * 0.73)
+    ctx.lineTo(size * 0.55, size * 1.12); ctx.lineTo(size * 0.76, size); ctx.lineTo(size * 0.54, size * 0.63)
+    ctx.lineTo(size * 0.94, size * 0.59); ctx.closePath(); ctx.fill(); ctx.stroke()
+  }
+}
+
 /** One composition path is used by both live preview and frame-based MP4 export. */
 export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSource, project: EditorProject, time: number,
   width = ctx.canvas.width, height = ctx.canvas.height): void {
@@ -685,6 +781,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
         backgroundColorEnd: s.backgroundColorEnd || '#1e293b',
         backgroundAngle: clamp(s.backgroundAngle ?? 135, 0, 360),
         ...(s.backgroundImage ? { backgroundImage: s.backgroundImage } : {}),
+        ...(s.wallpaper ? { wallpaper: s.wallpaper } : {}),
         backgroundBlur: clamp(s.backgroundBlur ?? 0, 0, 60),
         backgroundDim: clamp(s.backgroundDim ?? 0.2, 0, 0.9),
       }
@@ -736,20 +833,17 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
     ctx.beginPath()
     if (project.cursor.shape === 'system' && recordedImage && frame.cursor.image) {
       const image = frame.cursor.image, factor = size / 28
+      ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(recordedImage, -image.hotspot_x * factor, -image.hotspot_y * factor, image.width * factor, image.height * factor)
     }
     else if (project.cursor.shape === 'system' && /^(i_?beam|text)$/.test(frame.cursor.state || '')) {
       ctx.strokeStyle = project.cursor.color; ctx.lineWidth = Math.max(1, size / 12)
       ctx.moveTo(0, -size / 2); ctx.lineTo(0, size / 2); ctx.moveTo(-size / 5, -size / 2); ctx.lineTo(size / 5, -size / 2); ctx.moveTo(-size / 5, size / 2); ctx.lineTo(size / 5, size / 2); ctx.stroke()
     }
-    else if (project.cursor.shape === 'circle') { ctx.arc(0, 0, size / 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke() }
-    else if (project.cursor.shape === 'crosshair') {
-      ctx.moveTo(-size / 2, 0); ctx.lineTo(size / 2, 0); ctx.moveTo(0, -size / 2); ctx.lineTo(0, size / 2)
-      ctx.strokeStyle = project.cursor.color; ctx.lineWidth = size / 8; ctx.stroke()
-    } else {
-      ctx.moveTo(0, 0); ctx.lineTo(size * 0.08, size); ctx.lineTo(size * 0.35, size * 0.73)
-      ctx.lineTo(size * 0.55, size * 1.12); ctx.lineTo(size * 0.76, size); ctx.lineTo(size * 0.54, size * 0.63)
-      ctx.lineTo(size * 0.94, size * 0.59); ctx.closePath(); ctx.fill(); ctx.stroke()
+    else {
+      const effects = project.cursor.clickEffects ?? defaultClickEffects()
+      drawCursorShape(ctx, project.cursor.shape, size, project.cursor.color,
+        isSolidCursor(project.cursor.shape) ? cursorPressDepth(project, time) : undefined, { left: effects.left.color, right: effects.right.color })
     }
     ctx.restore()
   }
@@ -757,7 +851,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, video: CanvasImageSou
   const layerEnv: LayerEnv = { width, height, zoom: layerZoom, time, display, images: layerImages, ...(projector ? { surface: layerSurface(projector) } : {}) }
   for (const note of frame.annotations) drawLayerClip(ctx, note, layerEnv)
   const hint = resolveKeyHint(project, frame.keyOwner)
-  drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout)
+  drawShortcutHint(ctx, frame.keys, hint.style, width, height, hint.layout, false, token => keyPressDepth(project, time, token))
   ctx.restore()
 }
 
@@ -847,12 +941,17 @@ interface HintLook {
   textShadow?: boolean
   /** 键帽之间加号的颜色 */
   plus?: string
+  /** 有斜边和顶面的立体键帽，整个键由 inputLooks.ts 来画 */
+  sculpted?: SculptedCaps
+  font?: string
 }
 const gradient = (stops: string[], vertical = false) => (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => {
   const fill = vertical ? ctx.createLinearGradient(0, y, 0, y + h) : ctx.createLinearGradient(x, 0, x + w, 0)
   stops.forEach((color, index) => fill.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color))
   return fill
 }
+const sculpted = (caps: SculptedCaps, depthSize: number, font?: string): HintLook =>
+  ({ caps: true, fill: null, text: caps.base.text, radius: caps.radius, depth: caps.base.skirt[1], depthSize, sculpted: caps, font })
 const HINT_LOOKS: Record<ShortcutStyle, HintLook> = {
   // 胶囊：上亮下暗的渐变，加一层厚度和高光，看起来是鼓起来的
   dark: { caps: false, fill: gradient(['#2c3446', '#111827'], true), stroke: '#4a556b', text: '#ffffff', radius: 'pill', depth: '#05070c', gloss: 0.16, glow: '#00000080', glowBlur: 14, glowOffsetY: 5 },
@@ -872,15 +971,24 @@ const HINT_LOOKS: Record<ShortcutStyle, HintLook> = {
   'keycaps-accent': { caps: true, fill: gradient(['#ffbf6b', '#ee9028'], true), stroke: '#ffd9a3', text: '#2a1a05', radius: 9, depth: '#a85c0c', depthSize: 8, gloss: 0.45, glow: '#00000066', glowBlur: 12, glowOffsetY: 5 },
   // 白色描边的半透明键帽
   outline: { caps: true, fill: '#00000059', stroke: '#ffffff', strokeWidth: 2, text: '#ffffff', radius: 8, depth: '#ffffff59', depthSize: 4, textShadow: true },
+  // 下面几种是有斜边和顶面的立体键帽
+  'keycaps-pbt': sculpted(SCULPTED_CAPS.pbt, 12),
+  'keycaps-mech': sculpted(SCULPTED_CAPS.mech, 12),
+  'keycaps-rgb': sculpted(SCULPTED_CAPS.rgb, 11),
+  'keycaps-crystal': sculpted(SCULPTED_CAPS.crystal, 11),
+  'keycaps-candy': sculpted(SCULPTED_CAPS.candy, 13),
+  'keycaps-metal': sculpted(SCULPTED_CAPS.metal, 8),
+  'keycaps-pixel': sculpted(SCULPTED_CAPS.pixel, 9, '"Cascadia Mono", Consolas, Menlo, monospace'),
 }
 
 /**
  * Used by video preview, exported frames, and the style picker samples.
  * `layout` 省略时放在默认位置（底部居中）。返回提示占的矩形（画布像素），没有按键时返回 null；
- * `measureOnly` 为 true 时只计算位置不画。
+ * `measureOnly` 为 true 时只计算位置不画。`press` 给出每个键按下的深度（0–1），省略时都是弹起的；
+ * 按下只改变键帽的画法，不影响提示的位置和大小。
  */
 export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], style: ShortcutStyle, width: number, height: number,
-  layout?: KeyHintLayout, measureOnly = false): { x: number; y: number; width: number; height: number } | null {
+  layout?: KeyHintLayout, measureOnly = false, press: (token: string) => number = () => 0): { x: number; y: number; width: number; height: number } | null {
   const tokens = [...new Set(keys.flatMap(key => formatShortcut(key).split(' + ')).filter(Boolean))]
   if (!tokens.length) return null
   const look = HINT_LOOKS[style] ?? HINT_LOOKS.dark, caps = look.caps
@@ -890,7 +998,7 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
   const boxH = Math.max(28, 48 * scale), gap = Math.max(4, 8 * scale), margin = Math.max(8, 24 * unit)
   const depth = look.depth ? Math.max(2, (look.depthSize ?? 6) * scale) : 0
   const available = Math.max(20, width - margin * 2)
-  ctx.font = `600 ${font}px "Segoe UI", -apple-system, "SF Pro Text", "Segoe UI Symbol", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.font = look.font ? `700 ${font}px ${look.font}` : `600 ${font}px "Segoe UI", -apple-system, "SF Pro Text", "Segoe UI Symbol", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   const capWidth = (text: string) => Math.min(available, Math.max(boxH, ctx.measureText(text).width + padding * 2))
   const plusWidth = ctx.measureText('+').width + gap * 2
   const rowWidth = (row: string[]) => caps ? row.reduce((sum, token) => sum + capWidth(token), 0) + Math.max(0, row.length - 1) * plusWidth
@@ -911,14 +1019,17 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
   const rect = { x: centerX - blockW / 2, y: top, width: blockW, height: blockH }
   if (measureOnly) { ctx.restore(); return rect }
   const radius = (h: number) => look.radius === 'pill' ? h / 2 : Math.min(h / 2, Math.max(3, look.radius * scale))
-  const box = (x: number, y: number, w: number) => {
-    if (look.depth) { ctx.beginPath(); ctx.roundRect(x, y + depth, w, boxH, radius(boxH)); ctx.fillStyle = look.depth; ctx.fill() }
+  // 按下时顶面往下沉，底部的“厚度”不动；没有厚度的样式稍微下移一点
+  const sink = (level: number) => level * (depth ? depth * 0.75 : 3 * scale)
+  const box = (x: number, baseY: number, w: number, level: number) => {
+    const y = baseY + sink(level)
+    if (look.depth) { ctx.beginPath(); ctx.roundRect(x, baseY + depth, w, boxH, radius(boxH)); ctx.fillStyle = look.depth; ctx.fill() }
     if (look.fill === null) return
     // 路径不属于 save / restore 保存的状态：填充（带投影）和描边共用同一条路径
     ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius(boxH))
     ctx.fillStyle = typeof look.fill === 'function' ? look.fill(ctx, x, y, w, boxH) : look.fill
     if (look.glow) {
-      ctx.save(); ctx.shadowColor = look.glow; ctx.shadowBlur = (look.glowBlur ?? 12) * scale; ctx.shadowOffsetY = (look.glowOffsetY ?? 0) * scale
+      ctx.save(); ctx.shadowColor = look.glow; ctx.shadowBlur = (look.glowBlur ?? 12) * scale; ctx.shadowOffsetY = (look.glowOffsetY ?? 0) * scale * (1 - level * 0.6)
       ctx.fill(); ctx.restore()
     } else ctx.fill()
     // 顶部高光：只画在顶面的上半部分，范围用同一条路径裁出来
@@ -930,6 +1041,7 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
       ctx.restore()
       ctx.beginPath(); ctx.roundRect(x, y, w, boxH, radius(boxH))
     }
+    if (level > 0) { ctx.fillStyle = `rgba(0,0,0,${level * 0.16})`; ctx.fill() }
     if (look.stroke) { ctx.strokeStyle = look.stroke; ctx.lineWidth = Math.max(1, (look.strokeWidth ?? 1) * scale); ctx.stroke() }
   }
   const label = (text: string, x: number, y: number, maxWidth: number) => {
@@ -937,11 +1049,14 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
     if (look.textShadow) { ctx.shadowColor = '#000000'; ctx.shadowBlur = Math.max(3, 5 * scale); ctx.shadowOffsetY = Math.max(1, scale) }
     ctx.fillText(text, x, y, Math.max(1, maxWidth)); ctx.restore()
   }
+  // 胶囊是一整块：组合键以最后按下的主键为准，这样按住 Ctrl 连按 C 也能看到每一下
+  const main = tokens.filter(token => !/^(Ctrl|Shift|Alt|Win|⌃|⇧|⌥|⌘)$/.test(token))
+  const pillPress = caps ? 0 : Math.max(...(main.length ? main : tokens).map(press))
   rows.forEach((row, line) => {
     const y = top + line * (boxH + gap), total = rowWidth(row)
     if (!caps) {
-      box(centerX - total / 2, y, total)
-      label(row.join(' + '), centerX, y + boxH / 2, available - padding * 2)
+      box(centerX - total / 2, y, total, pillPress)
+      label(row.join(' + '), centerX, y + sink(pillPress) + boxH / 2, available - padding * 2)
     } else {
       let x = centerX - total / 2
       row.forEach((token, index) => {
@@ -949,9 +1064,10 @@ export function drawShortcutHint(ctx: CanvasRenderingContext2D, keys: string[], 
           ctx.save(); ctx.fillStyle = look.plus ?? '#ffffff'; ctx.shadowColor = '#000000bb'; ctx.shadowBlur = Math.max(2, 3 * scale)
           ctx.fillText('+', x + plusWidth / 2, y + boxH / 2); ctx.restore(); x += plusWidth
         }
-        const w = capWidth(token)
-        box(x, y, w)
-        label(token, x + w / 2, y + boxH / 2, w - padding * 2); x += w
+        const w = capWidth(token), level = press(token)
+        if (look.sculpted) drawSculptedCap(ctx, look.sculpted, { x, y, w, h: boxH, depth, scale, press: level, token, index: tokens.indexOf(token) })
+        else { box(x, y, w, level); label(token, x + w / 2, y + sink(level) + boxH / 2, w - padding * 2) }
+        x += w
       })
     }
   })

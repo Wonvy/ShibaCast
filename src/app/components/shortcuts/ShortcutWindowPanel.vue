@@ -20,16 +20,16 @@
         <template v-if="selectedStyle && selectedStyle.startsWith('keyboard')">
           <div class="virtual-keyboard-mini" :class="selectedStyle">
             <div class="kb-row-mini">
-              <div class="kb-key-mini">Q</div>
-              <div class="kb-key-mini active">W</div>
-              <div class="kb-key-mini">E</div>
-              <div class="kb-key-mini">R</div>
+              <div class="kb-key-mini kb-cap">Q</div>
+              <div class="kb-key-mini kb-cap" :class="{ active: pressDemo }">W</div>
+              <div class="kb-key-mini kb-cap">E</div>
+              <div class="kb-key-mini kb-cap">R</div>
             </div>
             <div class="kb-row-mini">
-              <div class="kb-key-mini">A</div>
-              <div class="kb-key-mini">S</div>
-              <div class="kb-key-mini">D</div>
-              <div class="kb-key-mini">F</div>
+              <div class="kb-key-mini kb-cap">A</div>
+              <div class="kb-key-mini kb-cap">S</div>
+              <div class="kb-key-mini kb-cap">D</div>
+              <div class="kb-key-mini kb-cap">F</div>
             </div>
           </div>
         </template>
@@ -41,9 +41,9 @@
         <template v-else>
           <div class="kd-capsule" :class="`kd-style-${selectedStyle || 'default'}`">
             <div class="kd-keys">
-              <span class="kd-key">Ctrl</span>
+              <span class="kd-key" :class="{ 'is-down': pressDemo }">Ctrl</span>
               <span class="kd-sep">+</span>
-              <span class="kd-key">S</span>
+              <span class="kd-key" :class="{ 'is-down': pressDemo }">S</span>
             </div>
             <div class="kd-label">{{ t('keys.sampleLabel') }}</div>
           </div>
@@ -68,20 +68,22 @@
           :class="{ active: selectedStyle === item.value }"
           :aria-checked="selectedStyle === item.value"
           @click="emit('select-style', item.value)"
+          @pointerenter="hoveredStyle = item.value; playPressDemo()"
+          @pointerleave="hoveredStyle = null"
         >
           <div class="swatch-stage" :class="swatchBackdropClass(item.value)">
             <template v-if="String(item.value).startsWith('keyboard')">
               <div class="mini-scale-wrap">
                 <div class="virtual-keyboard-mini compact" :class="item.value">
                   <div class="kb-row-mini">
-                    <div class="kb-key-mini">Q</div>
-                    <div class="kb-key-mini active">W</div>
-                    <div class="kb-key-mini">E</div>
+                    <div class="kb-key-mini kb-cap">Q</div>
+                    <div class="kb-key-mini kb-cap active">W</div>
+                    <div class="kb-key-mini kb-cap">E</div>
                   </div>
                   <div class="kb-row-mini">
-                    <div class="kb-key-mini">A</div>
-                    <div class="kb-key-mini">S</div>
-                    <div class="kb-key-mini">D</div>
+                    <div class="kb-key-mini kb-cap">A</div>
+                    <div class="kb-key-mini kb-cap">S</div>
+                    <div class="kb-key-mini kb-cap">D</div>
                   </div>
                 </div>
               </div>
@@ -98,9 +100,9 @@
               <div class="mini-scale-wrap">
                 <div class="kd-capsule" :class="`kd-style-${item.value}`">
                   <div class="kd-keys">
-                    <span class="kd-key">Ctrl</span>
+                    <span class="kd-key" :class="{ 'is-down': hoveredStyle === item.value && pressDemo }">Ctrl</span>
                     <span class="kd-sep">+</span>
-                    <span class="kd-key">S</span>
+                    <span class="kd-key" :class="{ 'is-down': hoveredStyle === item.value && pressDemo }">S</span>
                   </div>
                 </div>
               </div>
@@ -236,7 +238,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { t } from '@/shared/i18n'
 import '@/shared/ui/key-display-styles.css'
 import type { KeyDisplayStyle } from '@/shared/types'
@@ -282,6 +284,25 @@ const isCustomMode = computed(() => props.selectedStyle === 'custom' || String(p
 
 const activeStyleLabel = computed(() => props.styles.find(item => item.value === props.selectedStyle)?.label || '')
 
+// 预览里的键帽隔一会儿自动按一下，让人看到按下的样子；鼠标移到某个样式卡片上时它也跟着按
+const pressDemo = ref(false)
+const hoveredStyle = ref<KeyDisplayStyle | null>(null)
+let pressDemoTimer: number | undefined
+function playPressDemo() {
+  window.clearTimeout(pressDemoTimer)
+  pressDemo.value = false
+  pressDemoTimer = window.setTimeout(() => {
+    pressDemo.value = true
+    pressDemoTimer = window.setTimeout(() => {
+      pressDemo.value = false
+      pressDemoTimer = window.setTimeout(playPressDemo, 1300)
+    }, 420)
+  }, 120)
+}
+onMounted(playPressDemo)
+onUnmounted(() => window.clearTimeout(pressDemoTimer))
+watch(() => props.selectedStyle, playPressDemo)
+
 type PreviewBg = 'mesh' | 'dark' | 'light'
 const previewBg = ref<PreviewBg>('mesh')
 const previewBgChoices: Array<{ id: PreviewBg; label: string }> = [
@@ -291,8 +312,8 @@ const previewBgChoices: Array<{ id: PreviewBg; label: string }> = [
 ]
 
 function swatchBackdropClass(style: KeyDisplayStyle): string {
-  if (style === 'glass' || style === 'outline' || style === 'aurora') return 'swatch-mesh'
-  if (style === 'apple' || style === 'editorial' || style === 'keycap-pbt' || style === 'keyboard-mac') return 'swatch-dim'
+  if (style === 'glass' || style === 'outline' || style === 'aurora' || style === 'crystal') return 'swatch-mesh'
+  if (style === 'apple' || style === 'editorial' || style === 'keycap-pbt' || style === 'candy' || style === 'keyboard-mac' || style === 'keyboard-retro') return 'swatch-dim'
   return 'swatch-dark'
 }
 
@@ -552,23 +573,19 @@ function wheelNumber(key: NumberKey, event: WheelEvent, step: number, min: numbe
   font-weight: 600;
 }
 
-/* 迷你虚拟键盘预览 */
+/* 迷你虚拟键盘预览（配色和按下效果在 key-display-styles.css） */
 .virtual-keyboard-mini {
   display: flex;
   flex-direction: column;
   gap: 5px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(24, 24, 30, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--kb-board);
+  border: 1px solid var(--kb-edge);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
 }
 .virtual-keyboard-mini.compact {
   padding: 7px 9px;
-}
-.virtual-keyboard-mini.keyboard-mac {
-  background: linear-gradient(180deg, #f2f2f6 0%, #e3e3e9 100%);
-  border-color: rgba(0, 0, 0, 0.1);
 }
 .kb-row-mini {
   display: flex;
@@ -579,30 +596,6 @@ function wheelNumber(key: NumberKey, event: WheelEvent, step: number, min: numbe
   min-width: 26px;
   height: 26px;
   padding: 0 6px;
-  background: #2f3038;
-  border-radius: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: #c2c2cc;
-  box-shadow: 0 2px 0 #15151a;
-}
-.virtual-keyboard-mini.keyboard-win .kb-key-mini.active {
-  background: var(--accent);
-  color: var(--accent-contrast);
-  box-shadow: 0 2px 0 #b45309;
-}
-.virtual-keyboard-mini.keyboard-mac .kb-key-mini {
-  background: #ffffff;
-  color: #27272a;
-  box-shadow: 0 2px 0 #c6c6ce;
-}
-.virtual-keyboard-mini.keyboard-mac .kb-key-mini.active {
-  background: #18181b;
-  color: #ffffff;
-  box-shadow: 0 2px 0 #000000;
 }
 
 /* 自定义代码编辑器 */

@@ -109,6 +109,14 @@ async function launchEditor(page, audioTrackCount = 2) {
         }
         if (command === 'finish_editor_export') { mock.finished = true; return mock.outputPath }
         if (command === 'cancel_editor_export') return null
+        if (command === 'list_system_wallpapers') return mock.wallpapers ?? []
+        if (command === 'get_sharp_cursor') { (mock.sharpAsked ??= []).push(args.cursorState); return mock.sharpCursor ?? null }
+        if (command === 'library_music_path') return mock.musicFiles?.[args.id] ?? null
+        if (command === 'save_library_music') {
+          const id = options.headers['x-music-id'], view = new DataView(args.buffer)
+          mock.savedMusic = { id, length: args.length, tag: String.fromCharCode(...args.slice(0, 4)), rate: view.getUint32(24, true) }
+          return (mock.musicFiles ??= {})[id] = `C:\\music\\${id}.wav`
+        }
         throw new Error(`未处理的测试命令 ${command}`)
       },
     }
@@ -657,10 +665,10 @@ test('shortcut property styles preview, render distinctly, undo and persist on r
   await ensureEventTracks(page)
   await page.locator('.keys .timeline-clip').first().click()
   await seekRuler(page, 2.2)
-  await expect.poll(() => page.locator('video').evaluate(v => v.currentTime)).toBeCloseTo(2.2, 1)
+  await expect.poll(() => page.locator('video').evaluate(v => v.seeking ? -1 : v.currentTime)).toBeCloseTo(2.2, 1)
   await expect(page.getByRole('group', { name: '快捷键风格', exact: true })).toBeVisible()
-  await expect(page.locator('.shortcut-style-card')).toHaveCount(10)
-  await expect.poll(() => page.locator('.shortcut-style-card canvas').evaluateAll(canvases => new Set(canvases.map(canvas => canvas.toDataURL())).size)).toBe(10)
+  await expect(page.locator('.shortcut-style-card')).toHaveCount(17)
+  await expect.poll(() => page.locator('.shortcut-style-card canvas').evaluateAll(canvases => new Set(canvases.map(canvas => canvas.toDataURL())).size)).toBe(17)
 
   // 选中了快捷键时样式只改选中的那几个；先点清除选择回到全局快捷键样式
   await expect(page.locator('.key-hint-target')).toHaveText('正在调整：所选的 1 个快捷键')
@@ -687,6 +695,44 @@ test('shortcut property styles preview, render distinctly, undo and persist on r
   await toggle.uncheck()
   expect((await saveSnapshot(page)).cursor.keyHints).toBe(false)
   await expect(page.getByRole('button', { name: '显示快捷键效果', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('reopening a project while the video is still seeking goes back to the start', async ({ page }) => {
+  const errors = await launchEditor(page)
+  await saveSnapshot(page)
+  await seekRuler(page, 3)
+  await expect.poll(() => page.locator('video').evaluate(v => v.seeking ? -1 : v.currentTime)).toBeCloseTo(3, 1)
+  // 跳转没完成时，浏览器报告的就绪程度只有 1；保持这个状态，直到画面跳回开头
+  await page.locator('video').evaluate(v => {
+    const ready = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'readyState').get
+    Object.defineProperty(v, 'readyState', { configurable: true, get() { return this.currentTime > 0 ? Math.min(1, ready.call(this)) : ready.call(this) } })
+  })
+  await openSavedProject(page)
+  await expect.poll(() => page.locator('video').evaluate(v => v.currentTime)).toBe(0)
+  await expect(page.locator('.preview-loading')).toHaveCount(0)
+  await expect(page.locator('.transport-time')).toContainText('0:00')
+  await expect(page.locator('.play-pill')).toBeEnabled()
+  expect(errors).toEqual([])
+})
+
+test('cursor shapes are picked from visual cards, demo the press on hover, undo and persist', async ({ page }) => {
+  const errors = await launchEditor(page)
+  await page.getByRole('button', { name: '光标', exact: true }).click()
+  const group = page.getByRole('group', { name: '鼠标外观', exact: true })
+  await expect(group.locator('.shortcut-style-card')).toHaveCount(10)
+  const card = group.getByRole('button', { name: '箭头 + 小鼠标', exact: true }), sample = card.locator('canvas')
+  const picture = () => sample.evaluate(canvas => canvas.toDataURL())
+  const rest = await picture()
+  await card.hover()
+  await expect.poll(picture, { intervals: [30] }).not.toBe(rest)
+  // 演示一次之后回到弹起的样子
+  await expect.poll(picture).toBe(rest)
+  await card.click()
+  await expect(card).toHaveAttribute('aria-pressed', 'true')
+  expect((await saveSnapshot(page)).cursor.shape).toBe('mouse-3d')
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(group.getByRole('button', { name: '自动还原录制指针', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(errors).toEqual([])
 })
 
@@ -900,7 +946,7 @@ test('shortcut hints: new styles, drag and resize in the preview without zooming
   const errors = await launchEditor(page)
   await page.getByRole('button', { name: '叠加', exact: true }).click()
   await page.getByRole('button', { name: '快捷键提示', exact: true }).click()
-  await expect(page.locator('.shortcut-style-card')).toHaveCount(10)
+  await expect(page.locator('.shortcut-style-card')).toHaveCount(17)
   await page.getByRole('button', { name: '霓虹', exact: true }).click()
   let saved = await saveSnapshot(page)
   expect(saved.cursor.keyHintStyle).toBe('neon')
@@ -1284,9 +1330,9 @@ test('layer text is edited in place; pen anchors get handles; clips copy, paste,
 
 test('background music: add, adjust, shown on the timeline, sent with the export, removed and undone', async ({ page }) => {
   const errors = await launchEditor(page)
-  await page.getByRole('tab', { name: '素材', exact: true }).click()
-  const panel = page.locator('.media-panel')
-  await panel.getByRole('button', { name: '添加背景音乐', exact: true }).click()
+  await page.getByRole('tab', { name: '音乐', exact: true }).click()
+  const panel = page.locator('.music-panel')
+  await panel.getByRole('button', { name: '导入自己的音乐', exact: true }).click()
   await expect(panel.locator('.music-card')).toBeVisible()
   let saved = await saveSnapshot(page)
   expect(saved.music).toMatchObject({ volume: 0.5, offset: 0, fadeIn: 1, fadeOut: 2, loop: true })
@@ -1330,6 +1376,116 @@ test('background music: add, adjust, shown on the timeline, sent with the export
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   await expect(page.locator('.music-lane')).toHaveCount(1)
   expect((await saveSnapshot(page)).music.volume).toBe(0.8)
+  expect(errors).toEqual([])
+})
+
+test('built-in music: pick a category, preview, use, see the waveform, and rebuild a missing file', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  await page.getByRole('tab', { name: '音乐', exact: true }).click()
+  const panel = page.locator('.music-panel'), drawn = locator => locator.evaluate(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (d.length / 4) })
+  await panel.getByRole('radio', { name: '科技', exact: true }).click()
+  await expect(panel.locator('.music-list li')).toHaveCount(3)
+  // 曲库的波形不用等曲子生成
+  expect(await drawn(panel.locator('.track-wave canvas').first())).toBeGreaterThan(0.1)
+  await panel.getByRole('button', { name: '试听 数据脉冲', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '停止试听 数据脉冲', exact: true })).toBeVisible({ timeout: 40000 })
+  await page.screenshot({ path: testInfo.outputPath('music-library.png') })
+  // 播放视频时试听让开
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '试听 数据脉冲', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+
+  await panel.getByRole('button', { name: '使用 数据脉冲', exact: true }).click()
+  await expect(panel.locator('.music-card')).toBeVisible({ timeout: 40000 })
+  const saved = await saveSnapshot(page), written = await page.evaluate(() => window.__editorMock.savedMusic)
+  expect(written).toMatchObject({ id: 'tech-pulse-v1', tag: 'RIFF', rate: 44100 })
+  expect(saved.music).toMatchObject({ name: '数据脉冲', library: 'tech-pulse', path: 'C:\\music\\tech-pulse-v1.wav', volume: 0.5, loop: true })
+  expect(written.length).toBe(44 + Math.round(saved.music.duration * 44100) * 4)
+  await expect(panel.getByRole('button', { name: '使用 数据脉冲', exact: true })).toBeDisabled()
+  const wave = page.locator('.music-lane .music-bar canvas')
+  await expect(wave).toBeVisible()
+  expect(await drawn(wave)).toBeGreaterThan(0.05)
+  // 点波形选起点
+  const box = await panel.locator('.music-wave').boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  expect(Math.abs((await saveSnapshot(page)).music.offset - saved.music.duration / 2)).toBeLessThan(1)
+  await page.locator('.music-lane').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('music-used.png') })
+
+  // 换一台电脑打开工程：文件不在，重新生成并改用新位置
+  await page.evaluate(() => {
+    const mock = window.__editorMock
+    mock.musicFiles = {}; mock.savedMusic = null
+    mock.projects[mock.projectPath] = { ...mock.savedProject, music: { ...mock.savedProject.music, path: 'D:\\old\\tech-pulse-v1.wav' } }
+  })
+  await clickFileMenu(page, /打开工程/)
+  await expect.poll(() => page.evaluate(() => window.__editorMock.savedMusic?.id), { timeout: 40000 }).toBe('tech-pulse-v1')
+  await expect.poll(async () => (await saveSnapshot(page)).music.path).toBe('C:\\music\\tech-pulse-v1.wav')
+  expect(errors).toEqual([])
+})
+
+test('stage wallpapers: built-in pictures, system wallpapers and no leftover assets', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  const corner = () => page.locator('.preview-frame > canvas').evaluate(c => Array.from(c.getContext('2d').getImageData(6, 6, 1, 1).data))
+  await page.evaluate(() => {
+    const paint = color => { const c = document.createElement('canvas'); c.width = 64; c.height = 40; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 64, 40); return c.toDataURL('image/png') }
+    window.__editorMock.wallpapers = [{ path: paint('#ff2020'), name: 'img0', current: true }, { path: paint('#2020ff'), name: 'img1', current: false }]
+  })
+  const modes = page.locator('.backdrop-mode-pills')
+  await modes.getByRole('radio', { name: '壁纸', exact: true }).click()
+  await expect(page.locator('.wallpaper-tile')).toHaveCount(18)
+  await page.getByRole('radio', { name: '蓝潮', exact: true }).click()
+  let saved = await saveSnapshot(page)
+  expect(saved.scene3d).toMatchObject({ enabled: true, backdrop: 'wallpaper', wallpaper: 'tide' })
+  const tide = await corner()
+  expect(tide[2]).toBeGreaterThan(tide[0] + 40)
+  await page.locator('.backdrop-block').screenshot({ path: testInfo.outputPath('wallpapers.png') })
+  await page.screenshot({ path: testInfo.outputPath('wallpaper-stage.png') })
+  await page.getByRole('radio', { name: '沙丘', exact: true }).click()
+  await expect.poll(async () => { const [r, , b] = await corner(); return r > b + 20 }).toBe(true)
+
+  await modes.getByRole('radio', { name: '图片', exact: true }).click()
+  const system = page.getByRole('radiogroup', { name: '系统壁纸', exact: true })
+  await system.getByRole('radio', { name: 'img0', exact: true }).click()
+  await expect.poll(async () => { const [r, , b] = await corner(); return r > b + 100 }).toBe(true)
+  await system.getByRole('radio', { name: 'img1', exact: true }).click()
+  await expect.poll(async () => { const [r, , b] = await corner(); return b > r + 100 }).toBe(true)
+  saved = await saveSnapshot(page)
+  // 试过的第一张没有留在素材里
+  expect(saved.assets).toHaveLength(1)
+  expect(saved.scene3d).toMatchObject({ backdrop: 'image', backgroundImage: saved.assets[0].id })
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect.poll(async () => { const [r, , b] = await corner(); return r > b + 100 }).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('enlarged pointers stay sharp: system picture when it matches, redrawn outline otherwise', async ({ page }) => {
+  const errors = await launchEditor(page)
+  const result = await page.evaluate(async () => {
+    const engine = await import('/src/shared/editor/engine.ts')
+    const arrow = (n, color) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); g.scale(n / 32, n / 32); g.fillStyle = color; g.beginPath(); g.moveTo(4, 2); g.lineTo(28, 16); g.lineTo(4, 30); g.fill(); return c.toDataURL('image/png').split(',')[1] }
+    const video = document.querySelector('video')
+    /** 放大后的指针横切一行，数出半透明的过渡像素；draw 传 null 时量没有处理过的原图 */
+    const soft = async (color, state, sharp) => {
+      const p = engine.createProject({ path: 'x', width: 640, height: 360, duration: 5, fps: 30, cursorBaked: false }, [{ event_type: 'move', timestamp: 0, x: 320, y: 180, cursor_state: state, cursor_image: { image_data: arrow(32, color), width: 32, height: 32, hotspot_x: 16, hotspot_y: 16, visible: true } }])
+      p.cursor.shadow = false; p.cursor.size = 120
+      const asked = []
+      await engine.prepareCursorImages(p, async name => { asked.push(name); return sharp ? { image_data: arrow(128, sharp) } : null })
+      const c = document.createElement('canvas'); c.width = 1920; c.height = 1080
+      const ctx = c.getContext('2d'), before = document.createElement('canvas'); before.width = 1920; before.height = 1080
+      engine.renderFrame(ctx, video, p, 1)
+      p.cursor.visible = false; engine.renderFrame(before.getContext('2d'), video, p, 1)
+      const row = target => target.getContext('2d').getImageData(900, 540, 50, 1).data, a = row(c), b = row(before)
+      const want = color.slice(1).match(/../g).map(h => parseInt(h, 16)); let count = 0
+      for (let i = 0; i < a.length; i += 4) { const near = (x, y) => Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]) < 30, px = a.slice(i, i + 3); if (!near(px, want) && !near(px, b.slice(i, i + 3))) count++ }
+      return { count, asked }
+    }
+    return { same: await soft('#ff0000', 'arrow', '#ff0000'), other: await soft('#00ff00', 'arrow', '#0000ff'), unknown: await soft('#ff00ff', 'unknown', null) }
+  })
+  // 32 像素的图放大四倍多，直接画过渡带有 5 像素以上
+  expect(result.same.count).toBeLessThanOrEqual(3); expect(result.same.asked).toEqual(['arrow'])
+  expect(result.other.count).toBeLessThanOrEqual(3)
+  expect(result.unknown.count).toBeLessThanOrEqual(3); expect(result.unknown.asked).toEqual([])
   expect(errors).toEqual([])
 })
 

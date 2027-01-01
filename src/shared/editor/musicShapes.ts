@@ -1,0 +1,21 @@
+// 由 scripts/make-music-shapes.mjs 生成，不要手改。每个字符是一格响度（36 进制，0 ~ z）。
+export const TRACK_SHAPES: Record<string, string> = {
+  'calm-cloud': 'pxvxpjilwwxxjjgszxxrjilvvwwigfrxvxpjilwwxxjjgszxxrjilvwwwihfrxvxpjilwwxxjjgszxxrjilvvwwigg',
+  'calm-glow': 'qwvvna9lwwwxba8uwwxnbalxyzyca8twvvobalwwxxa98uvwwoa9lxxyycb9uvwvnbalwwxwb99uvvwnaalxyyybb8',
+  'calm-lake': 'qzwyqhgmvzyzhgfsxvwqfhktvvvgeeszxyqhhmwzyzhgfsxvwqhgktvvwfeeszxyqhhmwzyzhgfsxvwqfhktvwvgee',
+  'cinematic-horizon': '46555445545cgfecafhfcbnlgfpfuhfjokqgfkqwkgfoduhghprngfmisiggqkuhfjnnlgfpgzifinkqgfkqvkgfod',
+  'cinematic-rise': '666667777dcccdeddduefqvjermzehsvkenlwegpvkfrmyehqtjemlddccdeeeevehpvkemkyefpujfqnyehqtjenl',
+  'cinematic-story': 'ga76666fd866665yrppljipusrshiczsqqmjjqwtrsiidyrqpljjovsrrhiczsqqmjjqwtrsiidyrppljipusrshic',
+  'corporate-launch': '6667576chihihihuupslujvmwlwrujvunslvktmvlysvkxvosmxktmulwswjhgghgihvmvkzqvkvuotmvjvmwlzsuj',
+  'corporate-steady': '5656566hqpikolewvonuzlutxlqrqhxvonuylutwlqqrhwvonvzkwtwlrqqhqqkirriutwlqqqhwvpnuykvsxlrrqh',
+  'corporate-vision': 'c644c8543rmkgknmgdzqtivqujeypqhrptjeyqtiuqukfzophqpukesolhmomhdxpphqptkfzqtivqtjfyoqhpptje',
+  'lofi-latte': '56963863868hbcfahh9jc6ycbmlcwckihsh8ok8xdgildwbmkbze7plbucfglmlbnk8ycbmlcwckifti8ok8wdgild',
+  'lofi-stroll': 'g4211da3111njhdcerjicctnklidxklhemnijhctlkhgbzlnhfsnjlgcujiegjtjlgdsnlmhdxklhemoijgdtlkhgb',
+  'lofi-window': 'h6222eb3212pljedftljccunjiidwjihfnqkkhdvnlhibzkjheqnijicvmkfjlullkdunjihdwjjhfnqkkgdvnlhkb',
+  'tech-grid': '5565566aiihhhhgxvvuvutxxxwutstwuuuwtuvwxyuutrvuxtvuuuxxxuuttgggggfgwxxyttsryvvtuutvzwyruus',
+  'tech-orbit': '6bab99ab8llkkmmmnlzqwowrwsnvotmwqwroxqxowsvsnuosmvpwrolnmmnooolvotmvqvrnzqxovrvsnvosmwpvrn',
+  'tech-pulse': '6767677bijjihifxzuvwwuvwvvtuurwwuxuwvstuvstsqwxtxuvtsvvutsspjjjjhihuutvsttqwztxwuvvuvwstsr',
+  'upbeat-jump': '5647475fcebgdddwtsrqulzssqptsrwtqqrspyttoqrurwtqrsuoyrtnqstsfdbfbh9ystmrsttwtqpsulzstqptts',
+  'upbeat-street': '564274757hdf7magcdsltdxewidylwbyfuidtktbyewidymubyfuiehcf7lagcdzmubzgvidsjtbzevhdzlsbygsie',
+  'upbeat-sunny': '7748774icgcieddwpjrizdwivfvmrgupjsjycwivgxmphwrkqizdxivfvmqgifciej8xiwgwmpgvrkqiwcxjwgwmrg',
+}

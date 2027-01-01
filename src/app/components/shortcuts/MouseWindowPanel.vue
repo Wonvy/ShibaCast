@@ -1,62 +1,81 @@
 <template>
   <div class="mouse-window-panel">
-    <div class="segmented" role="radiogroup" :aria-label="t('keys.mouseWindow')">
-      <button
-        type="button"
-        role="radio"
-        :aria-checked="modelValue === 'dark'"
-        class="segment"
-        :class="{ active: modelValue === 'dark' }"
-        @click="select('dark')"
-      >
-        {{ t('keys.dark') }}
-      </button>
-      <button
-        type="button"
-        role="radio"
-        :aria-checked="modelValue === 'light'"
-        class="segment"
-        :class="{ active: modelValue === 'light' }"
-        @click="select('light')"
-      >
-        {{ t('keys.light') }}
-      </button>
-    </div>
-
     <div class="preview-box">
-      <div class="preview-stage" :class="`preview-mouse-${modelValue}`">
-        <div class="mouse-preview-item">
-          <div class="mouse-icon-wrapper">
-            <MouseVisualization
-              class="mouse-icon-preview"
-              :light="modelValue === 'light'"
-              left-fill="#f29a384d"
-              right-fill="#f29a384d"
-            />
-          </div>
-          <span class="mouse-preview-label">{{ t('keys.mousePreview') }}</span>
-        </div>
+      <!-- 在这里按真的鼠标键，预览跟着动 -->
+      <div
+        class="preview-stage"
+        :class="{ light: current.light }"
+        @pointerdown.prevent="press($event, true)"
+        @pointerup="press($event, false)"
+        @pointerleave="releaseAll"
+        @pointercancel="releaseAll"
+        @contextmenu.prevent
+        @wheel.prevent="scroll"
+      >
+        <MouseFigure v-if="current.paint" class="mouse-preview" :paint="current.paint" :left="down.left" :right="down.right" :middle="down.middle" :wheel="wheel" />
+        <MouseVisualization
+          v-else
+          class="mouse-preview"
+          :light="current.light"
+          :left-fill="down.left ? '#4a9effcc' : 'transparent'"
+          :right-fill="down.right ? '#ff5252cc' : 'transparent'"
+          :wheel-fill="down.middle || wheel ? '#a855f7cc' : 'transparent'"
+        />
       </div>
       <p class="preview-hint">{{ t('keys.mousePreviewHint') }}</p>
+    </div>
+
+    <div class="style-gallery" role="radiogroup" :aria-label="t('keys.mouseWindow')">
+      <button
+        v-for="style in MOUSE_STYLES"
+        :key="style.id"
+        type="button"
+        role="radio"
+        class="style-card"
+        :class="{ active: modelValue === style.id }"
+        :aria-checked="modelValue === style.id"
+        @click="emit('update:modelValue', style.id)"
+        @pointerenter="hovered = style.id"
+        @pointerleave="hovered = null"
+      >
+        <span class="swatch" :class="{ light: style.light }">
+          <MouseFigure v-if="style.paint" class="mouse-swatch" :paint="style.paint" :left="hovered === style.id" />
+          <MouseVisualization v-else class="mouse-swatch" :light="style.light" :left-fill="hovered === style.id ? '#4a9effcc' : 'transparent'" />
+        </span>
+        <span class="swatch-name">{{ t(style.labelKey) }}</span>
+      </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, onUnmounted, reactive, ref } from 'vue'
 import { t } from '@/shared/i18n'
 import MouseVisualization from '@/shared/components/MouseVisualization.vue'
+import MouseFigure from '@/shared/components/MouseFigure.vue'
+import { MOUSE_STYLES, mouseStyleInfo, type MouseStyle } from '@/shared/mouseStyles'
 
-defineProps<{
-  modelValue: 'dark' | 'light'
-}>()
+const props = defineProps<{ modelValue: MouseStyle }>()
+const emit = defineEmits<{ 'update:modelValue': [value: MouseStyle] }>()
 
-const emit = defineEmits<{
-  'update:modelValue': [value: 'dark' | 'light']
-}>()
+const current = computed(() => mouseStyleInfo(props.modelValue))
+const hovered = ref<MouseStyle | null>(null)
+const down = reactive({ left: false, right: false, middle: false })
+const wheel = ref<'up' | 'down' | null>(null)
+let wheelTimer: number | undefined
 
-const select = (value: 'dark' | 'light') => {
-  emit('update:modelValue', value)
+const press = (event: PointerEvent, pressed: boolean) => {
+  // 浏览器只在最后一个键松开时才发 pointerup，所以松开时全部弹起
+  if (pressed) { if (event.button === 0) down.left = true; else if (event.button === 1) down.middle = true; else if (event.button === 2) down.right = true }
+  else releaseAll()
 }
+const releaseAll = () => { down.left = down.right = down.middle = false }
+const scroll = (event: WheelEvent) => {
+  wheel.value = event.deltaY < 0 ? 'up' : 'down'
+  window.clearTimeout(wheelTimer)
+  wheelTimer = window.setTimeout(() => { wheel.value = null }, 260)
+}
+onUnmounted(() => window.clearTimeout(wheelTimer))
 </script>
 
 <style scoped>
@@ -66,38 +85,6 @@ const select = (value: 'dark' | 'light') => {
   gap: 1rem;
 }
 
-.segmented {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.segment {
-  flex: 1;
-  padding: 0.42rem 0.5rem;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-
-.segment:hover {
-  color: var(--text-primary);
-}
-
-.segment.active {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
 .preview-box {
   display: flex;
   flex-direction: column;
@@ -105,51 +92,24 @@ const select = (value: 'dark' | 'light') => {
 }
 
 .preview-stage {
-  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 168px;
-  border-radius: var(--radius-md);
   border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #16171c;
+  cursor: pointer;
+  touch-action: none;
+}
+.preview-stage.light,
+.swatch.light {
+  background: #eceef3;
 }
 
-.preview-mouse-dark {
-  background: var(--bg-primary);
-  color: #ffffff;
-}
-
-.preview-mouse-light {
-  background: #f5f5f7;
-  border-color: rgba(0, 0, 0, 0.08);
-  color: #18181b;
-}
-
-.mouse-preview-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 16px;
-}
-
-.mouse-icon-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 88px;
-}
-
-.mouse-icon-preview {
-  width: 64px;
-  height: 80px;
-}
-
-.mouse-preview-label {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  opacity: 0.78;
+.mouse-preview {
+  width: 88px;
+  height: 110px;
 }
 
 .preview-hint {
@@ -157,5 +117,59 @@ const select = (value: 'dark' | 'light') => {
   text-align: center;
   font-size: 0.75rem;
   color: var(--text-tertiary);
+}
+
+.style-gallery {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 480px) {
+  .style-gallery {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.style-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.style-card:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-tertiary);
+}
+.style-card.active {
+  border-color: rgba(var(--accent-rgb), 0.75);
+  background: var(--accent-light);
+  color: var(--text-primary);
+}
+
+.swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 72px;
+  border-radius: 6px;
+  background: #16171c;
+}
+.mouse-swatch {
+  width: 42px;
+  height: 52px;
+}
+.swatch-name {
+  overflow: hidden;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

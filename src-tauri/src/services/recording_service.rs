@@ -5,7 +5,7 @@ use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Chil
     sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc, Mutex}, thread::{self, JoinHandle}, time::{Duration, Instant}};
 use tauri::AppHandle;
 #[path = "capture_audio.rs"] mod capture_audio;
-#[path = "cursor_capture.rs"] mod cursor_capture;
+#[path = "cursor_capture.rs"] pub mod cursor_capture;
 use capture_audio::AudioRecording;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

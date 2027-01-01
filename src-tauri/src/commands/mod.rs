@@ -11,6 +11,7 @@ pub mod debug;
 pub mod recording;
 pub mod cursor;
 pub mod editor;
+pub mod library;
 
 pub mod system;
 pub mod diagnostics;

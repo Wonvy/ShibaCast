@@ -39,7 +39,8 @@
           <div class="left-tabs" role="tablist" :aria-label="t('media.tabs')">
             <button v-for="item in leftTabs" :key="item.id" type="button" role="tab" :aria-selected="leftTab === item.id" :class="{ active: leftTab === item.id }" @click="leftTab = item.id">{{ t(item.label) }}</button>
           </div>
-          <MediaPanel v-if="leftTab !== 'navigator'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" :music="project.music" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" @import-music="importMusic" @remove-music="removeMusic" @remember="remember" @music="updateMusic" />
+          <MediaPanel v-if="leftTab !== 'navigator' && leftTab !== 'music'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" />
+          <div v-else-if="leftTab === 'music'" class="music-scroll"><MusicPanel :music="project.music" :disabled="exporting" :playing="playing" :adding="addingMusic" @remember="remember" @music="updateMusic" @remove-music="removeMusic" @import-music="importMusic" @use-track="useLibraryTrack" @preview="video?.pause()" @failed="name => notify(t('media.trackFailed', { name }), true)" /></div>
           <div v-show="leftTab === 'navigator'" class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
             <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
             <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ canvasDims.width }} × {{ canvasDims.height }}</output></div></div>
@@ -184,6 +185,7 @@
             :softened="scene3dSoftened"
             :selected-clip="selectedScene3DClip"
             :backdrop-image-name="backdropImageName"
+            :backdrop-image-path="backdropImageAsset?.path"
             :outro-card="outroCard"
             :disabled="exporting"
             @remember="remember"
@@ -198,6 +200,7 @@
             @clip-preset="applySelectedScene3DClipPreset"
             @remove-clip="deleteSelection"
             @pick-backdrop-image="chooseScene3DBackdropImage"
+            @pick-system-wallpaper="chooseSystemWallpaper"
             @clear-backdrop-image="clearScene3DBackdropImage"
             @update-outro="updateOutroCard"
           />
@@ -281,6 +284,12 @@
             <div class="inspector-body cursor-properties">
               <section class="inspector-card">
                 <div class="inspector-card-title">{{ t('editor.cursorSectionPointer') }}</div>
+                <div class="shortcut-style-grid cursor-shape-grid" role="group" :aria-label="t('editor.cursorAppearance')">
+                  <button v-for="shape in cursorShapes" :key="shape.value" type="button" class="shortcut-style-card" :class="{ active: project.cursor.shape === shape.value }" :aria-label="shape.label" :aria-pressed="project.cursor.shape === shape.value" :disabled="exporting" @click="chooseCursorShape(shape.value)" @pointerenter="playSample($event, (el, press) => paintCursorSample(el, shape.value, press))">
+                    <canvas :ref="el => drawCursorSample(el, shape.value)" aria-hidden="true" />
+                    <span>{{ shape.label }}<Check v-if="project.cursor.shape === shape.value" :size="13" /></span>
+                  </button>
+                </div>
                 <label class="check"><input type="checkbox" v-model="project.cursor.visible" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showCursor') }}</span></label>
                 <ParameterBar :label="t('editor.size')" :range-label="t('editor.cursorSize')" unit="px" v-model="project.cursor.size" min="8" max="120" step="1" @focus="remember" />
                 <label class="check"><input type="checkbox" v-model="project.cursor.ripple" @pointerdown="remember"><span class="parameter-label">{{ t('editor.clickRipple') }}</span></label>
@@ -336,13 +345,23 @@
                     @focus="remember"
                     @update:model-value="updateAutoSfx({ volume: $event / 100 })"
                   />
+                  <ParameterBar
+                    v-if="autoSfx.whoosh"
+                    :label="t('editor.sfxWhooshVolume')"
+                    unit="%"
+                    :model-value="Math.round((autoSfx.whooshVolume ?? DEFAULT_WHOOSH_VOLUME) * 100)"
+                    min="0"
+                    max="100"
+                    step="5"
+                    @focus="remember"
+                    @update:model-value="updateAutoSfx({ whooshVolume: $event / 100 })"
+                  />
                 </template>
               </section>
 
               <details class="more-details">
                 <summary>{{ t('editor.moreSettings') }}</summary>
                 <div class="more-details-body">
-                  <label><span class="parameter-label">{{ t('editor.appearance') }}</span><select v-model="project.cursor.shape" @focus="remember"><option value="system">{{ t('editor.recordedSystemCursor') }}</option><option value="arrow">{{ t('editor.arrow') }}</option><option value="circle">{{ t('editor.dot') }}</option><option value="crosshair">{{ t('editor.crosshair') }}</option></select></label>
                   <label><span class="parameter-label">{{ t('editor.colour') }}</span><input type="color" v-model="project.cursor.color" @focus="remember"></label>
                   <label class="check"><input type="checkbox" v-model="project.cursor.shadow" @pointerdown="remember"><span class="parameter-label">{{ t('editor.cursorShadow') }}</span></label>
                   <ParameterBar v-if="!project.settings.preserveOriginal" :label="t('editor.moveTime')" :range-label="t('editor.cursorMoveTime')" unit="s" :model-value="project.settings.movementDuration" min="0.05" max="1.5" step="0.05" @focus="remember" @update:model-value="updateMotionPatchLive({ movementDuration: $event, movementSpeed: 0 })" />
@@ -391,7 +410,7 @@
               </div>
               <label class="check"><input type="checkbox" v-model="project.cursor.keyHints" @pointerdown="remember"><span class="parameter-label">{{ t('editor.showShortcutHintsOnScreen') }}</span></label>
               <div class="shortcut-style-grid" role="group" :aria-label="t('editor.shortcutHintStyle')">
-                <button v-for="style in shortcutStyles" :key="style.value" type="button" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)">
+                <button v-for="style in shortcutStyles" :key="style.value" type="button" class="shortcut-style-card" :class="{ active: activeKeyStyle === style.value }" :aria-label="style.label" :aria-pressed="activeKeyStyle === style.value" @click="chooseShortcutStyle(style.value)" @pointerenter="playSample($event, (el, press) => paintStyleSample(el, style.value, press))">
                   <canvas :ref="el => drawStyleSample(el, style.value)" aria-hidden="true" />
                   <span>{{ style.label }}<Check v-if="activeKeyStyle === style.value" :size="13" /></span>
                 </button>
@@ -531,7 +550,7 @@
 
             <div v-if="project.music" class="track audio music-lane" data-track="music" :style="{ height: `${trackHeight('audio-music')}px` }">
               <div class="track-label"><Music :size="13" /><span>{{ t('editor.music') }}</span></div>
-              <div class="track-content"><div class="music-bar" :style="musicBarStyle" :title="project.music.name"><span>{{ project.music.name }}</span></div><div class="playhead" :style="playheadStyle" /></div>
+              <div class="track-content"><div class="music-bar" :style="musicBarStyle" :title="project.music.name"><WaveformCanvas v-if="timelineLevels" :levels="timelineLevels" /><span>{{ project.music.name }}</span></div><div class="playhead" :style="playheadStyle" /></div>
             </div>
           </div>
           <div v-if="marqueeStyle" class="timeline-marquee" :style="marqueeStyle" />
@@ -652,15 +671,16 @@ import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { Box, StepBack, StepForward, ChevronDown, PanelLeft, Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, FastForward, Focus, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, Move, Rotate3d, RefreshCw, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3, Trash2 } from '@lucide/vue'
-import { convertFileSrc } from '@tauri-apps/api/core'
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { isMac } from '@/shared/platform'
 import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import WindowControls from '@/shared/components/WindowControls.vue'
 import { handleTitlebarDblClick, startWindowDrag } from '@/shared/windowFrame'
-import { createProject, regenerate, renderFrame, renderOutroFrame, applyCutTransitionComposite, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle, applyScene3DPreset, createScene3DClip, applyScene3DClipPreset, frameProjector3D, stageCropRect, adjustStageCrop, cameraForStageRect, displayToSourceNormalized } from '@/shared/editor/engine'
-import { clamp, makeId, validateProject, keptSegments, expandTimedSegments, playbackSpeedAt, segmentsDuration, outputToSourceTime, sourceToOutputTime, musicPlayLength, audioVolumes, allAnnotations, findAnnotation, MAX_OVERLAY_TRACKS, type AnnotationClip, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent, defaultScene3D, defaultAutoSfx, defaultOutroCard, defaultCanvas, resolveCanvasDimensions, computeVideoContentRect, CANVAS_PRESET_DIMENSIONS, type AutoSfxSettings, type CanvasPresetId, type CanvasSettings, type CutTransition, type OutroCardSettings, type Scene3DClip, type Scene3DClipPreset, type Scene3DPresetId, type Scene3DSettings, type SpeedClip } from '@/shared/editor/model'
+import { createProject, regenerate, renderFrame, renderOutroFrame, applyCutTransitionComposite, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle, type CursorShape, drawCursorShape, applyScene3DPreset, createScene3DClip, applyScene3DClipPreset, frameProjector3D, stageCropRect, adjustStageCrop, cameraForStageRect, displayToSourceNormalized } from '@/shared/editor/engine'
+import { clamp, makeId, validateProject, keptSegments, expandTimedSegments, playbackSpeedAt, segmentsDuration, outputToSourceTime, sourceToOutputTime, musicPlayLength, audioVolumes, allAnnotations, findAnnotation, MAX_OVERLAY_TRACKS, type AnnotationClip, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent, defaultScene3D, defaultAutoSfx, DEFAULT_WHOOSH_VOLUME, defaultOutroCard, defaultCanvas, resolveCanvasDimensions, computeVideoContentRect, CANVAS_PRESET_DIMENSIONS, type AutoSfxSettings, type CanvasPresetId, type CanvasSettings, type CutTransition, type OutroCardSettings, type Scene3DClip, type Scene3DClipPreset, type Scene3DPresetId, type Scene3DSettings, type SpeedClip, type ProjectAsset, type CursorSnapshot } from '@/shared/editor/model'
+import type { SharpPointerSource } from '@/shared/editor/pointerImage'
 import { buildExportSfxWavBase64, collectProjectSfxEvents, createLiveSfxPlayer } from '@/shared/editor/sfx'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
 import { exportCanvasVideo } from '@/shared/editor/export'
@@ -669,6 +689,9 @@ import { useLayerEditing, isShapeTool, layerLabel, type ShapeTool } from '../edi
 import { saveCustomPreset } from '../editor/presets'
 import { useBackgroundMusic } from '../editor/backgroundMusic'
 import MediaPanel from '../editor/MediaPanel.vue'
+import MusicPanel from '../editor/MusicPanel.vue'
+import WaveformCanvas from '../editor/WaveformCanvas.vue'
+import { isSystemWallpaper } from '../editor/systemWallpapers'
 import LayerInspector from '../editor/LayerInspector.vue'
 import Scene3DInspector from '../editor/Scene3DInspector.vue'
 import { FLAT_STAGE_POSE, activeLook3D, flattenScene3D } from '@/shared/editor/scene3d'
@@ -857,6 +880,7 @@ const backdropImageName = computed(() => {
   if (!id) return ''
   return project.value?.assets?.find(asset => asset.id === id)?.name ?? ''
 })
+const backdropImageAsset = computed(() => project.value?.assets?.find(asset => asset.id === project.value?.scene3d?.backgroundImage))
 const activeScene3DPreset = computed<Scene3DPresetId>(() => activeLook3D(project.value?.scene3d))
 function updateScene3D(patch: Partial<Scene3DSettings>) {
   const p = project.value
@@ -868,7 +892,18 @@ async function chooseScene3DBackdropImage() {
   const p = project.value
   if (!p || exporting.value) return
   const asset = await importSingleImageAsset()
-  if (!asset) return
+  if (asset) setScene3DBackdropImage(p, asset)
+}
+async function chooseSystemWallpaper(path: string) {
+  const p = project.value
+  if (!p || exporting.value || (p.scene3d?.backdrop === 'image' && backdropImageAsset.value?.path === path)) return
+  const previous = backdropImageAsset.value, asset = await addImageAssetFromPath(path)
+  if (!asset || project.value !== p) return
+  setScene3DBackdropImage(p, asset)
+  // 一张张试壁纸时，不把试过的都留在素材里；放到画面上用着的、自己导入的不动
+  if (previous && previous.id !== asset.id && isSystemWallpaper(previous.path) && !allAnnotations(p).some(clip => clip.asset === previous.id)) p.assets = p.assets?.filter(item => item.id !== previous.id)
+}
+function setScene3DBackdropImage(p: EditorProject, asset: ProjectAsset) {
   const base = p.scene3d ?? defaultScene3D()
   const wasEnabled = base.enabled
   p.scene3d = {
@@ -1397,10 +1432,10 @@ function updateMotionPatchLive(patch: AnimationPatch) {
     paint()
   } catch (error) { notify(String(error), true) }
 }
-// 左侧面板的标签：导航（原来的全景和选中信息）和媒体栏的四页
-type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets'
+// 左侧面板的标签：导航（原来的全景和选中信息）和媒体栏的五页
+type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets' | 'music'
 const leftTabs: { id: LeftTab; label: string }[] = [
-  { id: 'navigator', label: 'media.tabNavigator' }, { id: 'text', label: 'media.tabText' }, { id: 'shape', label: 'media.tabShape' }, { id: 'mark', label: 'media.tabMark' }, { id: 'assets', label: 'media.tabAssets' },
+  { id: 'navigator', label: 'media.tabNavigator' }, { id: 'text', label: 'media.tabText' }, { id: 'shape', label: 'media.tabShape' }, { id: 'mark', label: 'media.tabMark' }, { id: 'assets', label: 'media.tabAssets' }, { id: 'music', label: 'media.tabMusic' },
 ]
 const leftTab = ref<LeftTab>('navigator')
 watch(leftTab, () => nextTick(paint))
@@ -1419,7 +1454,23 @@ const shortcutStyles: { value: ShortcutStyle; label: string }[] = [
   { value: 'glass', label: t('editor.styleGlass') }, { value: 'gradient', label: t('editor.styleGradient') },
   { value: 'neon', label: t('editor.styleNeon') }, { value: 'keycaps-3d', label: t('editor.styleKeycaps3d') },
   { value: 'keycaps-accent', label: t('editor.styleKeycapsAccent') }, { value: 'outline', label: t('editor.styleOutline') },
+  { value: 'keycaps-pbt', label: t('editor.styleKeycapsPbt') }, { value: 'keycaps-mech', label: t('editor.styleKeycapsMech') },
+  { value: 'keycaps-rgb', label: t('editor.styleKeycapsRgb') }, { value: 'keycaps-crystal', label: t('editor.styleKeycapsCrystal') },
+  { value: 'keycaps-candy', label: t('editor.styleKeycapsCandy') }, { value: 'keycaps-metal', label: t('editor.styleKeycapsMetal') },
+  { value: 'keycaps-pixel', label: t('editor.styleKeycapsPixel') },
 ]
+const cursorShapes: { value: CursorShape; label: string }[] = [
+  { value: 'system', label: t('editor.recordedSystemCursor') }, { value: 'arrow', label: t('editor.arrow') },
+  { value: 'circle', label: t('editor.dot') }, { value: 'crosshair', label: t('editor.crosshair') },
+  { value: 'arrow-3d', label: t('editor.cursorArrow3d') }, { value: 'hand-3d', label: t('editor.cursorHand3d') },
+  { value: 'mouse-3d', label: t('editor.cursorMouse3d') }, { value: 'orb', label: t('editor.cursorOrb') },
+  { value: 'arrow-neon', label: t('editor.cursorNeon') }, { value: 'arrow-pixel', label: t('editor.cursorPixel') },
+]
+function chooseCursorShape(shape: CursorShape) {
+  const p = project.value
+  if (!p || exporting.value || p.cursor.shape === shape) return
+  remember(); p.cursor.shape = shape
+}
 function chooseShortcutStyle(style: ShortcutStyle) {
   const p = project.value
   if (!p || exporting.value || activeKeyStyle.value === style) return
@@ -1542,15 +1593,50 @@ function syncKeyHint(scope: 'selected' | 'all' | 'reset') {
   }
   paint()
 }
-function drawStyleSample(element: unknown, style: ShortcutStyle) {
+// ---------- 样式卡片：平时是弹起的样子，鼠标移上去演示一次按下和弹起 ----------
+function prepareSample(element: HTMLCanvasElement) {
+  const width = Math.max(80, element.clientWidth), height = 64, dpr = window.devicePixelRatio || 1
+  element.width = Math.round(width * dpr); element.height = Math.round(height * dpr)
+  const ctx = element.getContext('2d')
+  ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  return { ctx, width, height }
+}
+function paintStyleSample(element: HTMLCanvasElement, style: ShortcutStyle, press: number) {
+  const { ctx, width, height } = prepareSample(element)
+  if (ctx) drawShortcutHint(ctx, sampleShortcutKeys(), style, width, height, { x: 0.5, y: 0.7, scale: 1 }, false, () => press)
+}
+function paintCursorSample(element: HTMLCanvasElement, shape: CursorShape, press: number) {
+  const { ctx, width, height } = prepareSample(element)
+  if (!ctx) return
+  const size = 30, centered = shape === 'circle' || shape === 'crosshair' || shape === 'orb'
+  ctx.translate(width / 2 - (centered ? 0 : shape === 'mouse-3d' ? size * .88 : shape === 'hand-3d' ? size * .15 : size * .42), height / 2 - (centered ? 0 : shape === 'hand-3d' ? size * .66 : shape === 'mouse-3d' ? size * .9 : size * .56))
+  ctx.shadowColor = '#00000099'; ctx.shadowBlur = size / 3; ctx.shadowOffsetY = size / 8
+  drawCursorShape(ctx, shape, size, project.value?.cursor.color ?? '#ffffff', { left: press, right: 0, middle: 0 })
+}
+// 界面每次刷新（播放时每帧）都会走到这里：内容和宽度没变就不重画，也不会打断正在演示的动画
+function drawSample(element: unknown, look: string, draw: (element: HTMLCanvasElement) => void) {
   if (!(element instanceof HTMLCanvasElement)) return
-  nextTick(() => {
-    if (!element.isConnected) return
-    const width = Math.max(80, element.clientWidth), height = 64, dpr = window.devicePixelRatio || 1
-    element.width = Math.round(width * dpr); element.height = Math.round(height * dpr)
-    const ctx = element.getContext('2d')
-    if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height); drawShortcutHint(ctx, sampleShortcutKeys(), style, width, height, { x: 0.5, y: 0.7, scale: 1 }) }
+  void nextTick(() => {
+    const drawn = `${look}|${element.clientWidth}|${window.devicePixelRatio}`
+    if (!element.isConnected || element.dataset.drawn === drawn) return
+    element.dataset.drawn = drawn; draw(element)
   })
+}
+const drawStyleSample = (element: unknown, style: ShortcutStyle) => drawSample(element, `${style}|${sampleShortcutKeys()}`, el => paintStyleSample(el, style, 0))
+const drawCursorSample = (element: unknown, shape: CursorShape) => drawSample(element, `${shape}|${project.value?.cursor.color}`, el => paintCursorSample(el, shape, 0))
+let sampleRun = 0
+function playSample(event: PointerEvent, draw: (element: HTMLCanvasElement, press: number) => void) {
+  const element = (event.currentTarget as HTMLElement).querySelector('canvas')
+  if (!element || exporting.value) return
+  const run = ++sampleRun, started = performance.now()
+  const step = (now: number) => {
+    if (!element.isConnected || unmounted) return
+    // 80 毫秒按下，停 260 毫秒，再用 160 毫秒弹起；移到别的卡片上时直接回到弹起
+    const at = now - started, press = run !== sampleRun ? 0 : at < 340 ? clamp(at / 80) : clamp(1 - (at - 340) / 160)
+    draw(element, press)
+    if (run === sampleRun && at < 500) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 const clickEffectSides = [{ value: 'left' as const, label: t('editor.leftButton') }, { value: 'right' as const, label: t('editor.rightButton') }]
 const undoStack = ref<string[]>([]), redoStack = ref<string[]>([])
@@ -2064,7 +2150,7 @@ const selectedLayerClips = computed(() => {
 })
 const { addPreset, setSpace, layerBox, layerQuad, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
   alignSelected, pathHandles, dragPathHandle, removePathNode,
-  penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addAsset, removeAsset } = useLayerEditing({
+  penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addImageAssetFromPath, addAsset, removeAsset } = useLayerEditing({
   project, time, presentedTime, duration, exporting, canvas,
   selected: computed(() => selectedAnnotation.value), selectedLocked: computed(() => selectedTextLocked.value), selectedClips: selectedLayerClips,
   target: (start, end) => freeAnnotationTarget(start, end), select: id => selectLayer(id), seek: value => seek(value),
@@ -2072,12 +2158,12 @@ const { addPreset, setSpace, layerBox, layerQuad, textEditStyle, updateLayerBox,
   startPointerOperation: (move, onFinish) => startPointerOperation(move, onFinish),
 })
 // 背景音乐：导入、预览时跟着播放、导出参数（逻辑在 ../editor/backgroundMusic.ts）
-const { importMusic, updateMusic, removeMusic, musicForExport } = useBackgroundMusic({ project, time, playing, playbackRate, exporting, segments, remember: () => remember(), notify: (text, error) => notify(text, error), t })
+const { useLibraryTrack, addingMusic, prepareMusic, musicSpan, timelineLevels, importMusic, updateMusic, removeMusic, musicForExport } = useBackgroundMusic({ project, time, playing, playbackRate, exporting, segments, remember: () => remember(), notify: (text, error) => notify(text, error), t })
 /** 时间轴上音乐条的位置：从成片开头铺到音乐结束的地方 */
 const musicBarStyle = computed(() => {
-  const music = project.value?.music
-  if (!music || !duration.value) return {}
-  const start = segments.value[0]?.start ?? 0, end = outputToSourceTime(segments.value, musicPlayLength(music, segmentsDuration(segments.value)))
+  const span = musicSpan.value
+  if (!span || !duration.value) return {}
+  const { start, end } = span
   return { left: `${start / duration.value * 100}%`, width: `${Math.max(0, end - start) / duration.value * 100}%` }
 })
 // ---------- 在预览里直接改文字 ----------
@@ -2342,7 +2428,8 @@ function seek(value: number) {
   paint()
 }
 function onTimeUpdate() { if (video.value && !playing.value && !video.value.seeking) time.value = video.value.currentTime }
-function onSeeked() { if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
+// 打开工程时视频可能还在跳转，画面没就绪；等跳到开头再算就绪
+function onSeeked() { if (!videoReady.value && video.value && video.value.readyState >= 2) onVideoReady(); else if (video.value) { presentedTime.value = sourceFrameTime(video.value.currentTime, project.value?.source.fps || 30); paint() } }
 function stopPlayback() { video.value?.pause(); cropEditing.value = false; seek(trimRange.value.start) }
 function stepFrames(count: number) {
   if (!project.value) return
@@ -2412,13 +2499,14 @@ function paintCursorPreview(now: number) {
   }
   const background = cursorPreviewBackground
   const side = cursorPreviewSide.value, effects = p.cursor.clickEffects, effectSize = effects?.[side].size || 44
-  const fit = Math.min(1, 40 / Math.max(effectSize * 1.2, p.cursor.size * 1.2)), scale = 1920 / width * fit
+  const fit = Math.min(1, 40 / Math.max(effectSize * 1.2, p.cursor.size * (p.cursor.shape === 'mouse-3d' ? 1.9 : 1.2))), scale = 1920 / width * fit
   const state = cursorPreviewState.value, event = { id: 'preview-pointer', time: 0, eventType: 'move', x: .5, y: .5, cursorState: state?.state, cursorImage: state?.image }
   const preview: EditorProject = { ...p, source: { ...p.source, width, height, duration: 10 }, settings: { ...p.settings, preserveOriginal: true }, trackVisibility: {},
     originalEvents: [event], originalKeys: [], motions: [], cameras: [], annotations: [], clicks: [{ id: 'preview-click', time: 0, x: .5, y: .5, button: side, enabled: true, origin: 'manual' }],
     cursor: { ...p.cursor, size: p.cursor.size * scale, keyHints: false, clickEffects: effects ? { left: { ...effects.left, size: effects.left.size * scale }, right: { ...effects.right, size: effects.right.size * scale } } : undefined } }
   const ctx = canvas.getContext('2d')
-  const elapsed = (now - cursorPreviewEpoch) / 1000, effectDuration = effects?.[side].duration || .5
+  // 至少播到指针弹起来为止，否则波纹时长设得很短时看不到完整的按下动作
+  const elapsed = (now - cursorPreviewEpoch) / 1000, effectDuration = Math.max(.35, effects?.[side].duration || .5)
   const active = elapsed < effectDuration
   if (ctx) renderFrame(ctx, background, preview, active ? elapsed : effectDuration + 1)
   canvas.dataset.effect = side; canvas.dataset.shape = p.cursor.shape
@@ -2798,13 +2886,21 @@ async function loadVideo(path: string) {
   } catch (e) { if (generation === loadGeneration) notify(t('editor.loadFailed', { error: String(e) }), true) }
   finally { if (generation === loadGeneration) busy.value = false }
 }
+/** 系统指针的高清图；同一种指针只问一次 */
+const sharpPointers: Record<string, Promise<CursorSnapshot | null>> = {}
+const sharpPointer: SharpPointerSource = state => {
+  const known = sharpPointers[state] ?? invoke<CursorSnapshot | null>('get_sharp_cursor', { cursorState: state }).catch(() => null)
+  sharpPointers[state] = known
+  return known
+}
 async function installProject(p: EditorProject) {
   hideFootagePreview(); hoverVideo?.removeAttribute('src'); hoverVideo = undefined
-  await prepareCursorImages(p)
+  await prepareCursorImages(p, sharpPointer)
   // 工程里用到的图片素材要先加载好才能画出来
   void prepareImages(p)
   suppressWatch = true; cropEditing.value = false; resetViewZoom(); timelineZoom.value = 100; video.value?.pause(); project.value = p; selectedItems.value = []; draftFields.value = new Set(); loadAnimationDraft(); time.value = 0; videoReady.value = false; selection.value = null; thumbnails.value = []; undoStack.value = []; redoStack.value = []; dirty.value = false; if (!exportSettingsRestored) exportFps.value = p.source.fps > 30 ? 60 : 30
-  nextTick(() => { suppressWatch = false; if (video.value?.readyState && video.value.readyState >= 2) { video.value.currentTime = 0; onVideoReady() } })
+  void prepareMusic()
+  nextTick(() => { suppressWatch = false; const v = video.value; if (!v || v.readyState < 1) return; v.currentTime = 0; if (v.readyState >= 2) onVideoReady() })
 }
 async function openVideo() { const path = await open({ title: t('editor.chooseAShibacastRecording'), multiple: false, filters: [{ name: t('editor.recording'), extensions: ['mp4', 'mkv'] }] }); if (typeof path === 'string') await loadVideo(path) }
 async function openProject() {
@@ -2884,8 +2980,9 @@ async function runExport() {
   video.value?.pause(); exportDialog.value = false; exporting.value = true; exportProgress.value = 0; exportStartedAt.value = Date.now(); exportController = new AbortController()
   const { width, height } = computeExportSize(p, exportResolution.value)
   try {
-    await prepareCursorImages(p)
+    await prepareCursorImages(p, sharpPointer)
     await prepareImages(p)
+    await prepareMusic(p)
     const activeSpeedClips = p.trackVisibility?.speed === false ? [] : (p.speedClips ?? [])
     const hasSpeedRamps = activeSpeedClips.some(c => c.enabled && Math.abs(c.speed - 1) > 1e-4)
     const timedAudio = hasSpeedRamps

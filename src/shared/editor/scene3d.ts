@@ -15,6 +15,7 @@ import {
   type Scene3DSettings,
   type Scene3DWindowFrame,
 } from './model'
+import { wallpaperCanvas, wallpaperInfo } from './wallpapers'
 
 export interface ResolvedPose3D {
   rotateX: number
@@ -34,6 +35,7 @@ export interface ResolvedPose3D {
   backgroundColorEnd: string
   backgroundAngle: number
   backgroundImage?: string
+  wallpaper?: string
   backgroundBlur: number
   backgroundDim: number
   /** 瞬时屏幕空间微运动模糊矢量（静止或慢速呼吸时为 undefined，保持文字 100% 锐利） */
@@ -864,6 +866,7 @@ export function resolvePose3D(
     backgroundColorEnd: baseScene.backgroundColorEnd || '#1e293b',
     backgroundAngle: clamp(baseScene.backgroundAngle ?? 135, 0, 360),
     ...(baseScene.backgroundImage ? { backgroundImage: baseScene.backgroundImage } : {}),
+    ...(baseScene.wallpaper ? { wallpaper: baseScene.wallpaper } : {}),
     backgroundBlur: clamp(baseScene.backgroundBlur ?? 0, 0, 60),
     backgroundDim: clamp(baseScene.backgroundDim ?? 0.2, 0, 0.9),
     ...(motionBlur ? { motionBlur } : {}),
@@ -977,7 +980,7 @@ export function sourceBoxOfStageRect(projector: Projector3D, left: number, top: 
   return x1 - x0 < 1e-4 || y1 - y0 < 1e-4 ? null : { x: (x0 + x1) / 2, y: (y0 + y1) / 2, width: x1 - x0, height: y1 - y0 }
 }
 
-type PresetBackdropId = Exclude<Scene3DBackdrop, 'solid' | 'gradient' | 'image'>
+type PresetBackdropId = Exclude<Scene3DBackdrop, 'solid' | 'gradient' | 'image' | 'wallpaper'>
 const BACKDROP_PALETTES: Record<
   PresetBackdropId,
   { base: string; edge: string; glowA: string; glowB: string; light?: boolean }
@@ -1002,7 +1005,8 @@ function hexLuminance(hex: string): number {
   return 0.299 * r + 0.587 * g + 0.114 * b
 }
 
-export function isLightStageBackdrop(pose: Pick<ResolvedPose3D, 'backdrop' | 'backgroundColor' | 'backgroundColorEnd'>): boolean {
+export function isLightStageBackdrop(pose: Pick<ResolvedPose3D, 'backdrop' | 'backgroundColor' | 'backgroundColorEnd' | 'wallpaper'>): boolean {
+  if (pose.backdrop === 'wallpaper') return wallpaperInfo(pose.wallpaper).light
   if (pose.backdrop === 'ice' || pose.backdrop === 'cloud' || pose.backdrop === 'sand') return true
   if (pose.backdrop === 'solid') return hexLuminance(pose.backgroundColor) > 0.58
   if (pose.backdrop === 'gradient') {
@@ -1049,6 +1053,17 @@ export function drawStageBackdrop(
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, width, height)
     return
+  }
+
+  if (pose.backdrop === 'wallpaper') {
+    const painted = wallpaperCanvas(wallpaperInfo(pose.wallpaper).id, width, height)
+    if (painted) {
+      ctx.save()
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(painted, 0, 0, width, height)
+      ctx.restore()
+      return
+    }
   }
 
   if (pose.backdrop === 'image') {
@@ -1741,6 +1756,7 @@ export function renderOutroCard3D(
     backgroundColorEnd: baseScene.backgroundColorEnd || '#1e293b',
     backgroundAngle: baseScene.backgroundAngle ?? 135,
     ...(baseScene.backgroundImage ? { backgroundImage: baseScene.backgroundImage } : {}),
+    ...(baseScene.wallpaper ? { wallpaper: baseScene.wallpaper } : {}),
     backgroundBlur: baseScene.backgroundBlur ?? 0,
     backgroundDim: baseScene.backgroundDim ?? 0.2,
   }

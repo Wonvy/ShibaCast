@@ -2,6 +2,7 @@
 // 停止和暂停由后端直接处理（见 src-tauri/src/commands/hotkeys.rs）。
 import { reactive, ref } from 'vue'
 import { setRecordingHotkeys } from './ipc'
+import { KEY_SYMBOLS } from './editor/keyNames'
 import { isMac } from './platform'
 
 export type HotkeyAction = 'toggle' | 'pause'
@@ -64,15 +65,11 @@ export function hotkeyFromEvent(event: PressedKey): string | 'needs-modifier' | 
   return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super', event.code].filter(Boolean).join('+')
 }
 
-const NAMES: Record<string, string> = {
-  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
-  Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
-}
 /** 界面上显示的写法，例如 Ctrl+Alt+F9。 */
 export function formatHotkey(value: string | null, mac = isMac): string {
   if (!value) return ''
   const modifiers: Record<string, string> = mac ? { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Super: '⌘' } : { Super: 'Win' }
-  return value.split('+').map(part => modifiers[part] ?? NAMES[part] ?? part.replace(/^(Key|Digit)/, '')).join(mac ? '' : '+')
+  return value.split('+').map(part => modifiers[part] ?? KEY_SYMBOLS[part] ?? part.replace(/^(Key|Digit)/, '')).join(mac ? '' : '+')
 }
 
 /** 能用的快捷键才显示在按钮旁边；没设置或被占用时返回空字符串。 */

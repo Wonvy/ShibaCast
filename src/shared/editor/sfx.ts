@@ -1,5 +1,6 @@
 import {
   clamp,
+  DEFAULT_WHOOSH_VOLUME,
   defaultAutoSfx,
   keptSegments,
   sourceToOutputTime,
@@ -94,7 +95,8 @@ export function collectProjectSfxEvents(
   }
 
   // 3. 镜头推拉 / 3D 片段 / 快进 / 转场 / 片尾落版风声（Whoosh）
-  if (sfx.whoosh) {
+  const whooshVolume = clamp(sfx.whooshVolume ?? DEFAULT_WHOOSH_VOLUME)
+  if (sfx.whoosh && whooshVolume > 0.001) {
     const whooshTimes: Array<{ time: number; pitch: number; gain: number }> = []
     if (project.trackVisibility?.cameras !== false) {
       for (const cam of project.cameras) {
@@ -132,7 +134,7 @@ export function collectProjectSfxEvents(
     for (const w of whooshTimes) {
       if (w.time - lastWhoosh < 0.42) continue
       lastWhoosh = w.time
-      events.push({ time: w.time, kind: 'whoosh', pitch: w.pitch, gain: w.gain })
+      events.push({ time: w.time, kind: 'whoosh', pitch: w.pitch, gain: w.gain * whooshVolume })
     }
   }
 

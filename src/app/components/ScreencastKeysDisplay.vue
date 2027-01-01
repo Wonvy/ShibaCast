@@ -4,11 +4,11 @@
     ref="containerRef"
     class="screencast-keys-display"
     :style="containerStyle"
-    :class="{ 'dragging': isDragging, 'light-theme': mouseStyle === 'light' }"
+    :class="{ 'dragging': isDragging, 'light-theme': isLight }"
     @mousedown.stop="handleMouseDown"
     @click.stop
   >
-    <div class="keys-container" :class="{ 'light-theme': mouseStyle === 'light' }">
+    <div class="keys-container" :class="{ 'light-theme': isLight }">
       <!-- 键盘按键（垂直排列，类似 Blender） -->
       <div v-if="activeKeys.length > 0" class="keys-column">
         <div 
@@ -25,7 +25,8 @@
         <div class="mouse-icon-wrapper">
           <!-- 简约鼠标图标（俯视图），带颜色反馈 -->
           <!-- 扩展 viewBox 左侧空间，用于绘制“侧键凸出矩形” -->
-            <MouseVisualization class="mouse-icon" :light="mouseStyle === 'light'" :left-fill="mouseButtonColors.left.fill" :right-fill="mouseButtonColors.right.fill" :wheel-fill="wheelFill" :overlay-fill="wheelDirectionOverlayFill" :overlay-opacity="wheelDirectionOverlayOpacity" :side-button="sideButtonState === 'press' ? activeSideButton : null" :side-fill="activeSideButton === 'x1' ? sideButtonColors.x1.fill : sideButtonColors.x2.fill" @contextmenu.stop.prevent="handleContextMenu" />
+            <MouseFigure v-if="mouseInfo.paint" class="mouse-icon" :paint="mouseInfo.paint" :left="isLeftButtonPressed" :right="isRightButtonPressed" :middle="isWheelPressed" :wheel="wheelDirection" :side="sideButtonState === 'press' ? activeSideButton : null" @contextmenu.stop.prevent="handleContextMenu" />
+            <MouseVisualization v-else class="mouse-icon" :light="isLight" :left-fill="mouseButtonColors.left.fill" :right-fill="mouseButtonColors.right.fill" :wheel-fill="wheelFill" :overlay-fill="wheelDirectionOverlayFill" :overlay-opacity="wheelDirectionOverlayOpacity" :side-button="sideButtonState === 'press' ? activeSideButton : null" :side-fill="activeSideButton === 'x1' ? sideButtonColors.x1.fill : sideButtonColors.x2.fill" @contextmenu.stop.prevent="handleContextMenu" />
         </div>
         <div class="mouse-right">
           <!-- 修饰键（如 Shift）- 放在鼠标文本上方 -->
@@ -105,7 +106,10 @@
 <script setup lang="ts">
 import { t } from '@/shared/i18n'
 import { altKeyLabel, metaKeyLabel } from '@/shared/platform'
+import { KEY_SYMBOLS } from '@/shared/editor/keyNames'
 import MouseVisualization from "@/shared/components/MouseVisualization.vue"
+import MouseFigure from "@/shared/components/MouseFigure.vue"
+import { isMouseStyle, loadMouseStyle, mouseStyleInfo, type MouseStyle } from "@/shared/mouseStyles"
 import { ref, computed, onMounted, onUnmounted, watch, Teleport, nextTick } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
@@ -169,7 +173,9 @@ const contextMenuRef = ref<HTMLElement | null>(null)
 // 设置项
 const showModifierKeys = ref(true) // 显示辅助键
 const showKeyCombinations = ref(true) // 显示快捷键组合
-const mouseStyle = ref<'dark' | 'light'>('dark') // 鼠标风格：暗色/亮色
+const mouseStyle = ref<MouseStyle>(loadMouseStyle())
+const mouseInfo = computed(() => mouseStyleInfo(mouseStyle.value))
+const isLight = computed(() => mouseInfo.value.light)
 
 // 当前按下的修饰键
 const currentModifiers = ref<Set<string>>(new Set())
@@ -179,19 +185,18 @@ let keyCombinationTimer: number | null = null
 
 // 鼠标按钮颜色配置（轮廓单色白色，按下时显示不同颜色）
 const mouseButtonColors = computed(() => {
-  const isLight = mouseStyle.value === 'light'
-  const strokeColor = isLight ? '#1d1d1f' : '#ffffff'
+  const strokeColor = isLight.value ? '#1d1d1f' : '#ffffff'
   
   return {
     left: {
       fill: isLeftButtonPressed.value 
-        ? (isLight ? 'rgba(0, 122, 255, 0.3)' : 'rgba(74, 158, 255, 0.8)')
+        ? (isLight.value ? 'rgba(0, 122, 255, 0.3)' : 'rgba(74, 158, 255, 0.8)')
         : 'none',
       stroke: strokeColor
     },
     right: {
       fill: (isRightButtonPressed.value || isLongPress.value)
-        ? (isLight ? 'rgba(255, 59, 48, 0.3)' : 'rgba(255, 82, 82, 0.8)')
+        ? (isLight.value ? 'rgba(255, 59, 48, 0.3)' : 'rgba(255, 82, 82, 0.8)')
         : 'none',
       stroke: strokeColor
     },
@@ -208,7 +213,6 @@ const mouseButtonColors = computed(() => {
 
 // 滚轮填充颜色（根据方向显示渐变）
 const wheelFill = computed(() => {
-  const isLight = mouseStyle.value === 'light'
   
   /**
    * 目标：只有"中键按下（滚轮按下）"才显示紫色。
@@ -217,15 +221,15 @@ const wheelFill = computed(() => {
    */
   // 中键/滚轮按下：紫色
   if (isWheelPressed.value) {
-    return isLight ? 'rgba(175, 82, 222, 0.3)' : 'rgba(168, 85, 247, 0.8)'
+    return isLight.value ? 'rgba(175, 82, 222, 0.3)' : 'rgba(168, 85, 247, 0.8)'
   }
 
   // 滚轮滚动方向：白色渐变（亮色主题用深色渐变）
   if (wheelDirection.value === 'up') {
-    return isLight ? 'url(#wheelGradientUpDark)' : 'url(#wheelGradientUp)'
+    return isLight.value ? 'url(#wheelGradientUpDark)' : 'url(#wheelGradientUp)'
   }
   if (wheelDirection.value === 'down') {
-    return isLight ? 'url(#wheelGradientDownDark)' : 'url(#wheelGradientDown)'
+    return isLight.value ? 'url(#wheelGradientDownDark)' : 'url(#wheelGradientDown)'
   }
 
   // 无按下、无方向：不填充（避免滚轮结束后变紫）
@@ -840,7 +844,7 @@ const formatKeyCombination = (keys: string[]): string => {
     // 处理普通按键
     if (key.startsWith('Key')) return key.slice(3)
     if (key.startsWith('Digit')) return key.slice(5)
-    return key
+    return KEY_SYMBOLS[key] ?? key
   }).join(' + ')
 }
 
@@ -1091,8 +1095,8 @@ onMounted(() => {
   })
   
   // 监听鼠标风格变化
-  listen<{ style: 'dark' | 'light' }>('mouse-style-changed', (event) => {
-    mouseStyle.value = event.payload.style
+  listen<{ style: MouseStyle }>('mouse-style-changed', (event) => {
+    if (isMouseStyle(event.payload.style)) mouseStyle.value = event.payload.style
   }).then(unlisten => {
     unlistenMouseStyle = unlisten
   }).catch(() => {

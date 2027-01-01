@@ -6,7 +6,12 @@ use crate::platform::mouse_hook::{CursorSnapshot, MouseEvent, MouseEventType, cu
 use crate::platform::mouse_hook::{CursorSnapshot, MouseEvent, MouseEventType};
 
 #[derive(Default)]
-pub struct CursorSampler { last: Option<(isize, bool)> }
+pub struct CursorSampler {
+    last: Option<(isize, bool)>,
+    /// 系统指针的高清图，同一种指针只读一次文件
+    #[cfg(windows)]
+    sharp: std::collections::HashMap<&'static str, Option<String>>,
+}
 
 impl CursorSampler {
     #[cfg(windows)]
@@ -17,10 +22,15 @@ impl CursorSampler {
         let visible = info.flags.0 & CURSOR_SHOWING.0 != 0;
         let key = (info.hCursor.0, visible);
         if self.last == Some(key) { return None; }
-        let snapshot = if visible { snapshot(info.hCursor)? } else { CursorSnapshot { image_data: String::new(), width: 1, height: 1, hotspot_x: 0, hotspot_y: 0, visible: false } };
+        let state = current_cursor_state();
+        let mut snapshot = if visible { snapshot(info.hCursor)? } else { CursorSnapshot { image_data: String::new(), width: 1, height: 1, hotspot_x: 0, hotspot_y: 0, visible: false } };
+        // 屏幕上的指针只有 32 像素，放大会糊；换成指针文件里的高清图，尺寸和热点仍按屏幕上的算
+        if let Some(name) = visible.then(|| state.as_ref().and_then(scheme_name)).flatten() {
+            if let Some(image) = self.sharp.entry(name).or_insert_with(|| sharp_scheme_cursor(name).map(|sharp| sharp.image_data)) { snapshot.image_data = image.clone(); }
+        }
         self.last = Some(key);
         Some(MouseEvent { event_type: MouseEventType::Move, x: info.ptScreenPos.x, y: info.ptScreenPos.y,
-            timestamp, button: None, delta: None, cursor_state: current_cursor_state(), cursor_image: Some(snapshot) })
+            timestamp, button: None, delta: None, cursor_state: state, cursor_image: Some(snapshot) })
     } }
     /// macOS：指针变化时返回一个带指针图像的事件。
     #[cfg(target_os = "macos")]
@@ -40,6 +50,40 @@ impl CursorSampler {
     #[cfg(not(any(windows, target_os = "macos")))]
     pub fn sample(&mut self, _: u64) -> Option<crate::platform::mouse_hook::MouseEvent> { None }
 }
+
+/// 指针类型在注册表 `Control Panel\Cursors` 里的名字。
+#[cfg(windows)]
+fn scheme_name(state: &crate::platform::mouse_hook::CursorState) -> Option<&'static str> {
+    use crate::platform::mouse_hook::CursorState::*;
+    Some(match state {
+        Arrow => "Arrow", IBeam => "IBeam", Wait => "Wait", Cross => "Crosshair", UpArrow => "UpArrow",
+        SizeNWSE => "SizeNWSE", SizeNESW => "SizeNESW", SizeWE => "SizeWE", SizeNS => "SizeNS", SizeAll => "SizeAll",
+        No => "No", Hand => "Hand", AppStarting => "AppStarting", Help => "Help", Size | Unknown => return None,
+    })
+}
+
+/// 读取当前指针方案里某个指针的 128 像素版本。方案没有给它指定文件（例如默认的文本光标）时返回 None。
+#[cfg(windows)]
+fn sharp_scheme_cursor(name: &str) -> Option<CursorSnapshot> { unsafe {
+    use windows::{core::{w, HSTRING}, Win32::{System::Registry::*, UI::WindowsAndMessaging::*}};
+    let mut path = [0u16; 1024];
+    let mut bytes = std::mem::size_of_val(&path) as u32;
+    // RRF_RT_REG_SZ 会顺便展开 %SystemRoot% 之类的变量
+    RegGetValueW(HKEY_CURRENT_USER, w!("Control Panel\\Cursors"), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(path.as_mut_ptr().cast()), Some(&mut bytes)).ok()?;
+    let length = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    if length == 0 { return None; }
+    let handle = LoadImageW(None, &HSTRING::from_wide(&path[..length]).ok()?, IMAGE_CURSOR, 128, 128, LR_LOADFROMFILE).ok()?;
+    let cursor = HCURSOR(handle.0);
+    let result = snapshot(cursor);
+    let _ = DestroyCursor(cursor);
+    result
+} }
+
+/// 某种系统指针的高清图，给以前录的视频用。
+#[cfg(windows)]
+pub fn sharp_cursor(state: &crate::platform::mouse_hook::CursorState) -> Option<CursorSnapshot> { sharp_scheme_cursor(scheme_name(state)?) }
+#[cfg(not(windows))]
+pub fn sharp_cursor(_: &crate::platform::mouse_hook::CursorState) -> Option<crate::platform::mouse_hook::CursorSnapshot> { None }
 
 #[cfg(windows)]
 unsafe fn snapshot(cursor: windows::Win32::UI::WindowsAndMessaging::HCURSOR) -> Option<CursorSnapshot> {
@@ -108,4 +152,23 @@ mod tests {
             assert!(snap.hotspot_x >= 0 && snap.hotspot_x < snap.width as i32);
         }
     } }
+
+    #[test]
+    fn scheme_cursors_load_at_high_resolution_when_the_scheme_has_a_file() {
+        use crate::platform::mouse_hook::CursorState;
+        use base64::Engine;
+        // 方案可能没有指定文件（例如精简系统、远程桌面），那时应当安静地返回 None
+        for state in [CursorState::Arrow, CursorState::Hand, CursorState::SizeNWSE] {
+            let Some(sharp) = sharp_cursor(&state) else { continue };
+            assert_eq!((sharp.width, sharp.height), (128, 128));
+            let bytes = base64::engine::general_purpose::STANDARD.decode(sharp.image_data).unwrap();
+            let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+            assert!(image.pixels().any(|p| p[3] > 0) && image.pixels().any(|p| p[3] == 0));
+        }
+        // 方案指定了指针文件时必须读得到高清图，不能悄悄退回小图
+        let scheme = std::process::Command::new("reg").args(["query", "HKCU\\Control Panel\\Cursors", "/v", "Arrow"]).output().unwrap();
+        if String::from_utf8_lossy(&scheme.stdout).to_lowercase().contains(".cur") { assert!(sharp_cursor(&CursorState::Arrow).is_some()); }
+        assert!(sharp_cursor(&CursorState::Unknown).is_none());
+        assert!(sharp_scheme_cursor("NoSuchCursor").is_none());
+    }
 }

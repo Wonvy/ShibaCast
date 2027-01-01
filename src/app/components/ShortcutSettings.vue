@@ -103,6 +103,7 @@ import * as ipc from '@/shared/ipc'
 import type { KeyDisplayStyle } from '@/shared/types'
 import { Terminal as CommandLineIcon, MousePointerClick as CursorArrowRaysIcon } from '@lucide/vue'
 import { emit as emitEvent } from '@tauri-apps/api/event'
+import { loadMouseStyle, saveMouseStyle, type MouseStyle } from '@/shared/mouseStyles'
 import MouseWindowPanel from './shortcuts/MouseWindowPanel.vue'
 import ShortcutWindowPanel, { type SavedCustomStyle } from './shortcuts/ShortcutWindowPanel.vue'
 import CustomStyleDialogs from './shortcuts/CustomStyleDialogs.vue'
@@ -138,7 +139,7 @@ const handleOverlayWindowChange = (event: Event) => {
 }
 
 const activeWindowTab = ref<'mouse' | 'shortcut'>('mouse')
-const mouseDisplayStyle = ref<'dark' | 'light'>('dark')
+const mouseDisplayStyle = ref<MouseStyle>(loadMouseStyle())
 const layoutAdjustmentMode = ref(false)
 
 const showSaveDialog = ref(false)
@@ -190,8 +191,17 @@ const keyDisplayStyles = computed(() => [
   { value: 'editorial' as KeyDisplayStyle, label: t('keys.styleEditorial') },
   { value: 'spotlight' as KeyDisplayStyle, label: t('keys.styleSpotlight') },
   { value: 'outline' as KeyDisplayStyle, label: t('keys.styleOutline') },
+  { value: 'mech' as KeyDisplayStyle, label: t('keys.styleMech') },
+  { value: 'rgb' as KeyDisplayStyle, label: t('keys.styleRgb') },
+  { value: 'crystal' as KeyDisplayStyle, label: t('keys.styleCrystal') },
+  { value: 'candy' as KeyDisplayStyle, label: t('keys.styleCandy') },
+  { value: 'metal' as KeyDisplayStyle, label: t('keys.styleMetal') },
+  { value: 'pixel' as KeyDisplayStyle, label: t('keys.stylePixel') },
   { value: 'keyboard-win' as KeyDisplayStyle, label: t('keys.styleKeyboardWin') },
   { value: 'keyboard-mac' as KeyDisplayStyle, label: t('keys.styleKeyboardMac') },
+  { value: 'keyboard-mech' as KeyDisplayStyle, label: t('keys.styleKeyboardMech') },
+  { value: 'keyboard-retro' as KeyDisplayStyle, label: t('keys.styleKeyboardRetro') },
+  { value: 'keyboard-rgb' as KeyDisplayStyle, label: t('keys.styleKeyboardRgb') },
   { value: 'custom' as KeyDisplayStyle, label: t('keys.styleCustom') },
   ...(settingsStore.customStyles || []).map(s => ({ value: s.id as KeyDisplayStyle, label: s.name })),
 ])
@@ -276,8 +286,9 @@ const selectStyle = async (style: KeyDisplayStyle) => {
   await emitEvent('style-changed', { style })
 }
 
-const selectMouseStyle = (style: 'dark' | 'light') => {
+const selectMouseStyle = (style: MouseStyle) => {
   mouseDisplayStyle.value = style
+  saveMouseStyle(style)
   void emitEvent('mouse-style-changed', { style })
 }
 

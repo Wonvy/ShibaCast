@@ -41,6 +41,8 @@
   background: rgba(242, 154, 56, 0.06);
 }
 
+.music-scroll { flex: 1; min-height: 0; padding: 10px; overflow-x: hidden; overflow-y: auto; }
+
 .navigation-preview {
   display: flex;
   flex-direction: column;
@@ -654,3 +656,4 @@
 .speed-card-header .micro-clear-btn:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.26);
 }
+.cursor-shape-grid { margin-bottom: 8px; }

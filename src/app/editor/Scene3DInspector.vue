@@ -161,6 +161,14 @@
           <button
             type="button"
             role="radio"
+            :aria-checked="scene.backdrop === 'wallpaper'"
+            :class="{ active: scene.backdrop === 'wallpaper' }"
+            :disabled="disabled"
+            @click="selectBackdropMode('wallpaper')"
+          >{{ t('editor.scene3dBackdropModeWallpaper') }}</button>
+          <button
+            type="button"
+            role="radio"
             :aria-checked="scene.backdrop === 'solid'"
             :class="{ active: scene.backdrop === 'solid' }"
             :disabled="disabled"
@@ -182,6 +190,28 @@
             :disabled="disabled"
             @click="selectBackdropMode('image')"
           >{{ t('editor.scene3dBackdropModeImage') }}</button>
+        </div>
+
+        <!-- 内置背景 -->
+        <div v-if="scene.backdrop === 'wallpaper'" class="wallpaper-picker">
+          <template v-for="group in wallpaperGroups" :key="group.label">
+            <span class="wallpaper-group">{{ t(group.label) }}</span>
+            <div class="wallpaper-grid" role="radiogroup" :aria-label="t(group.label)">
+              <button
+                v-for="item in group.items"
+                :key="item.id"
+                type="button"
+                role="radio"
+                class="wallpaper-tile"
+                :class="{ active: currentWallpaper === item.id }"
+                :aria-checked="currentWallpaper === item.id"
+                :aria-label="t(`editor.wallpaper.${item.id}`)"
+                :title="t(`editor.wallpaper.${item.id}`)"
+                :disabled="disabled"
+                @click="selectWallpaper(item.id)"
+              ><canvas :ref="el => drawWallpaperSwatch(el, item.id)" aria-hidden="true" /></button>
+            </div>
+          </template>
         </div>
 
         <!-- 自定义纯色 -->
@@ -260,6 +290,25 @@
               :disabled="disabled"
               @click="emit('clearBackdropImage')"
             >{{ t('editor.scene3dBgClearImage') }}</button>
+          </div>
+          <div class="wallpaper-picker">
+            <span class="wallpaper-group">{{ t('editor.systemWallpapers') }}</span>
+            <div v-if="systemWallpapers?.length" class="wallpaper-grid system" role="radiogroup" :aria-label="t('editor.systemWallpapers')">
+              <button
+                v-for="item in systemWallpapers"
+                :key="item.path"
+                type="button"
+                role="radio"
+                class="wallpaper-tile"
+                :class="{ active: backdropImagePath === item.path }"
+                :aria-checked="backdropImagePath === item.path"
+                :aria-label="item.name"
+                :title="item.current ? t('editor.currentWallpaper', { name: item.name }) : item.name"
+                :disabled="disabled"
+                @click="emit('pickSystemWallpaper', item.path)"
+              ><canvas :ref="el => drawWallpaperThumb(el, item.path)" aria-hidden="true" /></button>
+            </div>
+            <p v-else class="wallpaper-empty">{{ t(systemWallpapers ? 'editor.systemWallpapersNone' : 'editor.systemWallpapersLoading') }}</p>
           </div>
           <div class="clip-pair">
             <ParameterBar
@@ -650,11 +699,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { ImagePlus, RefreshCw } from '@lucide/vue'
 import { t } from '@/shared/i18n'
 import ParameterBar from '@/shared/components/ParameterBar.vue'
 import { FLAT_STAGE_POSE, tiltPercent, tiltTo } from '@/shared/editor/scene3d'
+import { WALLPAPERS, drawWallpaperSwatch, wallpaperInfo } from '@/shared/editor/wallpapers'
+import { drawWallpaperThumb, loadSystemWallpapers, systemWallpapers } from './systemWallpapers'
 import type {
   CanvasPresetId,
   CanvasSettings,
@@ -677,6 +728,7 @@ const props = defineProps<{
   /** 播放位置正在放大，角度被自动减弱 */
   softened?: boolean
   backdropImageName?: string
+  backdropImagePath?: string
   outroCard?: OutroCardSettings
   disabled: boolean
 }>()
@@ -694,6 +746,7 @@ const emit = defineEmits<{
   clipPreset: [preset: Exclude<Scene3DClipPreset, 'custom'>]
   removeClip: []
   pickBackdropImage: []
+  pickSystemWallpaper: [path: string]
   clearBackdropImage: []
   updateOutro: [patch: Partial<OutroCardSettings>]
 }>()
@@ -790,7 +843,12 @@ function selectWindowFrame(windowFrame: Scene3DWindowFrame) {
   emit('update', { windowFrame })
 }
 
-const isPresetBackdrop = computed(() => !['solid', 'gradient', 'image'].includes(props.scene.backdrop))
+const isPresetBackdrop = computed(() => !['solid', 'gradient', 'image', 'wallpaper'].includes(props.scene.backdrop))
+const wallpaperGroups = ([['editor.wallpaperGradients', 'gradient'], ['editor.wallpaperWaves', 'waves'], ['editor.wallpaperSilk', 'silk']] as const)
+  .map(([label, group]) => ({ label, items: WALLPAPERS.filter(item => item.group === group) }))
+const currentWallpaper = computed(() => wallpaperInfo(props.scene.wallpaper).id)
+// 用到“图片”背景时才去读系统壁纸文件夹
+watch(() => props.scene.backdrop === 'image', shown => { if (shown) void loadSystemWallpapers() }, { immediate: true })
 
 function buildStageBackdropPatch(patch: Partial<Scene3DSettings>): Partial<Scene3DSettings> {
   if (!props.scene.enabled) {
@@ -813,10 +871,19 @@ function selectBackdrop(backdrop: Scene3DBackdrop) {
   updateBackdropPatch({ backdrop })
 }
 
-function selectBackdropMode(mode: 'preset' | 'solid' | 'gradient' | 'image') {
+function selectWallpaper(wallpaper: string) {
+  emit('remember')
+  updateBackdropPatch({ backdrop: 'wallpaper', wallpaper })
+}
+
+function selectBackdropMode(mode: 'preset' | 'wallpaper' | 'solid' | 'gradient' | 'image') {
   emit('remember')
   if (mode === 'preset') {
     updateBackdropPatch({ backdrop: isPresetBackdrop.value ? props.scene.backdrop : 'obsidian' })
+    return
+  }
+  if (mode === 'wallpaper') {
+    updateBackdropPatch({ backdrop: 'wallpaper', wallpaper: currentWallpaper.value })
     return
   }
   if (mode === 'gradient') {
@@ -1344,6 +1411,56 @@ function updateStageOffset(axis: 'offsetX' | 'offsetY', value: number) {
 .backdrop-swatch.active {
   border-color: #f29a38;
   box-shadow: 0 0 0 2px rgba(242, 154, 56, 0.32);
+}
+.wallpaper-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.wallpaper-group {
+  font-size: 12px;
+  color: var(--ed-text-soft, #a4a7b5);
+}
+.wallpaper-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.wallpaper-grid.system {
+  max-height: 168px;
+  padding: 2px;
+  margin: -2px;
+  overflow-y: auto;
+}
+.wallpaper-tile {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: var(--ed-well, #0d0d12);
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.wallpaper-tile canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wallpaper-tile:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.wallpaper-tile.active {
+  border-color: #f29a38;
+  box-shadow: 0 0 0 2px rgba(242, 154, 56, 0.32);
+}
+.wallpaper-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ed-muted, #7d8090);
 }
 .backdrop-color-picker {
   width: 22px;
