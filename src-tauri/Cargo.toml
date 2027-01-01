@@ -1,6 +1,6 @@
 [package]
 name = "shibacast"
-version = "0.4.11"
+version = "0.4.12"
 description = "ShibaCast - Cross-platform teaching recording/live streaming assistant"
 authors = ["ShibaCast Team"]
 license = ""
