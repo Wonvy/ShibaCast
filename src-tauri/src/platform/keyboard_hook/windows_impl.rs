@@ -1,4 +1,5 @@
 use crate::platform::keyboard_hook::{KeyEvent, KeyboardHook};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -9,7 +10,7 @@ use std::time::Instant;
 #[cfg(target_os = "windows")]
 use windows::{
     Win32::Foundation::*, Win32::System::LibraryLoader::GetModuleHandleW,
-    Win32::UI::WindowsAndMessaging::*,
+    Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState, Win32::UI::WindowsAndMessaging::*,
 };
 
 // Recording, key overlays and shortcut listening share one OS hook. Each consumer
@@ -37,6 +38,75 @@ impl Subscribers {
         // this short lock through delivery also fences delivery against stop().
         self.senders
             .retain(|(_, sender)| sender.send(event.clone()).is_ok());
+    }
+}
+
+/// 系统从没承认按下过的键（例如被改键软件拦截了），多久没有新的按下就当作已经松开。
+/// 真的按着不放时，每几十毫秒就会有一次重复按下，不会等到这么久。
+const UNCONFIRMED_KEY_TIMEOUT: Duration = Duration::from_millis(1500);
+
+struct HeldKey {
+    vk: u32,
+    name: String,
+    /// 系统也报告过这个键按着
+    confirmed: bool,
+    last_down: Instant,
+}
+
+/// 监听到按下、还没监听到松开的键。锁屏（Win+L）、UAC 弹窗等会切到另一个桌面，
+/// 在那里松开的键监听不到，要主动和系统的实际状态核对，否则修饰键会一直算作按着。
+#[derive(Default)]
+struct HeldKeys(Vec<HeldKey>);
+
+impl HeldKeys {
+    fn track(&mut self, vk: u32, name: &str, is_down: bool, now: Instant) {
+        if !is_down {
+            self.0.retain(|key| key.vk != vk);
+        } else if let Some(key) = self.0.iter_mut().find(|key| key.vk == vk) {
+            key.last_down = now;
+        } else {
+            self.0.push(HeldKey { vk, name: name.to_string(), confirmed: false, last_down: now });
+        }
+    }
+
+    /// 取出其实已经松开的键，按按下的先后倒序：先松普通键，再松修饰键。
+    fn take_released(&mut self, now: Instant, is_down: impl Fn(u32) -> bool) -> Vec<String> {
+        let mut released = Vec::new();
+        self.0.retain_mut(|key| {
+            if is_down(key.vk) {
+                key.confirmed = true;
+                return true;
+            }
+            // 刚按下时系统状态还没更新，这时不能算松开
+            if !key.confirmed && now.saturating_duration_since(key.last_down) < UNCONFIRMED_KEY_TIMEOUT {
+                return true;
+            }
+            released.push(std::mem::take(&mut key.name));
+            false
+        });
+        released.reverse();
+        released
+    }
+}
+
+thread_local! {
+    // 系统在安装监听的那个线程上调用 hook_proc，所以它和消息循环共用这一份，不需要加锁
+    static HELD_KEYS: RefCell<HeldKeys> = RefCell::new(HeldKeys::default());
+}
+
+/// 补发没监听到的松开事件。
+fn release_lost_keys() {
+    let now = Instant::now();
+    let released = HELD_KEYS.with(|held| {
+        held.borrow_mut()
+            .take_released(now, |vk| unsafe { GetAsyncKeyState(vk as i32) } < 0)
+    });
+    if released.is_empty() {
+        return;
+    }
+    let mut listeners = SUBSCRIBERS.lock().unwrap_or_else(|e| e.into_inner());
+    for key in released {
+        listeners.broadcast(&KeyEvent { key, is_down: false, timestamp: now });
     }
 }
 
@@ -172,6 +242,7 @@ fn spawn_worker() -> Result<HookWorker, String> {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageA(&msg);
             } else {
+                release_lost_keys();
                 thread::sleep(Duration::from_millis(1));
             }
         }
@@ -267,13 +338,15 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             _ => format!("VK{}", vk_code),
         };
 
+        let timestamp = Instant::now();
+        HELD_KEYS.with(|held| held.borrow_mut().track(vk_code, &key_name, is_down, timestamp));
         SUBSCRIBERS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .broadcast(&KeyEvent {
                 key: key_name,
                 is_down,
-                timestamp: Instant::now(),
+                timestamp,
             });
     }
     // The hhk parameter is ignored for CallNextHookEx; no shared handle is needed.
@@ -316,6 +389,44 @@ mod tests {
         assert_eq!(overlay_rx.try_recv().unwrap().key, "A");
         listeners.remove(overlay);
         assert!(listeners.senders.is_empty());
+    }
+
+    #[test]
+    fn keys_released_on_the_lock_screen_are_reported_as_released() {
+        const WIN: u32 = 0x5B;
+        const L: u32 = 0x4C;
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut held = HeldKeys::default();
+        // 刚按下、系统状态还没更新：不能算松开
+        held.track(WIN, "MetaLeft", true, at(0));
+        assert!(held.take_released(at(1), |_| false).is_empty());
+        assert!(held.take_released(at(5), |vk| vk == WIN).is_empty());
+        held.track(L, "L", true, at(100));
+        assert!(held.take_released(at(105), |_| true).is_empty());
+        // 锁屏后两个键都松开了，但一直没有收到松开事件
+        assert_eq!(held.take_released(at(300), |_| false), ["L", "MetaLeft"]);
+        assert!(held.take_released(at(310), |_| false).is_empty());
+    }
+
+    #[test]
+    fn held_keys_stay_held_until_they_are_really_released() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut held = HeldKeys::default();
+        held.track(0xA2, "ControlLeft", true, at(0));
+        for ms in [10, 2_000, 60_000] {
+            assert!(held.take_released(at(ms), |_| true).is_empty());
+        }
+        // 正常松开后不再补发
+        held.track(0xA2, "ControlLeft", false, at(60_001));
+        assert!(held.take_released(at(60_002), |_| false).is_empty());
+        // 被改键软件拦截的键：系统从不承认按下，靠重复按下判断是否还按着
+        for ms in (0..5_000).step_by(500) {
+            held.track(0x14, "CapsLock", true, at(ms));
+            assert!(held.take_released(at(ms + 400), |_| false).is_empty());
+        }
+        assert_eq!(held.take_released(at(6_100), |_| false), ["CapsLock"]);
     }
 
     #[test]

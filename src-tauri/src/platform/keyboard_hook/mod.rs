@@ -40,6 +40,12 @@ impl ChordDetector {
         }
     }
 
+    /// 重新开始监听时调用：上次停止时还按着的键，松开事件已经收不到了。
+    pub fn reset(&mut self) {
+        self.pressed_keys.clear();
+        self.last_event_time = None;
+    }
+
     pub fn process_event(
         &mut self,
         event: KeyEvent,
@@ -101,6 +107,25 @@ impl ChordDetector {
         
         self.last_event_time = Some(event.timestamp);
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(detector: &mut ChordDetector, key: &str) -> TimelineEvent {
+        let event = KeyEvent { key: key.into(), is_down: true, timestamp: Instant::now() };
+        detector.process_event(event, 0.0).remove(0)
+    }
+
+    #[test]
+    fn restarting_forgets_keys_held_when_listening_stopped() {
+        let mut detector = ChordDetector::new(120);
+        press(&mut detector, "ControlLeft");
+        assert!(matches!(press(&mut detector, "C"), TimelineEvent::Chord { .. }));
+        detector.reset();
+        assert!(matches!(press(&mut detector, "A"), TimelineEvent::KeyDown { .. }));
     }
 }
 

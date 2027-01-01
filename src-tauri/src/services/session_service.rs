@@ -54,6 +54,7 @@ impl SessionService {
         }
 
         // 启动键盘监听
+        self.chord_detector.lock().unwrap().reset();
         let mut hook = create_keyboard_hook();
         hook.start()?;
         *self.keyboard_hook.lock().unwrap() = Some(hook);
