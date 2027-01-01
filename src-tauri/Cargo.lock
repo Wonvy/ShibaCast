@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "shibacast"
-version = "0.4.12"
+version = "0.4.13"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
