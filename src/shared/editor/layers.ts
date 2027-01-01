@@ -248,6 +248,30 @@ function drawTilted(ctx: CanvasRenderingContext2D, clip: AnnotationClip, env: La
   return bounds
 }
 
+/** 按宽度自动换行：英文等在空格处断开，中文可以在任意字之间断开；句末标点不会单独跑到下一行开头。 */
+export function wrapText(ctx: Pick<CanvasRenderingContext2D, 'measureText'>, text: string, maxWidth: number): string[] {
+  return text.split('\n').flatMap(paragraph => {
+    if (ctx.measureText(paragraph).width <= maxWidth) return [paragraph]
+    const pieces = paragraph.match(/\s+|[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef][、。，．！？：；）」』】》〉”’…!?,.:;)]*|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+/g) ?? [paragraph]
+    const lines: string[] = []
+    let line = ''
+    const fits = (value: string) => ctx.measureText(value).width <= maxWidth
+    for (const piece of pieces) {
+      if (!line.trim() || fits((line + piece).trimEnd())) line += piece
+      else { lines.push(line.trim()); line = piece.trimStart() }
+      // 一个词本身就比一行还宽（比如很长的网址）：只能从中间断开
+      while (!fits(line.trimEnd()) && [...line].length > 1) {
+        const chars = [...line]
+        let count = chars.length - 1
+        while (count > 1 && !fits(chars.slice(0, count).join(''))) count--
+        lines.push(chars.slice(0, count).join('').trim()); line = chars.slice(count).join('')
+      }
+    }
+    if (line.trim()) lines.push(line.trim())
+    return lines.length ? lines : ['']
+  })
+}
+
 /**
  * 画一个图层片段，返回它在画面上占的范围。`measureOnly` 为 true 时只计算范围不画。
  * 画不出来的（没有锚点的路径等）返回 null。
@@ -266,7 +290,7 @@ export function drawLayerClip(ctx: CanvasRenderingContext2D, clip: AnnotationCli
   if (kind === 'text') {
     const style = clip.style, size = clip.fontSize * unit
     ctx.save(); ctx.font = textFont(clip, size); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    const lines = clip.text.split('\n'), lineHeight = size * 1.3
+    const lines = clip.maxWidth ? wrapText(ctx, clip.text, clip.maxWidth * env.width) : clip.text.split('\n'), lineHeight = size * 1.3
     const textWidth = Math.max(1, ...lines.map(line => ctx.measureText(line).width))
     const padding = style?.background ? (style.backgroundPadding ?? 14) * unit : 0
     const stroke = (style?.strokeWidth ?? 0) * unit

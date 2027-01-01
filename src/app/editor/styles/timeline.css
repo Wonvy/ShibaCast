@@ -588,6 +588,16 @@
   white-space: nowrap;
 }
 
+.sound-bar { pointer-events: auto; bottom: auto; height: 28px; min-width: 8px; box-sizing: border-box; background: rgba(122, 167, 255, 0.16); border-color: rgba(122, 167, 255, 0.36); color: #dbe6ff; cursor: grab; touch-action: none; }
+.sound-bar:active { cursor: grabbing; }
+.sound-bar.chosen { border-color: #a9c5ff; box-shadow: 0 0 0 1px #a9c5ff; }
+.sound-bar.muted { opacity: 0.45; }
+.sound-bar span { pointer-events: none; }
+.sound-edge { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.sound-edge.left { left: 0; }
+.sound-edge.right { right: 0; }
+.sound-edge:hover, .sound-bar.chosen .sound-edge { background: rgba(169, 197, 255, 0.55); }
+
 .footage { min-height: 40px; }
 .timeline .footage .filmstrip {
   position: absolute;

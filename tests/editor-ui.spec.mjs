@@ -73,7 +73,7 @@ async function launchEditor(page, audioTrackCount = 2) {
       convertFileSrc: filePath =>
         typeof filePath === 'string' && /^(data:|blob:|https?:)/i.test(filePath)
           ? filePath
-          : `${location.origin}/__editor_fixture.mp4`,
+          : `${location.origin}/${/\.(srt|vtt|ass)$/.test(filePath) ? '__captions.srt' : '__editor_fixture.mp4'}`,
       transformCallback: () => nextCallback++,
       unregisterCallback() {},
       async invoke(command, args = {}, options = {}) {
@@ -83,9 +83,11 @@ async function launchEditor(page, audioTrackCount = 2) {
           mouseEvents: copy(mouseEvents), keyboardEvents: copy(keyboardEvents), capture: { platform: 'windows', width, height, fps: 30, cursorBaked: false, audioTracks: [{ label: 'system' }, { label: 'microphone' }].slice(0, audioTrackCount) }, audioTracks: audioTrackCount }
         if (command === 'plugin:dialog|open') {
           if (mock.pickedImage && args.options?.filters?.[0]?.extensions?.includes('png')) return mock.pickedImage
+          if (args.options?.filters?.[0]?.extensions?.includes('srt')) return 'C:\\subs\\demo.srt'
           return args.options.title.includes('工程') ? mock.projectPath : sourcePath
         }
         if (command === 'plugin:dialog|save') return args.options.title.includes('导出') ? mock.outputPath : mock.projectPath
+        if (command === 'save_text_file') { mock.savedText = args.content; return null }
         if (command === 'load_editor_project') {
           if (!projects[args.path]) throw new Error('尚无保存工程')
           return copy(projects[args.path])
@@ -1330,7 +1332,7 @@ test('layer text is edited in place; pen anchors get handles; clips copy, paste,
 
 test('background music: add, adjust, shown on the timeline, sent with the export, removed and undone', async ({ page }) => {
   const errors = await launchEditor(page)
-  await page.getByRole('tab', { name: '音乐', exact: true }).click()
+  await page.getByRole('tab', { name: '声音', exact: true }).click()
   const panel = page.locator('.music-panel')
   await panel.getByRole('button', { name: '导入自己的音乐', exact: true }).click()
   await expect(panel.locator('.music-card')).toBeVisible()
@@ -1362,7 +1364,7 @@ test('background music: add, adjust, shown on the timeline, sent with the export
   expect(heard.volume).toBeGreaterThanOrEqual(0); expect(heard.volume).toBeLessThanOrEqual(0.8); expect(heard.rate).toBe(1)
 
   await page.getByRole('button', { name: '导出 MP4', exact: true }).click()
-  await expect(page.getByText('有背景音乐时，所有声音会混成一条音轨。')).toBeVisible()
+  await expect(page.getByText('有背景音乐或声音片段时，所有声音会混成一条音轨。')).toBeVisible()
   await page.getByRole('button', { name: '选择位置并导出', exact: true }).click()
   await expect(page.getByText(/导出完成：/)).toBeVisible({ timeout: 60000 })
   const request = await page.evaluate(() => window.__editorMock.exportRequest)
@@ -1381,7 +1383,7 @@ test('background music: add, adjust, shown on the timeline, sent with the export
 
 test('built-in music: pick a category, preview, use, see the waveform, and rebuild a missing file', async ({ page }, testInfo) => {
   const errors = await launchEditor(page)
-  await page.getByRole('tab', { name: '音乐', exact: true }).click()
+  await page.getByRole('tab', { name: '声音', exact: true }).click()
   const panel = page.locator('.music-panel'), drawn = locator => locator.evaluate(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (d.length / 4) })
   await panel.getByRole('radio', { name: '科技', exact: true }).click()
   await expect(panel.locator('.music-list li')).toHaveCount(3)
@@ -1817,5 +1819,111 @@ test('shapes and images on the tilted 3D stage match the drawn area and follow t
   await drag(box.se, wider)
   await expect.poll(async () => (await corner('se')).x - box.se.x).toBeGreaterThan(20)
   near(await corner('se'), wider, 6)
+  expect(errors).toEqual([])
+})
+
+test('captions: import, edit text and time, restyle, shift, split, undo, and export with the video and as SRT', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  const srt = '1\n00:00:00,500 --> 00:00:01,500\n第一句字幕\n\n2\n00:00:02,000 --> 00:00:03,000\n这是一句特别长的字幕用来检查自动换行会不会超出画面的左右两边所以要写得长一点再长一点\n\n3\n00:01:00,000 --> 00:01:02,000\n超出视频长度\n'
+  await page.route('**/__captions.srt', route => route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: srt }))
+  await page.getByRole('tab', { name: '字幕', exact: true }).click()
+  const panel = page.locator('.subtitle-panel'), cues = panel.locator('.cue-list li')
+  await panel.getByRole('button', { name: '导入字幕' }).click()
+  await expect(cues).toHaveCount(2)
+  await expect(page.getByText(/已导入 2 条字幕；1 条超出/)).toBeVisible()
+  const captions = async () => (await saveSnapshot(page)).overlayTracks?.find(track => track.subtitle)?.clips.sort((a, b) => a.start - b.start)
+  expect((await captions()).map(cue => [cue.start, cue.end])).toEqual([[0.5, 1.5], [2, 3]])
+
+  // 改文字和时间；写错的时间恢复原样
+  await cues.first().getByRole('textbox', { name: '字幕文字' }).fill('改过的字幕')
+  const end = cues.first().getByRole('textbox', { name: '结束时间' })
+  await end.fill('1.8'); await end.press('Enter'); await expect(end).toHaveValue('0:01.800')
+  await end.fill('乱写'); await end.press('Enter'); await expect(end).toHaveValue('0:01.800')
+  let saved = await captions()
+  expect(saved[0]).toMatchObject({ text: '改过的字幕', start: 0.5, end: 1.8, space: 'screen', y: 0.8 })
+
+  // 样式对全部生效
+  await panel.getByRole('spinbutton', { name: '字幕字号' }).fill('56')
+  await panel.getByRole('checkbox', { name: '文字底板' }).click()
+  saved = await captions()
+  expect(saved.map(cue => cue.fontSize)).toEqual([56, 56]); expect(saved.every(cue => !cue.style.background && cue.style.shadowColor)).toBe(true)
+  await panel.getByRole('checkbox', { name: '文字底板' }).click()
+  await seekRuler(page, 2.5)
+  await expect(cues.nth(1)).toHaveClass(/current/)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: testInfo.outputPath('captions.png') })
+
+  await panel.getByRole('button', { name: '全部推迟 0.5 秒' }).click()
+  expect((await captions()).map(cue => +cue.start.toFixed(3))).toEqual([1, 2.5])
+  await panel.getByRole('button', { name: '全部提前 0.5 秒' }).click()
+  await seekRuler(page, 2.5)
+  await cues.nth(1).getByRole('button', { name: '从播放头处分成两条' }).click()
+  await expect(cues).toHaveCount(3)
+  await cues.nth(1).getByRole('button', { name: '和下一条合并' }).click()
+  await expect(cues).toHaveCount(2)
+  // 新加的普通文字不会混进字幕轨
+  await page.getByRole('tab', { name: '花字', exact: true }).click()
+  await page.locator('.navigation-panel .media-panel button, .navigation-panel [data-preset]').first().click()
+  expect(await captions()).toHaveLength(2)
+  await page.getByRole('tab', { name: '字幕', exact: true }).click()
+
+  await panel.getByRole('button', { name: '导出 SRT' }).click()
+  await expect.poll(() => page.evaluate(() => window.__editorMock.savedText)).toContain('00:00:00,500 --> 00:00:01,800\n改过的字幕')
+  await panel.getByRole('button', { name: '全部清除' }).click()
+  await expect(cues).toHaveCount(0)
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(cues).toHaveCount(2)
+  expect(errors).toEqual([])
+})
+
+test('sound clips: import at the playhead, drag, trim, adjust, split, play, export, delete and undo', async ({ page }, testInfo) => {
+  const errors = await launchEditor(page)
+  await page.getByRole('tab', { name: '声音', exact: true }).click()
+  await seekRuler(page, 1)
+  const panel = page.locator('.sound-panel'), bars = page.locator('.sound-lane .sound-bar')
+  await panel.getByRole('button', { name: '导入声音', exact: true }).click()
+  await expect(bars).toHaveCount(1)
+  const sounds = async () => (await saveSnapshot(page)).sounds
+  let [sound] = await sounds()
+  expect(sound.start).toBeCloseTo(1, 1); expect(sound.length).toBeCloseTo(duration, 1)
+  const lane = await page.locator('.sound-lane .track-content').boundingBox(), perSecond = lane.width / duration
+  await expect(bars.first()).toBeInViewport()
+  const drag = async (x, dx) => { const box = await bars.first().boundingBox(); await page.mouse.move(x(box), box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(x(box) + dx, box.y + box.height / 2, { steps: 5 }); await page.mouse.up() }
+  // 裁短结尾、移动、裁掉开头
+  await drag(box => box.x + box.width - 3, -perSecond * 2)
+  ;[sound] = await sounds(); expect(sound.length).toBeCloseTo(2, 1)
+  await drag(box => box.x + box.width / 2, perSecond)
+  ;[sound] = await sounds(); expect(sound.start).toBeCloseTo(2, 1); expect(sound.length).toBeCloseTo(2, 1)
+  await drag(box => box.x + 3, perSecond * 0.5)
+  ;[sound] = await sounds(); expect(sound.start).toBeCloseTo(2.5, 1); expect(sound.offset).toBeCloseTo(0.5, 1); expect(sound.length).toBeCloseTo(1.5, 1)
+  await panel.getByRole('spinbutton', { name: '声音音量' }).fill('60')
+  await panel.getByRole('spinbutton', { name: '声音淡入时长' }).fill('0.5')
+  ;[sound] = await sounds(); expect(sound).toMatchObject({ volume: 0.6, fadeIn: 0.5 })
+  await page.screenshot({ path: testInfo.outputPath('sounds.png') })
+
+  // 播放到声音的位置才响
+  await page.evaluate(() => { window.__plays = []; const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { if (this.tagName === 'AUDIO') window.__plays.push([this.currentTime, this.volume]); return play.call(this) } })
+  await seekRuler(page, 2)
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.__plays.length)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: '暂停', exact: true }).click()
+  const [at, volume] = await page.evaluate(() => window.__plays[0])
+  expect(at).toBeGreaterThan(0.4); expect(volume).toBeLessThanOrEqual(0.6)
+
+  await seekRuler(page, 3)
+  await panel.getByRole('button', { name: '从播放头处切开' }).click()
+  await expect(bars).toHaveCount(2)
+  const parts = await sounds(); expect(parts.reduce((sum, part) => sum + part.length, 0)).toBeCloseTo(1.5, 1)
+  // 选中后按删除键，可以撤销
+  await bars.nth(1).click(); await page.keyboard.press('Delete'); await expect(bars).toHaveCount(1)
+  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(bars).toHaveCount(2)
+
+  await page.getByRole('button', { name: '导出 MP4', exact: true }).click()
+  await page.getByRole('button', { name: '选择位置并导出', exact: true }).click()
+  await expect(page.getByText(/导出完成：/)).toBeVisible({ timeout: 60000 })
+  const request = await page.evaluate(() => window.__editorMock.exportRequest)
+  expect(request.sounds).toHaveLength(2)
+  expect(request.sounds[0].at).toBeCloseTo(2.5, 1); expect(request.sounds[0]).toMatchObject({ volume: 0.6, fadeIn: 0.5 })
+  expect(request.sounds[1].offset).toBeGreaterThan(request.sounds[0].offset)
   expect(errors).toEqual([])
 })

@@ -39,8 +39,9 @@
           <div class="left-tabs" role="tablist" :aria-label="t('media.tabs')">
             <button v-for="item in leftTabs" :key="item.id" type="button" role="tab" :aria-selected="leftTab === item.id" :class="{ active: leftTab === item.id }" @click="leftTab = item.id">{{ t(item.label) }}</button>
           </div>
-          <MediaPanel v-if="leftTab !== 'navigator' && leftTab !== 'music'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" />
-          <div v-else-if="leftTab === 'music'" class="music-scroll"><MusicPanel :music="project.music" :disabled="exporting" :playing="playing" :adding="addingMusic" @remember="remember" @music="updateMusic" @remove-music="removeMusic" @import-music="importMusic" @use-track="useLibraryTrack" @preview="video?.pause()" @failed="name => notify(t('media.trackFailed', { name }), true)" /></div>
+          <MediaPanel v-if="leftTab !== 'navigator' && leftTab !== 'music' && leftTab !== 'subtitle'" :tab="leftTab" :assets="project.assets ?? []" :source-name="project.name" :disabled="exporting" @add="addPreset" @add-asset="addAsset" @remove-asset="removeAsset" @import="importImages" />
+          <div v-else-if="leftTab === 'subtitle'" class="music-scroll"><SubtitlePanel :cues="subtitles.cues.value" :current="subtitles.currentCue.value" :disabled="exporting" :locked="!!subtitles.track.value?.locked" :edited="timelineEdited" @import="subtitles.importSubtitles" @add="subtitles.addCue" @export="subtitles.exportSubtitles" @clear="clearSubtitles" @remember="remember" @look="subtitles.setLook" @shift="subtitles.shiftAll" @go="goToCue" @text="subtitles.setText" @time="subtitles.setTime" @split="subtitles.splitCue" @merge="subtitles.mergeNext" @remove="subtitles.removeCue" /></div>
+          <div v-else-if="leftTab === 'music'" class="music-scroll"><SoundPanel :sounds="sounds" :selected="selectedSound" :disabled="exporting" :total="duration" @import="addSounds" @select="selectSound($event, true)" @remember="remember" @update="updateSound" @split="splitSound" @remove="removeSound" /><MusicPanel :music="project.music" :disabled="exporting" :playing="playing" :adding="addingMusic" @remember="remember" @music="updateMusic" @remove-music="removeMusic" @import-music="importMusic" @use-track="useLibraryTrack" @preview="video?.pause()" @failed="name => notify(t('media.trackFailed', { name }), true)" /></div>
           <div v-show="leftTab === 'navigator'" class="navigation-preview" :style="{ height: `${navigationOverviewHeight}px` }">
             <div class="overview" :aria-label="t('editor.fullFrameNavigator')" :title="t('editor.theFrameShowsTheVisible')"><canvas ref="overviewCanvas" :aria-label="t('editor.theFrameShowsTheZoomed')" /></div>
             <div class="navigation-details"><div class="navigation-view"><span>{{ t('editor.currentView') }}</span><output>{{ overviewZoom.toFixed(2) }}×</output></div><div class="navigation-source"><span>{{ t('editor.size2') }}</span><output>{{ canvasDims.width }} × {{ canvasDims.height }}</output></div></div>
@@ -548,6 +549,17 @@
               </div>
             </div>
 
+            <div v-if="sounds.length" class="track audio sound-lane" data-track="sounds" :style="{ height: `${soundRows * 32 + 4}px` }">
+              <div class="track-label"><AudioLines :size="13" /><span>{{ t('sound.track') }}</span></div>
+              <div class="track-content" @pointerdown="scrub">
+                <div v-for="item in soundLayout" :key="item.sound.id" class="music-bar sound-bar" role="button" tabindex="0" :class="{ chosen: selectedSoundId === item.sound.id, muted: item.sound.muted }" :style="{ left: `${item.start / duration * 100}%`, width: `${(item.end - item.start) / duration * 100}%`, top: `${item.row * 32 + 2}px` }" :title="item.sound.name" :aria-label="item.sound.name" @pointerdown.stop="selectSound(item.sound.id); dragSound($event, item.sound.id, 'move', timelineWidth / duration)" @keydown.enter.stop.prevent="selectSound(item.sound.id)">
+                  <WaveformCanvas v-if="item.levels" :levels="item.levels" color="rgba(122, 167, 255, 0.6)" /><span>{{ item.sound.name }}</span>
+                  <i class="sound-edge left" @pointerdown.stop="selectSound(item.sound.id); dragSound($event, item.sound.id, 'start', timelineWidth / duration)" /><i class="sound-edge right" @pointerdown.stop="selectSound(item.sound.id); dragSound($event, item.sound.id, 'end', timelineWidth / duration)" />
+                </div>
+                <div class="playhead" :style="playheadStyle" />
+              </div>
+            </div>
+
             <div v-if="project.music" class="track audio music-lane" data-track="music" :style="{ height: `${trackHeight('audio-music')}px` }">
               <div class="track-label"><Music :size="13" /><span>{{ t('editor.music') }}</span></div>
               <div class="track-content"><div class="music-bar" :style="musicBarStyle" :title="project.music.name"><WaveformCanvas v-if="timelineLevels" :levels="timelineLevels" /><span>{{ project.music.name }}</span></div><div class="playhead" :style="playheadStyle" /></div>
@@ -661,7 +673,7 @@
       <h2>{{ exporting ? t('editor.exporting') : t('editor.exportTitle') }}</h2>
       <template v-if="exporting"><progress :value="exportProgress" max="1" /><p>{{ Math.floor(exportProgress * 100) }}% {{ exportProgress >= 1 ? t(exportFormat === 'gif' ? 'editor.convertingToGif' : 'editor.finishingEncodingAndAudio') : t('editor.renderingFrames') }}<template v-if="exportProgress < 1"> · {{ exportTimeLeft }}</template></p><p class="muted">{{ t('editor.theExportIncludesTheCurrent') }}</p><div class="header-actions"><button @click="abortExport">{{ t('editor.cancelExport') }}</button></div></template>
       <template v-else><div class="export-presets" role="group" :aria-label="t('editor.exportPresets')"><button v-for="preset in exportPresets" :key="preset.id" type="button" :class="{ active: activePreset === preset.id }" @click="applyExportPreset(preset)"><strong>{{ t(preset.label) }}</strong><small>{{ preset.resolution === 'source' ? t('editor.sourceSize') : preset.resolution + 'p' }} · {{ preset.fps }} fps</small></button></div>
-      <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p v-if="project?.music && exportFormat !== 'gif' && exportAudio !== 'none'" class="muted">{{ t('editor.musicMixNote') }}</p><p class="muted">{{ t('editor.exportCanvasNote', { width: exportOutputDims.width, height: exportOutputDims.height }) }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
+      <label><span class="parameter-label">{{ t('editor.exportFormat') }}</span><select v-model="exportFormat"><option value="mp4">{{ t('editor.formatMp4') }}</option><option value="gif">{{ t('editor.formatGif') }}</option></select></label><label><span class="parameter-label">{{ t('editor.resolution') }}</span><select v-model="exportResolution"><option v-if="exportFormat === 'mp4'" value="source">{{ t('editor.sourceSize') }}</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><template v-if="exportFormat === 'mp4'"><option value="1440">2K · 1440p</option><option value="2160">4K · 2160p</option></template></select></label><label><span class="parameter-label">{{ t('editor.frameRate') }}</span><select v-model.number="exportFps"><option v-for="rate in exportFormat === 'gif' ? [10, 15, 20] : [24, 30, 60]" :key="rate" :value="rate">{{ rate }} fps</option></select></label><p v-if="exportFormat === 'gif'" class="muted">{{ t('editor.gifHint') }}</p><label v-else><span class="parameter-label">{{ t('editor.audio') }}</span><select v-model="exportAudio"><option value="mix">{{ t('editor.mixSystemAudioAndMicrophone') }}</option><option value="separate">{{ t('editor.keepSeparateTracks') }}</option><option value="none">{{ t('editor.noAudio') }}</option></select></label><p v-if="(project?.music || project?.sounds?.length) && exportFormat !== 'gif' && exportAudio !== 'none'" class="muted">{{ t('editor.musicMixNote') }}</p><p class="muted">{{ t('editor.exportCanvasNote', { width: exportOutputDims.width, height: exportOutputDims.height }) }}</p><div class="header-actions"><button @click="exportDialog = false">{{ t('editor.cancel') }}</button><button class="primary" @click="runExport">{{ t('editor.chooseLocationAndExport') }}</button></div></template>
     </div></div>
   </section>
 </template>
@@ -688,6 +700,10 @@ import { useTrimCutsSnap } from '../editor/trimCutsSnap'
 import { useLayerEditing, isShapeTool, layerLabel, type ShapeTool } from '../editor/layerEditing'
 import { saveCustomPreset } from '../editor/presets'
 import { useBackgroundMusic } from '../editor/backgroundMusic'
+import { useSoundClips } from '../editor/soundClips'
+import { useSubtitleTrack } from '../editor/subtitleTrack'
+import SoundPanel from '../editor/SoundPanel.vue'
+import SubtitlePanel from '../editor/SubtitlePanel.vue'
 import MediaPanel from '../editor/MediaPanel.vue'
 import MusicPanel from '../editor/MusicPanel.vue'
 import WaveformCanvas from '../editor/WaveformCanvas.vue'
@@ -1433,9 +1449,9 @@ function updateMotionPatchLive(patch: AnimationPatch) {
   } catch (error) { notify(String(error), true) }
 }
 // 左侧面板的标签：导航（原来的全景和选中信息）和媒体栏的五页
-type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets' | 'music'
+type LeftTab = 'navigator' | 'text' | 'shape' | 'mark' | 'assets' | 'subtitle' | 'music'
 const leftTabs: { id: LeftTab; label: string }[] = [
-  { id: 'navigator', label: 'media.tabNavigator' }, { id: 'text', label: 'media.tabText' }, { id: 'shape', label: 'media.tabShape' }, { id: 'mark', label: 'media.tabMark' }, { id: 'assets', label: 'media.tabAssets' }, { id: 'music', label: 'media.tabMusic' },
+  { id: 'navigator', label: 'media.tabNavigator' }, { id: 'text', label: 'media.tabText' }, { id: 'shape', label: 'media.tabShape' }, { id: 'mark', label: 'media.tabMark' }, { id: 'assets', label: 'media.tabAssets' }, { id: 'subtitle', label: 'subtitle.tab' }, { id: 'music', label: 'media.tabMusic' },
 ]
 const leftTab = ref<LeftTab>('navigator')
 watch(leftTab, () => nextTick(paint))
@@ -2075,7 +2091,7 @@ function deleteTrack(id: string | undefined) {
 /** 新的文字片段放进哪个列表：当前轨道（存在且没锁定）或内置“文字”轨道。 */
 function annotationTarget(trackId: string | null = activeTrackId.value): AnnotationClip[] {
   const track = overlayTrack(trackId)
-  return track && !track.locked ? track.clips : project.value!.annotations
+  return track && !track.locked && !track.subtitle ? track.clips : project.value!.annotations
 }
 /**
  * 给一段新片段找地方：当前轨道在这段时间是空的就放进去；否则从下到上找一条空着的图层轨道；都占着就新建一条。
@@ -2086,7 +2102,7 @@ function freeAnnotationTarget(start: number, end: number): AnnotationClip[] {
   const free = (clips: AnnotationClip[]) => !clips.some(clip => clip.start < end && start < clip.end)
   const preferred = annotationTarget()
   if (free(preferred)) return preferred
-  const available = (p.overlayTracks ?? []).find(track => !track.locked && free(track.clips))
+  const available = (p.overlayTracks ?? []).find(track => !track.locked && !track.subtitle && free(track.clips))
   if (available) { activeTrackId.value = available.id; return available.clips }
   if ((p.overlayTracks?.length ?? 0) >= MAX_OVERLAY_TRACKS) return preferred
   const tracks = (p.overlayTracks ??= [])
@@ -2133,6 +2149,7 @@ function addTextToTrack(trackId: string | undefined) {
   const p = project.value
   trackMenu.value = null
   if (!p || exporting.value || overlayTrack(trackId)?.locked) return
+  if (overlayTrack(trackId)?.subtitle) { video.value?.pause(); subtitles.addCue(); return }
   video.value?.pause(); remember()
   const start = Math.min(time.value, duration.value - 0.01)
   const clip: AnnotationClip = { id: makeId(), start, end: Math.min(duration.value, start + 3), x: 0.5, y: 0.5, text: t('editor.typeYourCaptionHere'), color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true }
@@ -2159,6 +2176,38 @@ const { addPreset, setSpace, layerBox, layerQuad, textEditStyle, updateLayerBox,
 })
 // 背景音乐：导入、预览时跟着播放、导出参数（逻辑在 ../editor/backgroundMusic.ts）
 const { useLibraryTrack, addingMusic, prepareMusic, musicSpan, timelineLevels, importMusic, updateMusic, removeMusic, musicForExport } = useBackgroundMusic({ project, time, playing, playbackRate, exporting, segments, remember: () => remember(), notify: (text, error) => notify(text, error), t })
+// 字幕和声音片段（逻辑在 ../editor/subtitleTrack.ts、../editor/soundClips.ts）
+const activeSpeedClips = () => project.value?.trackVisibility?.speed === false ? [] : (project.value?.speedClips ?? [])
+/** 剪过或变过速：成片里的时间和原始录屏对不上 */
+const timelineEdited = computed(() => hasRemoved.value || activeSpeedClips().some(clip => clip.enabled && Math.abs(clip.speed - 1) > 1e-4))
+const subtitles = useSubtitleTrack({ project, time, duration, exporting, segments, speeds: activeSpeedClips, select: id => selectLayer(id), seek: value => { video.value?.pause(); seek(value) }, remember: () => remember(), paint: () => paint(), notify: (text, error) => notify(text, error), t })
+function goToCue(id: string) {
+  const cue = subtitles.cues.value.find(item => item.id === id)
+  if (!cue || exporting.value) return
+  selectedSoundId.value = null
+  if (time.value < cue.start || time.value >= cue.end) { video.value?.pause(); seek(Math.min(cue.end, cue.start + 0.01)) }
+  if (!subtitles.track.value?.locked) selectLayer(id)
+}
+function clearSubtitles() { clearSelection(); activeTrackId.value = null; subtitles.clearCues() }
+const selectedSoundId = ref<string | null>(null)
+const { sounds, selectedSound, soundLayout, soundRows, importSounds, updateSound, removeSound, splitSound, dragSound, soundsForExport } = useSoundClips({
+  project, time, duration, playing, playbackRate, exporting, segments, speeds: activeSpeedClips,
+  outro: () => project.value?.outroCard?.enabled ? Math.max(0, project.value.outroCard.duration) : 0,
+  selected: selectedSoundId, remember: () => remember(), notify: (text, error) => notify(text, error), t,
+  startPointerOperation: (move, onFinish) => startPointerOperation(move, onFinish),
+})
+/** reveal：从左侧面板选的，把时间轴滚到能看见它的地方；在时间轴上点的不滚，免得拖动时跳走 */
+function selectSound(id: string, reveal = false) {
+  clearSelection(); selectedSoundId.value = id; leftTab.value = 'music'
+  if (reveal) nextTick(() => document.querySelector('.sound-bar.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+}
+async function addSounds() {
+  const before = sounds.value.length
+  await importSounds()
+  if (sounds.value.length > before && selectedSoundId.value) selectSound(selectedSoundId.value, true)
+}
+// 声音和画面上的片段同一时间只选中一边，删除键才知道该删哪个
+watch(selectedItems, items => { if (items.length) selectedSoundId.value = null })
 /** 时间轴上音乐条的位置：从成片开头铺到音乐结束的地方 */
 const musicBarStyle = computed(() => {
   const span = musicSpan.value
@@ -3005,6 +3054,7 @@ async function runExport() {
         ...(timedAudio ? { audioTimedSegments: timedAudio } : {}),
         audioVolumes: audioVolumes(audioTracks.value.length, p.audio),
         music: gif ? undefined : musicForExport(),
+        ...(!gif && exportAudio.value !== 'none' && sounds.value.length ? { sounds: soundsForExport() } : {}),
         ...(sfxWavBase64 ? { sfxWavBase64 } : {}),
       },
       segments.value,
@@ -3046,7 +3096,7 @@ function onKeydown(e: KeyboardEvent) {
   else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomPreviewViewport(viewZoom.value / 1.2) }
   else if (e.key === '0') { e.preventDefault(); resetViewZoom() }
   else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection() }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (selectedSoundId.value) removeSound(selectedSoundId.value); else deleteSelection() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') { e.preventDefault(); setTool('select'); stageDragMode.value = 'orbit' }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); setTool('select'); stageDragMode.value = stageDragMode.value === 'move' ? 'orbit' : 'move' }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); setTool(tool.value === 'zoom' ? 'select' : 'zoom') }

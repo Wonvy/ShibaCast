@@ -324,6 +324,13 @@ export interface ProjectMusic { path: string; name: string; duration: number; vo
   library?: string }
 
 /**
+ * 声音片段：配音、提示音等。start 是开始播放的时刻（源视频的时间，跟着画面走）；
+ * 开始之后按成片的时间连续播放 length 秒，从文件的第 offset 秒放起。
+ */
+export interface SoundClip { id: string; path: string; name: string; duration: number; start: number; offset: number; length: number; volume: number; fadeIn: number; fadeOut: number; muted?: boolean }
+export const MAX_SOUND_CLIPS = 64
+
+/**
  * 图层片段。历史原因叫 AnnotationClip：最早只有文字标注，现在还包括形状、钢笔路径和图片。
  * x / y 是片段中心的位置。
  */
@@ -358,6 +365,9 @@ export interface AnnotationClip extends Point {
   // ---- 图片 ----
   /** 素材 id，见 EditorProject.assets */
   asset?: string
+  // ---- 字幕 ----
+  /** 文字最宽占画面宽度的多少（0 ~ 1），超过就自动换行；没有时不换行 */
+  maxWidth?: number
 }
 /**
  * 用户添加的图层轨道。轨道里的片段叠加在画面上；`overlayTracks` 里越靠后的轨道越在上层，
@@ -369,6 +379,8 @@ export interface OverlayTrack {
   visible: boolean
   /** 锁定的轨道不能移动、修改或删除其中的片段 */
   locked: boolean
+  /** 字幕轨：内容由“字幕”面板管理，普通图层不会自动放进来 */
+  subtitle?: boolean
   clips: AnnotationClip[]
 }
 export const MAX_OVERLAY_TRACKS = 32
@@ -471,6 +483,8 @@ export interface EditorProject {
   /** 项目里导入的素材（图片）。 */
   assets?: ProjectAsset[]
   music?: ProjectMusic
+  /** 放在时间轴上的声音片段 */
+  sounds?: SoundClip[]
   /** 用户添加的图层轨道（从下到上）。没有这个字段表示只有内置轨道。 */
   overlayTracks?: OverlayTrack[]
   /** 个别快捷键的单独位置、大小和样式（键是这次按键的按下事件 id）。 */
@@ -628,6 +642,13 @@ export function musicGain(music: ProjectMusic, outputTime: number, outputDuratio
   return music.volume * rise * fall
 }
 
+/** 声音片段放到第 at 秒（从它自己的开头算）时的音量，已经算上淡入淡出。 */
+export function soundGain(sound: Pick<SoundClip, 'length' | 'volume' | 'fadeIn' | 'fadeOut'>, at: number): number {
+  if (at < 0 || at >= sound.length) return 0
+  const rise = sound.fadeIn > 0 ? Math.min(1, at / sound.fadeIn) : 1, fall = sound.fadeOut > 0 ? Math.min(1, (sound.length - at) / sound.fadeOut) : 1
+  return sound.volume * rise * fall
+}
+
 /** 各音轨导出时的音量：静音为 0，没有记录的为 1。 */
 export function audioVolumes(trackCount: number, audio?: Record<string, { volume: number; muted: boolean }>): number[] {
   return Array.from({ length: trackCount }, (_, index) => { const setting = audio?.[index]; return !setting ? 1 : setting.muted ? 0 : clamp(setting.volume, 0, 2) })
@@ -647,7 +668,7 @@ export function normalizeMouseEvents(raw: RawMouseEvent[], width: number, height
 // 工程校验提示的英文说法。校验代码里用中文写明是哪一项，英文界面下按这张表换成英文。
 const VALIDATION_LABELS_EN: Record<string, string> = {
   '裁剪范围': 'trim range',
-  '图层轨道': 'layer track',
+  '图层轨道': 'layer track', '声音片段': 'sound clip',
   '图层类型': 'layer type', '图层位置': 'layer position', '图层旋转': 'layer rotation', '图层不透明度': 'layer opacity',
   '形状类型': 'shape type', '图层大小': 'layer size', '描边粗细': 'stroke width', '圆角': 'corner radius',
   '文字样式': 'text style', '图层动画': 'layer animation', '路径': 'path', '素材': 'asset',
@@ -963,7 +984,7 @@ export function validateProject(value: unknown): EditorProject {
     optional(c.strokeWidth, v => finite(v, 0, 200, '描边粗细')); optional(c.radius, v => finite(v, 0, 1000, '圆角'))
     optional(c.zoom, v => finite(v, 1, 3, '镜头倍率')); optional(c.blur, v => finite(v, 0, 80, '背景图片'))
     optional(c.scale, v => finite(v, 0.05, 20, '图层大小')); optional(c.closed, v => boolean(v, '路径'))
-    optional(c.asset, v => string(v, '素材', 128))
+    optional(c.asset, v => string(v, '素材', 128)); optional(c.maxWidth, v => finite(v, 0.05, 1, '图层大小'))
     if (c.style !== undefined) {
       const s = c.style
       if (!s || typeof s !== 'object') fail('文字样式')
@@ -1005,12 +1026,25 @@ export function validateProject(value: unknown): EditorProject {
     finite(music.duration, 0.05, 86400, '背景音乐'); finite(music.volume, 0, 2, '背景音乐'); finite(music.offset, 0, 86400, '背景音乐')
     finite(music.fadeIn, 0, 60, '背景音乐'); finite(music.fadeOut, 0, 60, '背景音乐')
   }
+  if (p.sounds !== undefined) {
+    if (!Array.isArray(p.sounds) || p.sounds.length > MAX_SOUND_CLIPS) fail('声音片段')
+    const ids = new Set<string>()
+    for (const sound of p.sounds) {
+      if (!sound) fail('声音片段')
+      string(sound.id, '声音片段', 128); string(sound.path, '声音片段', 32768); string(sound.name, '声音片段', 512)
+      for (const value of [sound.duration, sound.start, sound.offset, sound.length]) finite(value, 0, 86400, '声音片段')
+      finite(sound.volume, 0, 2, '声音片段'); finite(sound.fadeIn, 0, 86400, '声音片段'); finite(sound.fadeOut, 0, 86400, '声音片段')
+      optional(sound.muted, v => boolean(v, '声音片段'))
+      if (ids.has(sound.id)) fail('声音片段')
+      ids.add(sound.id)
+    }
+  }
   if (p.overlayTracks !== undefined) {
     if (!Array.isArray(p.overlayTracks) || p.overlayTracks.length > MAX_OVERLAY_TRACKS) fail('图层轨道')
     const ids = new Set<string>()
     for (const track of p.overlayTracks) {
       if (!track) fail('图层轨道')
-      string(track.id, '图层轨道', 128); string(track.name, '图层轨道名称', 64); boolean(track.visible, '图层轨道'); boolean(track.locked, '图层轨道')
+      string(track.id, '图层轨道', 128); string(track.name, '图层轨道名称', 64); boolean(track.visible, '图层轨道'); boolean(track.locked, '图层轨道'); optional(track.subtitle, v => boolean(v, '图层轨道'))
       if (ids.has(track.id)) fail('图层轨道')
       ids.add(track.id)
       if (!Array.isArray(track.clips) || track.clips.length > 100000) fail('图层轨道')

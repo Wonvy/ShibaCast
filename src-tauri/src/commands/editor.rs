@@ -95,6 +95,9 @@ pub struct ExportRequest {
     /// 背景音乐：铺在整个成片上（不跟着画面一起被剪），和录屏的声音混成一条音轨。
     #[serde(default)]
     music: Option<ExportMusic>,
+    /// 声音片段（配音、提示音等）：各自从成片的某一刻开始放，和其它声音混成一条音轨。
+    #[serde(default)]
+    sounds: Vec<ExportSound>,
     /// 自动合成的键鼠与运镜音效（16-bit PCM WAV Base64）。
     #[serde(default)]
     sfx_wav_base64: Option<String>,
@@ -120,16 +123,39 @@ pub struct ExportMusic {
     duration: f64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSound {
+    path: String,
+    /// 在成片的第几秒开始放
+    at: f64,
+    /// 从声音文件的第几秒放起
+    #[serde(default)]
+    offset: f64,
+    /// 放多长（秒）
+    duration: f64,
+    volume: f64,
+    #[serde(default)]
+    fade_in: f64,
+    #[serde(default)]
+    fade_out: f64,
+}
+
+/// 一段声音的处理步骤：截到要放的长度、调音量、淡入淡出。
+fn clip_steps(length: f64, volume: f64, fade_in: f64, fade_out: f64) -> Vec<String> {
+    let mut steps = vec![format!("atrim=0:{length:.6}"), "asetpts=N/SR/TB".to_string()];
+    if (volume - 1.0).abs() > 1e-6 { steps.push(format!("volume={:.3}", volume.clamp(0.0, 4.0))); }
+    let fade_in = fade_in.clamp(0.0, length);
+    if fade_in > 0.0 { steps.push(format!("afade=t=in:st=0:d={fade_in:.3}")); }
+    let fade_out = fade_out.clamp(0.0, length);
+    if fade_out > 0.0 { steps.push(format!("afade=t=out:st={:.3}:d={fade_out:.3}", length - fade_out)); }
+    steps
+}
+
 /// 背景音乐在滤镜图里的那一段：截到要放的长度、调音量、淡入淡出，输出到 [music]。`input` 是它是第几个输入文件。
 fn music_chain(input: usize, music: &ExportMusic) -> String {
     let length = music.duration.max(0.05);
-    let mut steps = vec![format!("atrim=0:{length:.6}"), "asetpts=N/SR/TB".to_string()];
-    if (music.volume - 1.0).abs() > 1e-6 { steps.push(format!("volume={:.3}", music.volume.clamp(0.0, 4.0))); }
-    let fade_in = music.fade_in.clamp(0.0, length);
-    if fade_in > 0.0 { steps.push(format!("afade=t=in:st=0:d={fade_in:.3}")); }
-    let fade_out = music.fade_out.clamp(0.0, length);
-    if fade_out > 0.0 { steps.push(format!("afade=t=out:st={:.3}:d={fade_out:.3}", length - fade_out)); }
-    format!("[{input}:a:0]{}[music]", steps.join(","))
+    format!("[{input}:a:0]{}[music]", clip_steps(length, music.volume, music.fade_in, music.fade_out).join(","))
 }
 
 /// 有背景音乐时：录屏的各条音轨先混成一条，再和音乐混在一起（各自保持设定的音量，不再自动压低）。
@@ -287,6 +313,23 @@ fn mix_sfx_into_plan(base: AudioPlan, sfx_input: usize, total_duration: f64) -> 
         )),
         maps: vec!["[final_sfx]".into()],
     }
+}
+
+/// 把声音片段叠加到已有的声音上。`first_input` 是第一个声音片段的输入序号，后面的依次加一。
+fn mix_sounds_into_plan(base: AudioPlan, first_input: usize, sounds: &[&ExportSound]) -> AudioPlan {
+    if sounds.is_empty() { return base; }
+    let mut parts: Vec<String> = base.filter.into_iter().collect();
+    // 没有经过滤镜的原声写成映射（1:a?），放进滤镜图时要用带方括号的写法
+    let mut inputs: Vec<String> = base.maps.into_iter().map(|map| if map.starts_with('[') { map } else { "[1:a:0]".to_string() }).collect();
+    for (index, sound) in sounds.iter().enumerate() {
+        let mut steps = clip_steps(sound.duration.max(0.01), sound.volume, sound.fade_in, sound.fade_out);
+        if sound.at > 0.0 { steps.push(format!("adelay={:.0}:all=1", sound.at * 1000.0)); }
+        parts.push(format!("[{}:a:0]{}[snd{index}]", first_input + index, steps.join(",")));
+        inputs.push(format!("[snd{index}]"));
+    }
+    if inputs.len() == 1 { return AudioPlan { filter: Some(parts.join(";")), maps: inputs }; }
+    parts.push(format!("{}amix=inputs={}:duration=longest:dropout_transition=0:normalize=0[with_sounds]", inputs.join(""), inputs.len()));
+    AudioPlan { filter: Some(parts.join(";")), maps: vec!["[with_sounds]".into()] }
 }
 
 fn separate_audio() -> String {
@@ -718,6 +761,16 @@ fn validate_export_request(request: &ExportRequest) -> Result<usize, String> {
             return Err(crate::tr!("找不到背景音乐文件：{}", "The background music file was not found: {}", music.path));
         }
     }
+    if request.sounds.len() > 64 { return Err(crate::tr!("声音片段太多", "There are too many sound clips").into()); }
+    for sound in &request.sounds {
+        let numbers = [sound.at, sound.offset, sound.duration, sound.volume, sound.fade_in, sound.fade_out];
+        if numbers.iter().any(|value| !value.is_finite() || *value < 0.0 || *value > 86400.0) || sound.volume > 4.0 {
+            return Err(crate::tr!("声音片段的设置无效", "The sound clip settings are invalid").into());
+        }
+        if !Path::new(&sound.path).is_file() {
+            return Err(crate::tr!("找不到声音文件：{}", "The sound file was not found: {}", sound.path));
+        }
+    }
     for &[start, end, speed] in &request.audio_timed_segments {
         if !start.is_finite() || !end.is_finite() || !speed.is_finite() || start < 0.0 || end <= start || !(0.25..=16.0).contains(&speed) {
             return Err(crate::tr!("变速音轨时间段无效", "Invalid timed audio segment").into());
@@ -840,18 +893,24 @@ fn create_export_using_tools(
         command.arg("-i").arg(sfx_path);
         let idx = next_input_idx;
         next_input_idx += 1;
-        let _ = next_input_idx;
         Some(idx)
     } else {
         None
     };
+    let sounds: Vec<&ExportSound> = request.sounds.iter().filter(|sound| request.audio_mode != "none" && sound.volume > 0.0 && sound.duration > 0.0).collect();
+    for sound in &sounds {
+        if sound.offset > 0.0 { command.args(["-ss", &format!("{:.3}", sound.offset)]); }
+        command.arg("-i").arg(&sound.path);
+    }
     let duration = request.frame_count as f64 / request.fps as f64;
     command.args(["-map", "0:v:0"]);
     if request.audio_mode != "none" {
         let has_speed = request.audio_timed_segments.iter().any(|seg| (seg[2] - 1.0).abs() > 1e-4);
         let adjusted = has_speed || !request.audio_segments.is_empty() || request.audio_volumes.iter().any(|volume| (*volume - 1.0).abs() > 1e-6);
+        // 还要叠加别的声音：录屏的各条音轨必须先混成一条
+        let mixing = music.is_some() || sfx_input_idx.is_some() || !sounds.is_empty();
         // 需要知道有几条音轨的情况：混音、自动音效、背景音乐，或者要对音轨做裁剪 / 变速 / 调音量
-        let tracks = if adjusted || request.audio_mode == "mix" || music.is_some() || sfx_input_idx.is_some() {
+        let tracks = if adjusted || request.audio_mode == "mix" || mixing {
             match probe_using_ffmpeg(ffmpeg, &source) {
                 Ok(probed) => probed.audio_tracks,
                 Err(error) => {
@@ -864,7 +923,7 @@ fn create_export_using_tools(
         } else { 0 };
         let mut plan = if has_speed {
             let base = audio_plan_timed(
-                if music.is_some() || sfx_input_idx.is_some() { "mix" } else { &request.audio_mode },
+                if mixing { "mix" } else { &request.audio_mode },
                 tracks,
                 &request.audio_timed_segments,
                 &request.audio_volumes,
@@ -887,12 +946,15 @@ fn create_export_using_tools(
         } else {
             match (music, music_input_idx) {
                 (Some(music), Some(m_idx)) => audio_plan_with_music(tracks, &request.audio_segments, &request.audio_volumes, m_idx, music),
-                _ => audio_plan(&request.audio_mode, tracks, &request.audio_segments, &request.audio_volumes),
+                // 录屏没有声音：没有原声可以映射，只剩要叠加的声音
+                _ if mixing && tracks == 0 => AudioPlan { filter: None, maps: vec![] },
+                _ => audio_plan(if mixing { "mix" } else { &request.audio_mode }, tracks, &request.audio_segments, &request.audio_volumes),
             }
         };
         if let Some(sfx_idx) = sfx_input_idx {
             plan = mix_sfx_into_plan(plan, sfx_idx, duration);
         }
+        plan = mix_sounds_into_plan(plan, next_input_idx, &sounds);
         if let Some(filter) = &plan.filter { command.args(["-filter_complex", filter]); }
         for map in &plan.maps { command.args(["-map", map]); }
     }
@@ -1227,7 +1289,7 @@ mod tests {
             audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
-            sfx_wav_base64: None,
+            sounds: vec![], sfx_wav_base64: None,
         }
     }
 
@@ -1422,7 +1484,7 @@ At least one output file must be specified"#;
             audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
-            sfx_wav_base64: None,
+            sounds: vec![], sfx_wav_base64: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         let frame = vec![128u8; 160 * 90 * 4];
@@ -1466,7 +1528,7 @@ At least one output file must be specified"#;
                 audio_timed_segments: vec![],
                 audio_volumes: volumes,
                 music: Some(ExportMusic { path: music_file.to_string_lossy().to_string(), volume: 0.8, offset: 0.1, fade_in: 0.2, fade_out: 0.2, repeat: true, duration: 1.0 }),
-                sfx_wav_base64: None,
+                sounds: vec![], sfx_wav_base64: None,
             };
             let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
             for index in 0..30 { write_frame(&job, index, &frame).unwrap(); }
@@ -1481,13 +1543,45 @@ At least one output file must be specified"#;
             let mean: f64 = report.split("mean_volume:").nth(1).and_then(|rest| rest.trim().split(' ').next()).and_then(|value| value.parse().ok()).unwrap_or(f64::NEG_INFINITY);
             assert!(mean > -60.0, "{name}: 后半段应该还有声音，实际 {mean} dB\n{report}");
         }
+        // 声音片段：放在 0.5 秒处的一声，前半段安静、后半段有声音；没有声音的录屏加自动音效也能导出
+        let silent = directory.join("silent.mp4");
+        assert!(hidden_command(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30:duration=1", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p"]).arg(&silent).status().unwrap().success());
+        let loudness = |file: &Path, from: &str, length: &str| -> f64 {
+            let detect = hidden_command(&ffmpeg).args(["-hide_banner", "-ss", from, "-t", length, "-i"]).arg(file).args(["-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
+            String::from_utf8_lossy(&detect.stderr).split("mean_volume:").nth(1).and_then(|rest| rest.trim().split(' ').next()).and_then(|value| value.parse().ok()).unwrap_or(f64::NEG_INFINITY)
+        };
+        let sound = ExportSound { path: music_file.to_string_lossy().to_string(), at: 0.5, offset: 0.1, duration: 0.3, volume: 1.0, fade_in: 0.0, fade_out: 0.05 };
+        let wav = general_purpose_wav(&fs::read(&music_file).unwrap());
+        for (name, video, volumes, sounds, sfx) in [
+            ("sound-only.mp4", &silent, vec![], vec![sound.clone()], None),
+            ("sound-muted.mp4", &source, vec![0.0, 0.0], vec![sound.clone()], None),
+            ("sound-over.mp4", &source, vec![], vec![sound.clone(), sound.clone()], Some(wav.clone())),
+            ("sfx-silent.mp4", &silent, vec![], vec![], Some(wav.clone())),
+        ] {
+            let output = directory.join(name);
+            let request = ExportRequest {
+                source_path: video.to_string_lossy().to_string(), output_path: output.to_string_lossy().to_string(),
+                width: 160, height: 90, fps: 30, frame_count: 30, audio_mode: "separate".into(), audio_segments: vec![], audio_timed_segments: vec![], audio_volumes: volumes,
+                music: None, sounds, sfx_wav_base64: sfx,
+            };
+            let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
+            for index in 0..30 { write_frame(&job, index, &frame).unwrap(); }
+            finish_job(&job).unwrap();
+            assert_eq!(probe_using_ffmpeg(&ffmpeg, &output).unwrap().audio_tracks, 1, "{name}");
+            if name == "sound-only.mp4" || name == "sound-muted.mp4" {
+                let (before, after) = (loudness(&output, "0", "0.4"), loudness(&output, "0.55", "0.2"));
+                assert!(before < -60.0 && after > -40.0, "{name}: 开始前 {before} dB，开始后 {after} dB");
+            }
+            fs::remove_file(&output).unwrap();
+        }
+        fs::remove_file(&silent).unwrap();
         // 音乐文件不存在：直接报错，不开始导出
         let request = ExportRequest {
             source_path: source.to_string_lossy().to_string(),
             output_path: directory.join("missing-music.mp4").to_string_lossy().to_string(),
             width: 160, height: 90, fps: 30, frame_count: 30, audio_mode: "mix".into(), audio_segments: vec![], audio_timed_segments: vec![], audio_volumes: vec![],
             music: Some(ExportMusic { path: directory.join("nope.mp3").to_string_lossy().to_string(), volume: 1.0, offset: 0.0, fade_in: 0.0, fade_out: 0.0, repeat: false, duration: 1.0 }),
-            sfx_wav_base64: None,
+            sounds: vec![], sfx_wav_base64: None,
         };
         assert!(create_export_using_tools(&ffmpeg, request).is_err());
         // GIF：同一条流程，结束时转成 GIF，不留下临时文件
@@ -1504,7 +1598,7 @@ At least one output file must be specified"#;
             audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
-            sfx_wav_base64: None,
+            sounds: vec![], sfx_wav_base64: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         for index in 0..10 {
@@ -1530,7 +1624,7 @@ At least one output file must be specified"#;
             audio_timed_segments: vec![],
             audio_volumes: vec![],
             music: None,
-            sfx_wav_base64: None,
+            sounds: vec![], sfx_wav_base64: None,
         };
         let (_, job) = create_export_using_tools(&ffmpeg, request).unwrap();
         write_frame(&job, 0, &frame).unwrap();
@@ -1553,6 +1647,28 @@ At least one output file must be specified"#;
         for name in ["music.wav", "with-music.mp4", "music-only.mp4"] { fs::remove_file(directory.join(name)).unwrap(); }
         // 除了上面这些，导出不应该留下任何别的文件
         fs::remove_dir(directory).unwrap();
+    }
+
+    fn general_purpose_wav(bytes: &[u8]) -> String {
+        use base64::{engine::general_purpose, Engine as _};
+        general_purpose::STANDARD.encode(bytes)
+    }
+
+    #[test]
+    fn sound_clips_are_placed_and_mixed() {
+        let sound = ExportSound { path: "a.mp3".into(), at: 1.5, offset: 0.0, duration: 2.0, volume: 0.5, fade_in: 0.0, fade_out: 1.0 };
+        let chain = "[2:a:0]atrim=0:2.000000,asetpts=N/SR/TB,volume=0.500,afade=t=out:st=1.000:d=1.000,adelay=1500:all=1[snd0]";
+        let empty = || AudioPlan { filter: None, maps: vec![] };
+        // 只有一段声音：不用混音
+        assert_eq!(mix_sounds_into_plan(empty(), 2, &[&sound]), AudioPlan { filter: Some(chain.into()), maps: vec!["[snd0]".into()] });
+        // 原声没经过滤镜
+        let plain = mix_sounds_into_plan(AudioPlan { filter: None, maps: vec!["1:a?".into()] }, 2, &[&sound]);
+        assert_eq!(plain.filter.unwrap(), format!("{chain};[1:a:0][snd0]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[with_sounds]"));
+        // 已经混好的声音再叠两段
+        let two = mix_sounds_into_plan(AudioPlan { filter: Some("x[final]".into()), maps: vec!["[final]".into()] }, 2, &[&sound, &sound]).filter.unwrap();
+        assert!(two.starts_with("x[final];[2:a:0]") && two.contains("[3:a:0]") && two.contains("[final][snd0][snd1]amix=inputs=3"), "{two}");
+        // 没有声音片段时原样返回
+        assert_eq!(mix_sounds_into_plan(AudioPlan { filter: None, maps: vec!["1:a?".into()] }, 2, &[]).maps, ["1:a?"]);
     }
 
     #[test]

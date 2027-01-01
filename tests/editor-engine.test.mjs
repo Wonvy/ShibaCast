@@ -8,7 +8,7 @@ import ts from 'typescript'
 
 // Run the production TypeScript without adding a test framework or bundler to the application.
 const dir = await mkdtemp(join(tmpdir(), 'shibacast-editor-test-'))
-for (const name of ['inputLooks', 'keyNames', 'pointerImage', 'wallpapers', 'musicShapes', 'musicLibrary', 'model', 'layers', 'scene3d', 'sfx', 'engine']) {
+for (const name of ['inputLooks', 'keyNames', 'pointerImage', 'wallpapers', 'musicShapes', 'musicLibrary', 'subtitles', 'model', 'layers', 'scene3d', 'sfx', 'engine']) {
   const source = await readFile(new URL(`../src/shared/editor/${name}.ts`, import.meta.url), 'utf8')
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText
   await writeFile(
@@ -1686,4 +1686,43 @@ test('the built-in music library is complete, in key and encodes valid WAV files
   assert.equal(wav.readInt16LE(44 + 3000 * 4), 16383); assert.equal(wav.readInt16LE(46), -32767)
   const peaks = wavePeaks([left], 4000)
   assert.equal(peaks.length, PEAKS_PER_SECOND); assert.equal(peaks[5], 0); assert.equal(peaks[30], 0.5)
+})
+
+const { parseSubtitles, decodeSubtitle, formatSrt } = await import(pathToFileURL(join(dir, 'subtitles.mjs')))
+const { wrapText } = await import(pathToFileURL(join(dir, 'layers.mjs')))
+const { soundGain } = await import(pathToFileURL(join(dir, 'model.mjs')))
+
+test('subtitle files: SRT, VTT, ASS and LRC are read, and an exported SRT reads back the same', () => {
+  const srt = '\uFEFF1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>你好</i>\r\n第二行\r\n\r\n2\r\n00:01:00,5 --> 00:01:02,000\r\nA &amp; B\r\n\r\n3\r\n00:00:09,000 --> 00:00:08,000\r\n时间反了\r\n'
+  assert.deepEqual(parseSubtitles(srt), [{ start: 1, end: 2.5, text: '你好\n第二行' }, { start: 60.5, end: 62, text: 'A & B' }])
+  assert.deepEqual(parseSubtitles('WEBVTT\n\nNOTE x\n\nintro\n00:01.000 --> 00:02.000 align:start\n<v Bob>Hi'), [{ start: 1, end: 2, text: 'Hi' }])
+  assert.deepEqual(parseSubtitles('[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:01.50,0:00:03.00,Default,{\\an8}上,下\\N第二行'), [{ start: 1.5, end: 3, text: '上,下\n第二行' }])
+  assert.deepEqual(parseSubtitles('[ti:x]\n[00:01.00]一\n[00:03.00]二\n[00:04.00]').map(cue => [cue.start, cue.end, cue.text]), [[1, 3, '一'], [3, 4, '二']])
+  assert.deepEqual(parseSubtitles('随便一段文字'), [])
+  const cues = parseSubtitles(srt)
+  assert.deepEqual(parseSubtitles(formatSrt(cues)), cues)
+  // 老的中文字幕多半是 GBK
+  assert.equal(decodeSubtitle(Uint8Array.from([0xc4, 0xe3, 0xba, 0xc3])), '你好')
+  assert.equal(decodeSubtitle(Uint8Array.from([0xff, 0xfe, 0x60, 0x4f])), '你')
+})
+
+test('long captions wrap to the given width without orphaned punctuation, and short ones stay as typed', () => {
+  // 假设每个字宽 10
+  const ctx = { measureText: text => ({ width: [...text].length * 10 }) }
+  assert.deepEqual(wrapText(ctx, '短句\n第二行', 100), ['短句', '第二行'])
+  assert.deepEqual(wrapText(ctx, '一二三四五，六七', 50), ['一二三四', '五，六七'])
+  assert.deepEqual(wrapText(ctx, 'hello big world', 100), ['hello big', 'world'])
+  assert.deepEqual(wrapText(ctx, 'abcdefghijkl', 50), ['abcde', 'fghij', 'kl'])
+  for (const line of wrapText(ctx, '打开 Settings 面板，然后选择 https://example.com/very/long/path 这一项。', 120)) assert.ok([...line].length <= 12, line)
+})
+
+test('sound clips fade, stop at their length, and survive saving; broken ones are rejected', () => {
+  const sound = { id: 's', path: 'C:/a.mp3', name: 'a.mp3', duration: 8, start: 1, offset: 2, length: 4, volume: 0.8, fadeIn: 1, fadeOut: 2 }
+  assert.deepEqual([-0.1, 0, 0.5, 1, 3, 4].map(at => +soundGain(sound, at).toFixed(3)), [0, 0, 0.4, 0.8, 0.4, 0])
+  const project = { ...createProject(media, mouse, []), sounds: [sound] }
+  project.overlayTracks = [{ id: 't', name: '字幕', visible: true, locked: false, subtitle: true, clips: [{ id: 'c', start: 0, end: 1, x: 0.5, y: 0.9, text: '字', color: '#ffffff', fontSize: 42, origin: 'manual', enabled: true, maxWidth: 0.84 }] }]
+  const saved = validateProject(JSON.parse(JSON.stringify(project)))
+  assert.deepEqual(saved.sounds, [sound]); assert.equal(saved.overlayTracks[0].subtitle, true); assert.equal(saved.overlayTracks[0].clips[0].maxWidth, 0.84)
+  assert.throws(() => validateProject({ ...project, sounds: [{ ...sound, volume: 9 }] }), /声音片段/)
+  assert.throws(() => validateProject({ ...project, sounds: [sound, sound] }), /声音片段/)
 })

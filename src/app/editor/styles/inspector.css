@@ -10,7 +10,9 @@
   padding: 0;
 }
 .recording-editor .left-tabs {
-  display: flex;
+  display: grid;
+  /* 面板窄时排成两行，不把字挤在一起 */
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
   flex-shrink: 0;
   gap: 2px;
   padding: 6px 6px 0;

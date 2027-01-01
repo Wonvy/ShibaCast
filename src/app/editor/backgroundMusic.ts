@@ -21,11 +21,11 @@ export interface BackgroundMusicContext {
   t: (key: string, params?: Record<string, string | number>) => string
 }
 
-const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
+export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path
 
 /** 读出音频文件的时长（秒）。读不了的文件会失败。 */
-function probeDuration(path: string): Promise<number> {
+export function probeDuration(path: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const audio = new Audio()
     audio.preload = 'metadata'
