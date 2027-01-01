@@ -626,10 +626,10 @@
           <label class="check">
             <input
               type="checkbox"
-              :checked="scene.flattenOnZoom"
+              :checked="Boolean(scene.straightenOnZoom)"
               :disabled="disabled"
               @pointerdown="emit('remember')"
-              @change="emit('update', { flattenOnZoom: ($event.target as HTMLInputElement).checked })"
+              @change="emit('update', { straightenOnZoom: ($event.target as HTMLInputElement).checked })"
             >
             <span class="parameter-label">{{ t('editor.scene3dFlattenOnZoom') }}</span>
           </label>

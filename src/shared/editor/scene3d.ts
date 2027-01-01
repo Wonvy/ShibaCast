@@ -38,18 +38,28 @@ export interface ResolvedPose3D {
   backgroundDim: number
   /** 瞬时屏幕空间微运动模糊矢量（静止或慢速呼吸时为 undefined，保持文字 100% 锐利） */
   motionBlur?: { x: number; y: number; radial: number }
+  /** 三维舞台的展开程度（0 ~ 1）：局部三维片段从平面画面升起 / 落回时小于 1，其余时候不填 */
+  presence?: number
 }
 
 export interface Projector3D {
   pose: ResolvedPose3D
   width: number
   height: number
+  /** 镜头放大倍数：整块三维屏幕（画面、边框、圆角、投影）一起放大 */
+  zoom: number
+  /** 舞台中心在画布上的像素位置，镜头焦点始终落在这里 */
+  centerX: number
+  centerY: number
+  /** 放大之后整块屏幕的宽高（像素，未计透视） */
   quadW: number
   quadH: number
   focal: number
-  /** 将当前镜头裁剪后的视口归一化坐标 [0,1]² 投影到画布像素坐标，同时返回透视齐次分量 w */
-  projectViewport: (u: number, v: number) => { x: number; y: number; w: number; z: number }
-  /** 将画布像素坐标反解回视口归一化坐标 [0,1]²（精确射线-平面求交） */
+  /** 平面画面时录屏所在的矩形（像素） */
+  contentRect: { x: number; y: number; w: number; h: number }
+  /** 将录屏画面上的归一化坐标 [0,1]² 投影到画布像素坐标，同时返回透视齐次分量 w */
+  projectPoint: (u: number, v: number) => { x: number; y: number; w: number; z: number }
+  /** 将画布像素坐标反解回录屏画面上的归一化坐标 [0,1]²（精确射线-平面求交） */
   unprojectPixel: (px: number, py: number) => Point
 }
 
@@ -67,7 +77,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1080,
     scale: 0.85,
     followIntensity: 0.25,
-    flattenOnZoom: true,
   },
   orbit: {
     enabled: true,
@@ -81,7 +90,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1080,
     scale: 0.84,
     followIntensity: 0.14,
-    flattenOnZoom: true,
   },
   intro: {
     enabled: true,
@@ -95,7 +103,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1050,
     scale: 0.82,
     followIntensity: 0.08,
-    flattenOnZoom: true,
   },
   swing: {
     enabled: true,
@@ -109,7 +116,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1080,
     scale: 0.84,
     followIntensity: 0.12,
-    flattenOnZoom: true,
   },
   left: {
     enabled: true,
@@ -121,7 +127,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1100,
     scale: 0.84,
     followIntensity: 0.15,
-    flattenOnZoom: true,
   },
   right: {
     enabled: true,
@@ -133,7 +138,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1100,
     scale: 0.84,
     followIntensity: 0.15,
-    flattenOnZoom: true,
   },
   isometric: {
     enabled: true,
@@ -145,7 +149,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1050,
     scale: 0.8,
     followIntensity: 0.1,
-    flattenOnZoom: true,
   },
   float: {
     enabled: true,
@@ -157,7 +160,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1000,
     scale: 0.85,
     followIntensity: 0.12,
-    flattenOnZoom: true,
   },
   follow: {
     enabled: true,
@@ -169,7 +171,6 @@ export const SCENE3D_PRESET_CONFIGS: Record<Exclude<Scene3DPresetId, 'custom'>, 
     perspective: 1050,
     scale: 0.85,
     followIntensity: 0.78,
-    flattenOnZoom: true,
   },
 }
 
@@ -688,6 +689,7 @@ interface CorePoseSample {
   cornerRadius: number
   shadow: number
   orthographic: boolean
+  presence: number
 }
 
 function sampleCorePose3D(
@@ -716,6 +718,7 @@ function sampleCorePose3D(
   let radius = baseScene.cornerRadius
   let shadow = baseScene.shadow
   let followFactor = 1
+  let presence = 1
 
   if (baseScene.enabled) {
     const auto = computeAutoMotion3D(baseScene, time, context)
@@ -744,6 +747,7 @@ function sampleCorePose3D(
     radius = (baseScene.cornerRadius || 18) * w
     shadow = (baseScene.shadow || 0.65) * w
     followFactor = w
+    presence = w
   }
 
   const follow = clamp(baseScene.followIntensity, 0, 1) * followFactor
@@ -756,7 +760,7 @@ function sampleCorePose3D(
   const rotateY = clamp((rawY + dynamicY) * damp, -45, 45)
   const rotateZ = clamp(rawZ * damp, -30, 30)
   const zoomScaleBoost =
-    baseScene.flattenOnZoom && (1 - damp > 1e-4 || camera.zoom > 1.01)
+    baseScene.straightenOnZoom && (1 - damp > 1e-4 || camera.zoom > 1.01)
       ? (1 - damp) * Math.max(0, Math.min(0.1, 0.94 - rawScale))
       : 0
 
@@ -770,6 +774,7 @@ function sampleCorePose3D(
     cornerRadius: clamp(radius, 0, 80),
     shadow: clamp(shadow, 0, 1),
     orthographic: Boolean(clipHit?.orthographic ?? baseScene.orthographic),
+    presence,
   }
 }
 
@@ -787,7 +792,7 @@ export function resolvePose3D(
   const flattenAmount =
     context?.zoomFlatten !== undefined
       ? clamp(context.zoomFlatten, 0, 0.85)
-      : baseScene.flattenOnZoom && camera.zoom > 1.01
+      : baseScene.straightenOnZoom && camera.zoom > 1.01
         ? 0.72 * smootherstep((camera.zoom - 1) / 1.35)
         : 0
   const damp = 1 - flattenAmount
@@ -862,20 +867,26 @@ export function resolvePose3D(
     backgroundBlur: clamp(baseScene.backgroundBlur ?? 0, 0, 60),
     backgroundDim: clamp(baseScene.backgroundDim ?? 0.2, 0, 0.9),
     ...(motionBlur ? { motionBlur } : {}),
+    ...(core.presence < 1 ? { presence: core.presence } : {}),
   }
 }
 
-/** 构造正交刚体三维旋转与精确透视投影器（以及闭合射线-平面反投影）。支持画布与录屏不同宽高比时保持源画面比例不变形。 */
+/**
+ * 构造正交刚体三维旋转与精确透视投影器（以及闭合射线-平面反投影）。支持画布与录屏不同宽高比时保持源画面比例不变形。
+ * 镜头放大作用在投影之后：先摆好整块三维屏幕，再以镜头焦点为中心整体放大，所以立体形状不随倍数改变。
+ */
 export function createProjector3D(
   pose: ResolvedPose3D,
   width: number,
   height: number,
   sourceAspect?: number,
   fit: CanvasFitMode = 'contain',
+  camera: Point & { zoom: number } = { x: 0.5, y: 0.5, zoom: 1 },
 ): Projector3D {
-  const baseRect = computeVideoContentRect(width, height, sourceAspect ?? width / Math.max(1, height), fit)
-  const quadW = baseRect.w * pose.scale
-  const quadH = baseRect.h * pose.scale
+  const contentRect = computeVideoContentRect(width, height, sourceAspect ?? width / Math.max(1, height), fit)
+  const plateW = contentRect.w * pose.scale
+  const plateH = contentRect.h * pose.scale
+  const zoom = Math.max(1, camera.zoom)
   const focal = pose.perspective * (Math.max(width, height) / 1200)
 
   const a = (pose.rotateX * Math.PI) / 180
@@ -901,45 +912,69 @@ export function createProjector3D(
   const cx = width * (0.5 + (pose.offsetX || 0))
   const cy = height * (0.5 + (pose.offsetY || 0))
 
-  const projectViewport = (u: number, v: number) => {
-    const x0 = (u - 0.5) * quadW
-    const y0 = (v - 0.5) * quadH
+  /** 未放大时相对舞台中心的投影位置 */
+  const projectPlate = (u: number, v: number) => {
+    const x0 = (u - 0.5) * plateW
+    const y0 = (v - 0.5) * plateH
     const X = c0x * x0 + c1x * y0
     const Y = c0y * x0 + c1y * y0
     const Z = c0z * x0 + c1z * y0
-    if (pose.orthographic) {
-      return { x: cx + X, y: cy + Y, w: 1, z: Z }
-    }
-    const w = Math.max(0.15, (focal + Z) / focal)
-    return { x: cx + X / w, y: cy + Y / w, w, z: Z }
+    const w = pose.orthographic ? 1 : Math.max(0.15, (focal + Z) / focal)
+    return { x: X / w, y: Y / w, w, z: Z }
+  }
+  const focus = projectPlate(camera.x, camera.y)
+
+  const projectPoint = (u: number, v: number) => {
+    const p = projectPlate(u, v)
+    return { x: cx + (p.x - focus.x) * zoom, y: cy + (p.y - focus.y) * zoom, w: p.w, z: p.z }
   }
 
   const unprojectPixel = (px: number, py: number): Point => {
-    const sx = px - cx
-    const sy = py - cy
+    const sx = (px - cx) / zoom + focus.x
+    const sy = (py - cy) / zoom + focus.y
+    let Px = sx
+    let Py = sy
+    let Pz: number
     if (pose.orthographic) {
-      const Pz = Math.abs(nz) > 1e-9 ? -(nx * sx + ny * sy) / nz : 0
-      const x0 = sx * c0x + sy * c0y + Pz * c0z
-      const y0 = sx * c1x + sy * c1y + Pz * c1z
-      return {
-        x: x0 / Math.max(1e-6, quadW) + 0.5,
-        y: y0 / Math.max(1e-6, quadH) + 0.5,
-      }
+      Pz = Math.abs(nz) > 1e-9 ? -(nx * sx + ny * sy) / nz : 0
+    } else {
+      // 指针拖到画面外很远时会越过透视地平线：限制在地平线这一侧，方向不会反过来（屏幕上的点不受影响）
+      const w = 1 / Math.max(0.02, (nx * sx + ny * sy) / (nz * focal) + 1)
+      Px = w * sx
+      Py = w * sy
+      Pz = focal * (w - 1)
     }
-    const denom = nx * sx + ny * sy + nz * focal
-    const w = Math.abs(denom) > 1e-9 ? (nz * focal) / denom : 1
-    const Px = w * sx
-    const Py = w * sy
-    const Pz = focal * (w - 1)
     const x0 = Px * c0x + Py * c0y + Pz * c0z
     const y0 = Px * c1x + Py * c1y + Pz * c1z
     return {
-      x: x0 / Math.max(1e-6, quadW) + 0.5,
-      y: y0 / Math.max(1e-6, quadH) + 0.5,
+      x: x0 / Math.max(1e-6, plateW) + 0.5,
+      y: y0 / Math.max(1e-6, plateH) + 0.5,
     }
   }
 
-  return { pose, width, height, quadW, quadH, focal, projectViewport, unprojectPixel }
+  return {
+    pose, width, height, zoom, centerX: cx, centerY: cy, quadW: plateW * zoom, quadH: plateH * zoom,
+    focal, contentRect, projectPoint, unprojectPixel,
+  }
+}
+
+/** 三维舞台上的标注和打码要用的画面尺寸，以及贴图片的方法。打码四周多盖约 2 个像素（边缘抗锯齿），画面带动态模糊时再加上拖影的长度。 */
+export function layerSurface(projector: Projector3D) {
+  const { quadW, quadH, zoom, pose: { motionBlur: blur } } = projector
+  const smear = (value: number) => blur ? 0.9 * (Math.abs(value) + Math.abs(blur.radial) / 2) / zoom : 0
+  return { width: quadW, height: quadH, bleedX: 2 / Math.max(1, quadW) + smear(blur?.x ?? 0), bleedY: 2 / Math.max(1, quadH) + smear(blur?.y ?? 0),
+    drawImage: (ctx: CanvasRenderingContext2D, image: CanvasImageSource, corners: Point[]) => drawImageOnStage(ctx, image, projector, corners) }
+}
+
+/**
+ * 在画面上框出的矩形（像素）对应录屏里的范围：中心和宽高（0–1）。倾斜时取能包住整个框的最小正矩形，框里的内容一点不漏。
+ * 完全框在录屏外面时返回 null。
+ */
+export function sourceBoxOfStageRect(projector: Projector3D, left: number, top: number, right: number, bottom: number) {
+  const corners = [projector.unprojectPixel(left, top), projector.unprojectPixel(right, top), projector.unprojectPixel(right, bottom), projector.unprojectPixel(left, bottom)]
+  const xs = corners.map(point => clamp(point.x)), ys = corners.map(point => clamp(point.y))
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  return x1 - x0 < 1e-4 || y1 - y0 < 1e-4 ? null : { x: (x0 + x1) / 2, y: (y0 + y1) / 2, width: x1 - x0, height: y1 - y0 }
 }
 
 type PresetBackdropId = Exclude<Scene3DBackdrop, 'solid' | 'gradient' | 'image'>
@@ -1081,15 +1116,16 @@ export function drawStageBackdrop(
 function drawProjectedShadow(ctx: CanvasRenderingContext2D, projector: Projector3D): void {
   const { pose, width } = projector
   if (pose.shadow <= 0.01) return
-  const unit = width / 1920
+  // 投影跟着整块屏幕一起放大；倍数很大时边缘早已在画面外，封顶以免模糊半径过大拖慢绘制
+  const unit = (width / 1920) * Math.min(projector.zoom, 3)
   const light = isLightStageBackdrop(pose)
   const topV = pose.windowFrame && pose.windowFrame !== 'none' ? -0.042 : 0.015
   const dropY = (light ? 22 : 26) * unit * (0.6 + pose.shadow * 0.7)
   const corners = [
-    projector.projectViewport(0.015, topV),
-    projector.projectViewport(0.985, topV),
-    projector.projectViewport(0.985, 0.985),
-    projector.projectViewport(0.015, 0.985),
+    projector.projectPoint(0.015, topV),
+    projector.projectPoint(0.985, topV),
+    projector.projectPoint(0.985, 0.985),
+    projector.projectPoint(0.015, 0.985),
   ]
   ctx.save()
   ctx.beginPath()
@@ -1116,23 +1152,24 @@ function drawWindowFrame3D(ctx: CanvasRenderingContext2D, projector: Projector3D
   if (!frame || frame === 'none' || typeof ctx.lineTo !== 'function') return
   const barH = frame === 'minimal' ? 0.034 : 0.044
   const overlap = 0.006
-  const rx = Math.min(0.04, (projector.pose.cornerRadius * (projector.width / 1920)) / Math.max(1, projector.quadW))
-  const ry = Math.min(barH * 0.75, (projector.pose.cornerRadius * (projector.width / 1920)) / Math.max(1, projector.quadH))
+  const radius = projector.pose.cornerRadius * (projector.width / 1920) * projector.zoom
+  const rx = Math.min(0.04, radius / Math.max(1, projector.quadW))
+  const ry = Math.min(barH * 0.75, radius / Math.max(1, projector.quadH))
 
   const pts: Array<{ x: number; y: number }> = []
-  pts.push(projector.projectViewport(0, overlap))
+  pts.push(projector.projectPoint(0, overlap))
   // 左上圆角弧
   const arcSteps = 6
   for (let i = 0; i <= arcSteps; i++) {
     const theta = Math.PI + (Math.PI * 0.5 * i) / arcSteps
-    pts.push(projector.projectViewport(rx + Math.cos(theta) * rx, -barH + ry + Math.sin(theta) * ry))
+    pts.push(projector.projectPoint(rx + Math.cos(theta) * rx, -barH + ry + Math.sin(theta) * ry))
   }
   // 右上圆角弧
   for (let i = 0; i <= arcSteps; i++) {
     const theta = -Math.PI * 0.5 + (Math.PI * 0.5 * i) / arcSteps
-    pts.push(projector.projectViewport(1 - rx + Math.cos(theta) * rx, -barH + ry + Math.sin(theta) * ry))
+    pts.push(projector.projectPoint(1 - rx + Math.cos(theta) * rx, -barH + ry + Math.sin(theta) * ry))
   }
-  pts.push(projector.projectViewport(1, overlap))
+  pts.push(projector.projectPoint(1, overlap))
 
   const isDark = frame === 'macos-dark'
   ctx.save()
@@ -1147,8 +1184,8 @@ function drawWindowFrame3D(ctx: CanvasRenderingContext2D, projector: Projector3D
   ctx.stroke()
 
   // 底部分割细线
-  const bl = projector.projectViewport(0, 0)
-  const br = projector.projectViewport(1, 0)
+  const bl = projector.projectPoint(0, 0)
+  const br = projector.projectPoint(1, 0)
   ctx.beginPath()
   ctx.moveTo(bl.x, bl.y)
   ctx.lineTo(br.x, br.y)
@@ -1157,14 +1194,14 @@ function drawWindowFrame3D(ctx: CanvasRenderingContext2D, projector: Projector3D
 
   if (frame === 'minimal') {
     // 极简浏览器地址栏微胶囊
-    const pillL = projector.projectViewport(0.38, -barH * 0.5)
-    const pillR = projector.projectViewport(0.62, -barH * 0.5)
+    const pillL = projector.projectPoint(0.38, -barH * 0.5)
+    const pillR = projector.projectPoint(0.62, -barH * 0.5)
     ctx.beginPath()
     ctx.moveTo(pillL.x, pillL.y)
     ctx.lineTo(pillR.x, pillR.y)
     ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)'
     ctx.lineCap = 'round'
-    ctx.lineWidth = Math.max(3, 8 * (projector.width / 1920) * projector.pose.scale)
+    ctx.lineWidth = Math.max(3, 8 * (projector.width / 1920) * projector.pose.scale * projector.zoom)
     ctx.stroke()
   } else {
     // macOS 红黄绿三圆点（同样走 3D 透视投影）
@@ -1179,7 +1216,7 @@ function drawWindowFrame3D(ctx: CanvasRenderingContext2D, projector: Projector3D
       ctx.beginPath()
       for (let i = 0; i <= 14; i++) {
         const th = (i / 14) * Math.PI * 2
-        const p = projector.projectViewport(d.u + Math.cos(th) * dotRu, -barH * 0.48 + Math.sin(th) * dotRv)
+        const p = projector.projectPoint(d.u + Math.cos(th) * dotRu, -barH * 0.48 + Math.sin(th) * dotRv)
         if (i === 0) ctx.moveTo(p.x, p.y)
         else ctx.lineTo(p.x, p.y)
       }
@@ -1200,14 +1237,14 @@ interface GLRenderer {
   texture: WebGLTexture
   texWidth: number
   texHeight: number
-  attribs: { clip: number; localUv: number; texUv: number }
+  attribs: { clip: number; localUv: number }
   uniforms: {
     quadSize: WebGLUniformLocation | null
     radius: WebGLUniformLocation | null
     bezel: WebGLUniformLocation | null
     sheen: WebGLUniformLocation | null
     blurVec: WebGLUniformLocation | null
-    uvBounds: WebGLUniformLocation | null
+    premultiplied: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
 }
@@ -1228,26 +1265,22 @@ function getGLRenderer(): GLRenderer | null {
     const vsSource = `
       attribute vec4 aClip;
       attribute vec2 aLocalUv;
-      attribute vec2 aTexUv;
       varying vec2 vLocalUv;
-      varying vec2 vTexUv;
       void main() {
         gl_Position = aClip;
         vLocalUv = aLocalUv;
-        vTexUv = aTexUv;
       }
     `
     const fsSource = `
       precision highp float;
       varying vec2 vLocalUv;
-      varying vec2 vTexUv;
       uniform sampler2D uTex;
       uniform vec2 uQuadSize;
       uniform float uRadius;
       uniform float uBezel;
       uniform vec2 uSheen;
       uniform vec3 uBlurVec;
-      uniform vec4 uUvBounds;
+      uniform float uPremultiplied;
 
       float sdRoundedBox(vec2 p, vec2 b, float r) {
         vec2 q = abs(p) - b + r;
@@ -1265,15 +1298,13 @@ function getGLRenderer(): GLRenderer | null {
         vec2 vel = uBlurVec.xy + (vLocalUv - 0.5) * uBlurVec.z;
         vec4 texel;
         if (dot(vel, vel) > 0.0000012) {
-          vec2 uvMin = uUvBounds.xy;
-          vec2 uvMax = uUvBounds.zw;
-          texel = texture2D(uTex, clamp(vTexUv - vel * 0.9, uvMin, uvMax)) * 0.12
-                + texture2D(uTex, clamp(vTexUv - vel * 0.45, uvMin, uvMax)) * 0.23
-                + texture2D(uTex, vTexUv) * 0.30
-                + texture2D(uTex, clamp(vTexUv + vel * 0.45, uvMin, uvMax)) * 0.23
-                + texture2D(uTex, clamp(vTexUv + vel * 0.9, uvMin, uvMax)) * 0.12;
+          texel = texture2D(uTex, clamp(vLocalUv - vel * 0.9, 0.0, 1.0)) * 0.12
+                + texture2D(uTex, clamp(vLocalUv - vel * 0.45, 0.0, 1.0)) * 0.23
+                + texture2D(uTex, vLocalUv) * 0.30
+                + texture2D(uTex, clamp(vLocalUv + vel * 0.45, 0.0, 1.0)) * 0.23
+                + texture2D(uTex, clamp(vLocalUv + vel * 0.9, 0.0, 1.0)) * 0.12;
         } else {
-          texel = texture2D(uTex, vTexUv);
+          texel = texture2D(uTex, vLocalUv);
         }
         vec3 color = texel.rgb;
 
@@ -1289,7 +1320,7 @@ function getGLRenderer(): GLRenderer | null {
         }
 
         float outA = texel.a * alpha;
-        gl_FragColor = vec4(color * outA, outA);
+        gl_FragColor = vec4(color * mix(outA, alpha, uPremultiplied), outA);
       }
     `
     const compile = (type: number, source: string) => {
@@ -1333,15 +1364,7 @@ function getGLRenderer(): GLRenderer | null {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
 
-    // 启用各向异性纹理过滤，抑制大倾角远端 UI 细线闪烁
-    const anisoExt =
-      gl.getExtension('EXT_texture_filter_anisotropic') ||
-      gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic') ||
-      gl.getExtension('MOZ_EXT_texture_filter_anisotropic')
-    if (anisoExt) {
-      const maxAniso = gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4
-      gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso))
-    }
+    sharpenTilted(gl)
 
     sharedGL = {
       canvas,
@@ -1354,7 +1377,6 @@ function getGLRenderer(): GLRenderer | null {
       attribs: {
         clip: gl.getAttribLocation(program, 'aClip'),
         localUv: gl.getAttribLocation(program, 'aLocalUv'),
-        texUv: gl.getAttribLocation(program, 'aTexUv'),
       },
       uniforms: {
         quadSize: gl.getUniformLocation(program, 'uQuadSize'),
@@ -1362,7 +1384,7 @@ function getGLRenderer(): GLRenderer | null {
         bezel: gl.getUniformLocation(program, 'uBezel'),
         sheen: gl.getUniformLocation(program, 'uSheen'),
         blurVec: gl.getUniformLocation(program, 'uBlurVec'),
-        uvBounds: gl.getUniformLocation(program, 'uUvBounds'),
+        premultiplied: gl.getUniformLocation(program, 'uPremultiplied'),
         tex: gl.getUniformLocation(program, 'uTex'),
       },
     }
@@ -1373,24 +1395,141 @@ function getGLRenderer(): GLRenderer | null {
   }
 }
 
+interface StageQuad {
+  /** 四个角：左上、右上、左下、右下，画布像素位置和透视分量 */
+  corners: Array<{ x: number; y: number; w: number }>
+  width: number
+  height: number
+  radius: number
+  bezel: boolean
+  sheen: [number, number]
+  blur: [number, number, number]
+  /** 贴图的颜色是否已经乘过透明度（带透明的图片用，边缘不会发黑） */
+  premultiplied: boolean
+}
+
+/** 把当前绑定的贴图画成一块四边形，再合到画布上。 */
+function drawStageQuad(ctx: CanvasRenderingContext2D, renderer: GLRenderer, width: number, height: number, quad: StageQuad): void {
+  const { canvas, gl, program, buffer, attribs, uniforms } = renderer
+  // 4 个顶点的精确齐次裁剪空间坐标：GPU 自动做 1/w 透视除法与纹理插值
+  const data = new Float32Array(quad.corners.flatMap((p, i) => [((p.x / width) * 2 - 1) * p.w, (1 - (p.y / height) * 2) * p.w, 0, p.w, i % 2, i >> 1]))
+
+  gl.useProgram(program)
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+
+  const stride = 6 * 4
+  gl.enableVertexAttribArray(attribs.clip)
+  gl.vertexAttribPointer(attribs.clip, 4, gl.FLOAT, false, stride, 0)
+  gl.enableVertexAttribArray(attribs.localUv)
+  gl.vertexAttribPointer(attribs.localUv, 2, gl.FLOAT, false, stride, 16)
+
+  gl.uniform2f(uniforms.quadSize, quad.width, quad.height)
+  gl.uniform1f(uniforms.radius, quad.radius)
+  gl.uniform1f(uniforms.bezel, quad.bezel ? 1 : 0)
+  gl.uniform2f(uniforms.sheen, ...quad.sheen)
+  gl.uniform3f(uniforms.blurVec, ...quad.blur)
+  gl.uniform1f(uniforms.premultiplied, quad.premultiplied ? 1 : 0)
+  gl.uniform1i(uniforms.tex, 0)
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  ctx.drawImage(canvas, 0, 0, width, height)
+}
+
+/** 准备好和画布一样大的空白 WebGL 画面。 */
+function clearStageGL({ canvas, gl }: GLRenderer, width: number, height: number): void {
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width
+    canvas.height = height
+  }
+  gl.viewport(0, 0, width, height)
+  gl.clearColor(0, 0, 0, 0)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+}
+
+/** 远处的细线用各向异性过滤，倾斜时不闪烁。 */
+function sharpenTilted(gl: WebGLRenderingContext): void {
+  const ext =
+    gl.getExtension('EXT_texture_filter_anisotropic') ||
+    gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic') ||
+    gl.getExtension('MOZ_EXT_texture_filter_anisotropic')
+  if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4))
+}
+
+/** 图片素材的贴图：内容不变，只上传一次；传不上去的记为 null，以后直接用网格画法。 */
+const imageTextures = new WeakMap<object, WebGLTexture | null>()
+
+function bindImageTexture(gl: WebGLRenderingContext, image: CanvasImageSource, width: number, height: number): boolean {
+  const cached = imageTextures.get(image)
+  if (cached === null) return false
+  if (cached) {
+    gl.bindTexture(gl.TEXTURE_2D, cached)
+    return true
+  }
+  imageTextures.set(image, null)
+  // 先画成边长为 2 的幂的图，才能生成缩小用的多级贴图：大图缩得很小时细节不会闪烁、发毛
+  const limit = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048)
+  const side = (size: number) => Math.min(limit, 2 ** Math.ceil(Math.log2(Math.max(1, size))))
+  const sheet = document.createElement('canvas')
+  sheet.width = side(width)
+  sheet.height = side(height)
+  const sheetCtx = sheet.getContext('2d'), texture = gl.createTexture()
+  if (!sheetCtx || !texture) return false
+  sheetCtx.imageSmoothingQuality = 'high'
+  sheetCtx.drawImage(image, 0, 0, sheet.width, sheet.height)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+  try {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet)
+  } finally {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+  }
+  gl.generateMipmap(gl.TEXTURE_2D)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  sharpenTilted(gl)
+  imageTextures.set(image, texture)
+  return true
+}
+
+/** 把一张图按透视贴到倾斜的录屏上。`corners` 是左上、右上、右下、左下四个角在录屏里的位置（0–1）。 */
+function drawImageOnStage(ctx: CanvasRenderingContext2D, image: CanvasImageSource, projector: Projector3D, corners: Point[]): void {
+  const { width, height, quadW, quadH } = projector, [nw, ne, se, sw] = corners
+  const length = (a: Point, b: Point) => Math.hypot((b.x - a.x) * quadW, (b.y - a.y) * quadH)
+  const shownW = Math.max(1, length(nw, ne)), shownH = Math.max(1, length(nw, sw))
+  const size = getImageSourceDimensions(image, shownW, shownH)
+  const renderer = getGLRenderer()
+  if (renderer) {
+    try {
+      clearStageGL(renderer, width, height)
+      if (bindImageTexture(renderer.gl, image, size.w, size.h)) {
+        drawStageQuad(ctx, renderer, width, height, {
+          corners: [nw, ne, sw, se].map(point => projector.projectPoint(point.x, point.y)), width: shownW, height: shownH,
+          radius: 0, bezel: false, sheen: [0, 0], blur: [0, 0, 0], premultiplied: true,
+        })
+        return
+      }
+    } catch {
+      // 贴图传不上去（比如图片不允许读取像素）时改用下面的网格画法
+    }
+  }
+  const at = (u: number, v: number) => projector.projectPoint(nw.x + (ne.x - nw.x) * u + (sw.x - nw.x) * v, nw.y + (ne.y - nw.y) * u + (sw.y - nw.y) * v)
+  drawMesh(ctx, image, { sx: 0, sy: 0, sw: size.w, sh: size.h }, at, 8, 6)
+}
+
 function renderWithWebGL(
   ctx: CanvasRenderingContext2D,
   video: CanvasImageSource,
   projector: Projector3D,
-  uvRect: { u0: number; v0: number; u1: number; v1: number },
 ): boolean {
   const renderer = getGLRenderer()
   if (!renderer) return false
-  const { canvas, gl, program, buffer, texture, attribs, uniforms } = renderer
-  const { width, height, quadW, quadH, pose } = projector
+  const { gl, texture } = renderer
+  const { width, height, zoom, quadW, quadH, pose } = projector
   try {
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width
-      canvas.height = height
-    }
-    gl.viewport(0, 0, width, height)
-    gl.clearColor(0, 0, 0, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
+    clearStageGL(renderer, width, height)
 
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0)
@@ -1405,100 +1544,35 @@ function renderWithWebGL(
       renderer.texHeight = srcH
     }
 
-    // 4 个顶点的精确齐次裁剪空间坐标：GPU 自动做 1/w 透视除法与纹理插值
-    const corners = [
-      { lu: 0, lv: 0, tu: uvRect.u0, tv: uvRect.v0 },
-      { lu: 1, lv: 0, tu: uvRect.u1, tv: uvRect.v0 },
-      { lu: 0, lv: 1, tu: uvRect.u0, tv: uvRect.v1 },
-      { lu: 1, lv: 1, tu: uvRect.u1, tv: uvRect.v1 },
-    ]
-    const data = new Float32Array(corners.length * 8)
-    corners.forEach((c, idx) => {
-      const p = projector.projectViewport(c.lu, c.lv)
-      const ndcX = (p.x / width) * 2 - 1
-      const ndcY = 1 - (p.y / height) * 2
-      const base = idx * 8
-      data[base] = ndcX * p.w
-      data[base + 1] = ndcY * p.w
-      data[base + 2] = 0
-      data[base + 3] = p.w
-      data[base + 4] = c.lu
-      data[base + 5] = c.lv
-      data[base + 6] = c.tu
-      data[base + 7] = c.tv
-    })
-
-    gl.useProgram(program)
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
-
-    const stride = 8 * 4
-    gl.enableVertexAttribArray(attribs.clip)
-    gl.vertexAttribPointer(attribs.clip, 4, gl.FLOAT, false, stride, 0)
-    gl.enableVertexAttribArray(attribs.localUv)
-    gl.vertexAttribPointer(attribs.localUv, 2, gl.FLOAT, false, stride, 16)
-    gl.enableVertexAttribArray(attribs.texUv)
-    gl.vertexAttribPointer(attribs.texUv, 2, gl.FLOAT, false, stride, 24)
-
     const unit = width / 1920
     const tiltStrength = Math.min(1, Math.hypot(pose.rotateX, pose.rotateY) / 35)
-    const uvSpanX = Math.max(0.05, uvRect.u1 - uvRect.u0)
-    const uvSpanY = Math.max(0.05, uvRect.v1 - uvRect.v0)
     const blur = pose.motionBlur
-    gl.uniform2f(uniforms.quadSize, quadW, quadH)
-    gl.uniform1f(uniforms.radius, pose.cornerRadius * unit)
-    gl.uniform1f(uniforms.bezel, pose.bezel ? 1 : 0)
-    gl.uniform2f(uniforms.sheen, 0.075 * tiltStrength, 0.012 * tiltStrength)
-    gl.uniform3f(
-      uniforms.blurVec,
-      blur ? blur.x * uvSpanX : 0,
-      blur ? blur.y * uvSpanY : 0,
-      blur ? blur.radial * Math.min(uvSpanX, uvSpanY) : 0,
-    )
-    gl.uniform4f(
-      uniforms.uvBounds,
-      clamp(uvRect.u0, 0, 1),
-      clamp(uvRect.v0, 0, 1),
-      clamp(uvRect.u1, 0, 1),
-      clamp(uvRect.v1, 0, 1),
-    )
-    gl.uniform1i(uniforms.tex, 0)
-
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    ctx.drawImage(canvas, 0, 0, width, height)
+    drawStageQuad(ctx, renderer, width, height, {
+      corners: [projector.projectPoint(0, 0), projector.projectPoint(1, 0), projector.projectPoint(0, 1), projector.projectPoint(1, 1)],
+      width: quadW,
+      height: quadH,
+      radius: pose.cornerRadius * unit * zoom,
+      bezel: pose.bezel,
+      sheen: [0.075 * tiltStrength, 0.012 * tiltStrength],
+      // 模糊量按屏幕距离算，不随放大倍数变重，特写时文字仍然清楚
+      blur: blur ? [blur.x / zoom, blur.y / zoom, blur.radial / zoom] : [0, 0, 0],
+      premultiplied: false,
+    })
     return true
   } catch {
     return false
   }
 }
 
-/** 2D Canvas 细分透视三角网格兜底（无 WebGL 环境或单元测试时自动启用）。 */
-function renderWith2DMesh(
+/** 把图像切成小三角形逐块贴上去。`project` 把图像里的位置（0–1）换算成画布像素。 */
+function drawMesh(
   ctx: CanvasRenderingContext2D,
-  video: CanvasImageSource,
-  projector: Projector3D,
+  image: CanvasImageSource,
   sourceRect: { sx: number; sy: number; sw: number; sh: number },
+  project: (u: number, v: number) => Point,
+  cols: number,
+  rows: number,
 ): void {
-  if (typeof ctx.clip !== 'function' || typeof document === 'undefined') {
-    // Node 单元测试桩环境：记录一次标准 drawImage 调用
-    const tl = projector.projectViewport(0, 0)
-    const br = projector.projectViewport(1, 1)
-    ctx.drawImage(
-      video,
-      sourceRect.sx,
-      sourceRect.sy,
-      sourceRect.sw,
-      sourceRect.sh,
-      tl.x,
-      tl.y,
-      br.x - tl.x,
-      br.y - tl.y,
-    )
-    return
-  }
-
-  const cols = 8
-  const rows = 6
   const drawTriangle = (
     p0: { x: number; y: number },
     p1: { x: number; y: number },
@@ -1534,7 +1608,7 @@ function renderWith2DMesh(
     ctx.closePath()
     ctx.clip()
     ctx.setTransform(a, b, c, d, e, f)
-    ctx.drawImage(video, 0, 0)
+    ctx.drawImage(image, 0, 0)
     ctx.restore()
   }
 
@@ -1542,10 +1616,10 @@ function renderWith2DMesh(
     const v0 = r / rows, v1 = (r + 1) / rows
     for (let col = 0; col < cols; col++) {
       const u0 = col / cols, u1 = (col + 1) / cols
-      const p00 = projector.projectViewport(u0, v0)
-      const p10 = projector.projectViewport(u1, v0)
-      const p01 = projector.projectViewport(u0, v1)
-      const p11 = projector.projectViewport(u1, v1)
+      const p00 = project(u0, v0)
+      const p10 = project(u1, v0)
+      const p01 = project(u0, v1)
+      const p11 = project(u1, v1)
 
       const s00 = { x: sourceRect.sx + u0 * sourceRect.sw, y: sourceRect.sy + v0 * sourceRect.sh }
       const s10 = { x: sourceRect.sx + u1 * sourceRect.sw, y: sourceRect.sy + v0 * sourceRect.sh }
@@ -1556,12 +1630,42 @@ function renderWith2DMesh(
       drawTriangle(p00, p11, p01, s00, s11, s01)
     }
   }
+}
+
+/** 2D Canvas 细分透视三角网格兜底（无 WebGL 环境或单元测试时自动启用）。 */
+function renderWith2DMesh(
+  ctx: CanvasRenderingContext2D,
+  video: CanvasImageSource,
+  projector: Projector3D,
+  sourceRect: { sx: number; sy: number; sw: number; sh: number },
+): void {
+  if (typeof ctx.clip !== 'function' || typeof document === 'undefined') {
+    // Node 单元测试桩环境：记录一次标准 drawImage 调用
+    const tl = projector.projectPoint(0, 0)
+    const br = projector.projectPoint(1, 1)
+    ctx.drawImage(
+      video,
+      sourceRect.sx,
+      sourceRect.sy,
+      sourceRect.sw,
+      sourceRect.sh,
+      tl.x,
+      tl.y,
+      br.x - tl.x,
+      br.y - tl.y,
+    )
+    return
+  }
+
+  // 放大后画面里只剩几格，格子相应加密，直线才不会弯折
+  const density = Math.min(projector.zoom, 3)
+  drawMesh(ctx, video, sourceRect, projector.projectPoint, Math.ceil(8 * density), Math.ceil(6 * density))
 
   if (projector.pose.bezel) {
-    const c0 = projector.projectViewport(0, 0)
-    const c1 = projector.projectViewport(1, 0)
-    const c2 = projector.projectViewport(1, 1)
-    const c3 = projector.projectViewport(0, 1)
+    const c0 = projector.projectPoint(0, 0)
+    const c1 = projector.projectPoint(1, 0)
+    const c2 = projector.projectPoint(1, 1)
+    const c3 = projector.projectPoint(0, 1)
     ctx.save()
     ctx.beginPath()
     ctx.moveTo(c0.x, c0.y)
@@ -1582,21 +1686,26 @@ export function renderScene3DStage(
   video: CanvasImageSource,
   projector: Projector3D,
   sourceSize: { width: number; height: number },
-  crop: { sx: number; sy: number; sw: number; sh: number },
   images?: ReadonlyMap<string, CanvasImageSource>,
 ): void {
   drawStageBackdrop(ctx, projector.pose, projector.width, projector.height, images)
-  drawProjectedShadow(ctx, projector)
-  const uvRect = {
-    u0: crop.sx / sourceSize.width,
-    v0: crop.sy / sourceSize.height,
-    u1: (crop.sx + crop.sw) / sourceSize.width,
-    v1: (crop.sy + crop.sh) / sourceSize.height,
+  // 画布和录屏比例不同时，平面画面只在录屏矩形里放大；三维片段升起 / 落回时裁剪范围随之展开 / 收拢，衔接处不跳变
+  const { contentRect: rect, width, height } = projector
+  const presence = projector.pose.presence ?? 1
+  const clipped = presence < 1 && typeof ctx.clip === 'function'
+  if (clipped) {
+    const left = rect.x * (1 - presence), top = rect.y * (1 - presence)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(left, top, rect.w + (width - rect.w) * presence, rect.h + (height - rect.h) * presence)
+    ctx.clip()
   }
-  if (!renderWithWebGL(ctx, video, projector, uvRect)) {
-    renderWith2DMesh(ctx, video, projector, crop)
+  drawProjectedShadow(ctx, projector)
+  if (!renderWithWebGL(ctx, video, projector)) {
+    renderWith2DMesh(ctx, video, projector, { sx: 0, sy: 0, sw: sourceSize.width, sh: sourceSize.height })
   }
   drawWindowFrame3D(ctx, projector)
+  if (clipped) ctx.restore()
 }
 
 /**
@@ -1650,10 +1759,10 @@ export function renderOutroCard3D(
     cardIndexLabel?: string,
   ) => {
     if (alpha <= 0.005 || typeof ctx.lineTo !== 'function') return
-    const c0 = proj.projectViewport(0, 0)
-    const c1 = proj.projectViewport(1, 0)
-    const c2 = proj.projectViewport(1, 1)
-    const c3 = proj.projectViewport(0, 1)
+    const c0 = proj.projectPoint(0, 0)
+    const c1 = proj.projectPoint(1, 0)
+    const c2 = proj.projectPoint(1, 1)
+    const c3 = proj.projectPoint(0, 1)
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.shadowColor = light ? 'rgba(15, 23, 42, 0.16)' : 'rgba(0, 0, 0, 0.42)'
@@ -1686,8 +1795,8 @@ export function renderOutroCard3D(
       ]
       ctx.lineCap = 'round'
       for (const r of rows) {
-        const a = proj.projectViewport(r.u0, r.v)
-        const b = proj.projectViewport(r.u1, r.v)
+        const a = proj.projectPoint(r.u0, r.v)
+        const b = proj.projectPoint(r.u1, r.v)
         ctx.beginPath()
         ctx.moveTo(a.x, a.y)
         ctx.lineTo(b.x, b.y)

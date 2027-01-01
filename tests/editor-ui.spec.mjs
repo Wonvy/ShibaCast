@@ -1595,3 +1595,71 @@ test('opening the 3D tab puts away the zoom frame so dragging the picture change
   const saved = await saveSnapshot(page)
   expect(saved.scene3d.rotateY).toBeGreaterThan(10)
 })
+
+test('shapes and images on the tilted 3D stage match the drawn area and follow the pointer', async ({ page }) => {
+  const errors = await launchEditor(page)
+  await page.locator('.inspector-tabs button').filter({ hasText: '三维' }).click()
+  await page.locator('.look-card').getByRole('button', { name: '俯视', exact: true }).click()
+  const frame = await page.locator('.preview-frame canvas').boundingBox()
+  const at = (x, y) => ({ x: frame.x + frame.width * x, y: frame.y + frame.height * y })
+  const drag = async (a, b) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 5 }); await page.mouse.up() }
+  const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const corner = async name => { const box = await page.locator(`.layer-handle.${name}`).boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 } }
+  const quad = async () => ({ nw: await corner('nw'), ne: await corner('ne'), se: await corner('se'), sw: await corner('sw') })
+  const near = (a, b, limit = 3) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(limit)
+
+  await chooseDrawTool(page, '矩形')
+  const from = at(0.38, 0.5), to = at(0.6, 0.68)
+  await drag(from, to)
+  await expect(page.locator('.layer-box.tilted')).toBeVisible()
+  let box = await quad()
+  // 选中框是斜的，但四条边的中点落在框选的矩形上
+  expect(Math.abs(box.ne.y - box.nw.y)).toBeGreaterThan(3)
+  expect(Math.abs(middle(box.nw, box.ne).y - from.y)).toBeLessThan(3); expect(Math.abs(middle(box.sw, box.se).y - to.y)).toBeLessThan(3)
+  expect(Math.abs(middle(box.nw, box.sw).x - from.x)).toBeLessThan(3); expect(Math.abs(middle(box.ne, box.se).x - to.x)).toBeLessThan(3)
+  // 拖动和缩放都跟着指针走
+  const grab = middle(box.nw, box.se)
+  await drag(grab, { x: grab.x + 60, y: grab.y + 30 })
+  await expect.poll(async () => (await corner('nw')).x - box.nw.x).toBeGreaterThan(50)
+  box = await quad(); near(middle(box.nw, box.se), { x: grab.x + 60, y: grab.y + 30 })
+  const target = { x: box.se.x + 40, y: box.se.y + 20 }
+  await drag(box.se, target)
+  await expect.poll(async () => (await corner('se')).x - box.se.x).toBeGreaterThan(30)
+  near(await corner('se'), target)
+  // 箭头的两端正好是画的起点和终点
+  await chooseDrawTool(page, '箭头')
+  const tail = at(0.35, 0.65), tip = at(0.6, 0.45)
+  await drag(tail, tip)
+  await expect.poll(async () => { const point = await corner('ne'); return Math.hypot(point.x - tip.x, point.y - tip.y) }).toBeLessThan(3)
+  near(await corner('sw'), tail)
+  // 图片：固定在成片画面上时是正的；改成跟随录屏内容后贴着画面倾斜，拖动和等比缩放都跟手
+  await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 180
+    const g = c.getContext('2d'); g.fillStyle = '#ff00ff'; g.fillRect(0, 0, 320, 180)
+    window.__editorMock.pickedImage = c.toDataURL('image/png')
+  })
+  await page.getByRole('tab', { name: '素材', exact: true }).click()
+  await page.locator('.media-card.import').filter({ hasText: '导入图片' }).click()
+  await page.locator('.media-card.asset .asset-add').click()
+  await expect(page.locator('.layer-box')).toBeVisible(); await expect(page.locator('.layer-box.tilted')).toHaveCount(0)
+  await page.getByRole('combobox', { name: '位置跟随' }).selectOption('source')
+  await expect(page.locator('.layer-box.tilted')).toBeVisible()
+  const pixel = point => page.locator('.preview-frame > canvas').evaluate((el, [x, y]) => [...el.getContext('2d').getImageData(Math.round(x * el.width), Math.round(y * el.height), 1, 1).data.slice(0, 3)], [(point.x - frame.x) / frame.width, (point.y - frame.y) / frame.height])
+  const towards = (from, to, part) => ({ x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part })
+  box = await quad()
+  expect(Math.abs(box.ne.y - box.nw.y)).toBeGreaterThan(2)
+  // 四个角往里一点都是图片的颜色，往外一点就不是了
+  for (const [point, across] of [[box.nw, box.se], [box.ne, box.sw], [box.se, box.nw], [box.sw, box.ne]]) {
+    expect(await pixel(towards(point, across, 0.05))).toEqual([255, 0, 255])
+    expect(await pixel(towards(point, across, -0.05))).not.toEqual([255, 0, 255])
+  }
+  const hold = towards(box.nw, box.se, 0.5), corner0 = box.se
+  await drag(hold, { x: hold.x - 50, y: hold.y - 40 })
+  await expect.poll(async () => corner0.x - (await corner('se')).x).toBeGreaterThan(35)
+  box = await quad()
+  const wider = towards(box.nw, box.se, 1.2)
+  await drag(box.se, wider)
+  await expect.poll(async () => (await corner('se')).x - box.se.x).toBeGreaterThan(20)
+  near(await corner('se'), wider, 6)
+  expect(errors).toEqual([])
+})

@@ -20,7 +20,7 @@ for (const name of ['model', 'layers', 'scene3d', 'sfx', 'engine']) {
       .replaceAll("'./sfx'", "'./sfx.mjs'"),
   )
 }
-const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint, applyScene3DPreset, resolvePose3D, createProjector3D, sourceToDisplayNormalized, displayToSourceNormalized } = await import(pathToFileURL(join(dir, 'engine.mjs')))
+const { createProject, regenerate, sampleFrame, validateProject, cameraForRect, renderFrame, formatShortcut, clickLabel, mouseTrackEvents, mouseTrackColor, keyIntervals, cameraCropRect, adjustCameraCrop, drawShortcutHint, applyAnimationPatch, resolveKeyHint, applyScene3DPreset, resolvePose3D, createProjector3D, sourceToDisplayNormalized, displayToSourceNormalized, frameProjector3D, stageCropRect, adjustStageCrop, createScene3DClip, layerSurface, sourceBoxOfStageRect } = await import(pathToFileURL(join(dir, 'engine.mjs')))
 const { keptSegments, segmentsDuration, outputToSourceTime, audioVolumes, allAnnotations, findAnnotation, sourceToOutputTime, musicPlayLength, musicGain, resolveCanvasDimensions, computeVideoContentRect } = await import(pathToFileURL(join(dir, 'model.mjs')))
 test.after(() => rm(dir, { recursive: true, force: true }))
 
@@ -802,14 +802,14 @@ test('3D showcase: perspective foreshortening, exact ray-plane inverse, zoom aut
   assert.ok(pose)
   const projector = createProjector3D(pose, 1920, 1080)
   // rotateY > 0（左近右远）：左边高度视觉更大（w < 1），右边更远（w > 1）
-  const leftTop = projector.projectViewport(0, 0)
-  const leftBottom = projector.projectViewport(0, 1)
-  const rightTop = projector.projectViewport(1, 0)
-  const rightBottom = projector.projectViewport(1, 1)
+  const leftTop = projector.projectPoint(0, 0)
+  const leftBottom = projector.projectPoint(0, 1)
+  const rightTop = projector.projectPoint(1, 0)
+  const rightBottom = projector.projectPoint(1, 1)
   assert.ok(leftBottom.y - leftTop.y > rightBottom.y - rightTop.y)
 
   for (const sample of [{ u: 0.12, v: 0.24 }, { u: 0.5, v: 0.5 }, { u: 0.87, v: 0.73 }]) {
-    const px = projector.projectViewport(sample.u, sample.v)
+    const px = projector.projectPoint(sample.u, sample.v)
     const back = projector.unprojectPixel(px.x, px.y)
     approximately(back.x, sample.u, 1e-9)
     approximately(back.y, sample.v, 1e-9)
@@ -824,8 +824,10 @@ test('3D showcase: perspective foreshortening, exact ray-plane inverse, zoom aut
     approximately(restored.y, pt.y, 1e-9)
   }
 
-  // 特写放大时自动减缓倾角（flattenOnZoom）
-  const zoomedPose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 2.2 }, { x: 0.5, y: 0.5 })
+  // 放大时默认保持三维角度；打开“放大时自动转正”后才减缓倾角
+  const keptPose = resolvePose3D(p.scene3d, { x: 0.5, y: 0.5, zoom: 2.2 }, { x: 0.5, y: 0.5 })
+  assert.deepEqual([keptPose.rotateX, keptPose.rotateY, keptPose.scale], [pose.rotateX, pose.rotateY, pose.scale])
+  const zoomedPose = resolvePose3D({ ...p.scene3d, straightenOnZoom: true }, { x: 0.5, y: 0.5, zoom: 2.2 }, { x: 0.5, y: 0.5 })
   assert.ok(Math.abs(zoomedPose.rotateY) < Math.abs(pose.rotateY) * 0.5)
   assert.ok(zoomedPose.scale > pose.scale)
 
@@ -901,16 +903,16 @@ test('3D motion presets and timeline 3D clips animate deterministically and lift
   )
   assert.equal(orthoPose.orthographic, true)
   const orthoProj = createProjector3D(orthoPose, 1920, 1080)
-  const oLT = orthoProj.projectViewport(0, 0)
-  const oLB = orthoProj.projectViewport(0, 1)
-  const oRT = orthoProj.projectViewport(1, 0)
-  const oRB = orthoProj.projectViewport(1, 1)
+  const oLT = orthoProj.projectPoint(0, 0)
+  const oLB = orthoProj.projectPoint(0, 1)
+  const oRT = orthoProj.projectPoint(1, 0)
+  const oRB = orthoProj.projectPoint(1, 1)
   assert.equal(oLT.w, 1)
   assert.equal(oRT.w, 1)
   approximately(oLB.y - oLT.y, oRB.y - oRT.y, 1e-9)
   approximately(oRT.x - oLT.x, oRB.x - oLB.x, 1e-9)
   for (const pt of [{ u: 0.18, v: 0.27 }, { u: 0.79, v: 0.84 }]) {
-    const px = orthoProj.projectViewport(pt.u, pt.v)
+    const px = orthoProj.projectPoint(pt.u, pt.v)
     const inv = orthoProj.unprojectPixel(px.x, px.y)
     approximately(inv.x, pt.u, 1e-9)
     approximately(inv.y, pt.v, 1e-9)
@@ -926,11 +928,11 @@ test('3D motion presets and timeline 3D clips animate deterministically and lift
     approximately(shiftedPose.offsetX, 0.24, 1e-6)
     approximately(shiftedPose.offsetY, -0.18, 1e-6)
     const shiftedProj = createProjector3D(shiftedPose, 1920, 1080)
-    const centerPx = shiftedProj.projectViewport(0.5, 0.5)
+    const centerPx = shiftedProj.projectPoint(0.5, 0.5)
     approximately(centerPx.x, 1920 * (0.5 + 0.24), 1e-6)
     approximately(centerPx.y, 1080 * (0.5 - 0.18), 1e-6)
     for (const pt of [{ u: 0.15, v: 0.22 }, { u: 0.5, v: 0.5 }, { u: 0.85, v: 0.78 }]) {
-      const px = shiftedProj.projectViewport(pt.u, pt.v)
+      const px = shiftedProj.projectPoint(pt.u, pt.v)
       const inv = shiftedProj.unprojectPixel(px.x, px.y)
       approximately(inv.x, pt.u, 1e-9)
       approximately(inv.y, pt.v, 1e-9)
@@ -1001,7 +1003,7 @@ test('silky 3D choreography: cross-clip continuous bridge, critically damped spr
 
   // 3. 错峰缩放回正（frameProjector3D）：镜头缩回全景时三维透视滞后柔顺恢复
   const p = createProject(media, mouse, [])
-  p.scene3d = applyScene3DPreset(undefined, 'left')
+  p.scene3d = { ...applyScene3DPreset(undefined, 'left'), straightenOnZoom: true }
   p.cameras = [{ id: 'cam-1', start: 1.0, end: 2.4, x: 0.5, y: 0.5, zoom: 2.2, transitionIn: 0.35, transitionOut: 0.35, easing: 'easeInOut', origin: 'manual', enabled: true }]
   const atZoomEnd = frameProjector3D(p, 2.4, 1920, 1080)
   const afterSettled = frameProjector3D(p, 3.3, 1920, 1080)
@@ -1268,4 +1270,198 @@ test('3D looks: one amount scales the tilt without changing its direction, and f
   assert.equal(flattenScene3D(right).enabled, false)
   const framed = flattenScene3D({ ...right, windowFrame: 'macos-dark' })
   assert.deepEqual([framed.enabled, framed.windowFrame, framed.rotateY, activeLook3D(framed)], [true, 'macos-dark', 0, 'off'])
+})
+
+const stageProject = () => {
+  const p = createProject(media, mouse, [])
+  p.scene3d = { ...applyScene3DPreset(undefined, 'left'), followIntensity: 0, offsetX: 0.08 }
+  p.cameras = [{ id: 'cam', start: 2, end: 8, x: 0.62, y: 0.4, zoom: 2, transitionIn: 0.4, transitionOut: 0.4, easing: 'easeInOut', origin: 'manual', enabled: true }]
+  return p
+}
+
+test('zooming in 3D magnifies the whole tilted screen around the focus instead of cropping inside it', () => {
+  const p = stageProject()
+  const wide = frameProjector3D({ ...p, cameras: [] }, 5, 1920, 1080), close = frameProjector3D(p, 5, 1920, 1080)
+  assert.equal(close.zoom, 2)
+  assert.equal(close.pose.rotateY, wide.pose.rotateY)
+  // 镜头焦点落在舞台中心；其余每一点（包括屏幕四角）到焦点的距离都正好放大 2 倍，立体形状不变
+  const focus = wide.projectPoint(0.62, 0.4), center = close.projectPoint(0.62, 0.4)
+  approximately(center.x, close.centerX); approximately(center.y, close.centerY)
+  for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1], [0.3, 0.8]]) {
+    const a = wide.projectPoint(u, v), b = close.projectPoint(u, v)
+    approximately(b.x - center.x, (a.x - focus.x) * 2, 1e-6)
+    approximately(b.y - center.y, (a.y - focus.y) * 2, 1e-6)
+    const back = close.unprojectPixel(b.x, b.y)
+    approximately(back.x, u, 1e-9); approximately(back.y, v, 1e-9)
+  }
+})
+
+test('the framing box on the 3D stage shows exactly what fills the picture after zooming', () => {
+  const p = stageProject(), camera = p.cameras[0]
+  const wide = frameProjector3D({ ...p, cameras: [] }, 5, 1920, 1080), close = frameProjector3D(p, 5, 1920, 1080)
+  const box = stageCropRect(wide, camera)
+  for (const [cx, cy] of [[0, 0], [1, 1]]) {
+    const framed = wide.unprojectPixel((box.x + cx * box.width) * 1920, (box.y + cy * box.height) * 1080)
+    const shown = close.unprojectPixel(cx * 1920, cy * 1080)
+    approximately(framed.x, shown.x, 1e-9); approximately(framed.y, shown.y, 1e-9)
+  }
+  // 拖动时框跟着指针走；拖右下角时左上角不动
+  const moved = stageCropRect(wide, adjustStageCrop(wide, camera, 'move', { x: -0.05, y: 0.04 }))
+  approximately(moved.x, box.x - 0.05, 1e-9); approximately(moved.y, box.y + 0.04, 1e-9); approximately(moved.width, box.width, 1e-9)
+  const resized = stageCropRect(wide, adjustStageCrop(wide, camera, 'se', { x: -0.1, y: -0.1 }))
+  approximately(resized.x, box.x, 1e-9); approximately(resized.y, box.y, 1e-9); approximately(resized.width, box.width - 0.1, 1e-9)
+  // 怎么拖都不会超出录屏范围
+  const far = adjustStageCrop(wide, camera, 'move', { x: 5, y: -5 })
+  approximately(far.x, 0.75); approximately(far.y, 0.25)
+})
+
+test('a 3D clip starting during a zoom does not jump when the canvas and recording shapes differ', () => {
+  const p = stageProject()
+  p.canvas = { preset: '9:16', width: 1080, height: 1920, fit: 'contain' }
+  p.scene3d = applyScene3DPreset(undefined, 'off')
+  p.scene3dClips = [createScene3DClip(4, 3, 'left')]
+  const clips = []
+  const gradient = { addColorStop() {} }
+  const ctx = new Proxy({ canvas: { width: 1080, height: 1920 }, createLinearGradient: () => gradient, createRadialGradient: () => gradient },
+    { get: (target, key) => key in target ? target[key] : (...args) => { if (key === 'rect') clips.push(args) } })
+  const rect = computeVideoContentRect(1080, 1920, 16 / 9, 'contain')
+  renderFrame(ctx, {}, p, 4.05, 1080, 1920)
+  assert.equal(clips.length, 1)
+  assert.ok(Math.abs(clips[0][1] - rect.y) < 12 && Math.abs(clips[0][3] - rect.h) < 24)
+  renderFrame(ctx, {}, p, 5.5, 1080, 1920)
+  assert.equal(clips.length, 1, 'fully risen stage is not clipped')
+})
+
+test('moving a zoom frame reuses the pointer path and still updates the 3D focus', () => {
+  const p = stageProject()
+  p.scene3d.followIntensity = 0.8
+  let passes = 0
+  p.originalEvents.map = function (...args) { passes++; return Array.prototype.map.apply(this, args) }
+  const before = frameProjector3D(p, 5, 1920, 1080).pose.rotateY
+  for (let i = 0; i < 5; i++) {
+    p.cameras[0].x = 0.3 + i * 0.02
+    frameProjector3D(p, 5, 1920, 1080)
+    frameProjector3D({ ...p, cameras: [] }, 5, 1920, 1080)
+  }
+  assert.equal(passes, 1)
+  assert.ok(Math.abs(frameProjector3D(p, 5, 1920, 1080).pose.rotateY - before) > 0.5)
+  // 改了光标移动或关掉光标轨道后轨迹要更新
+  p.motions[0].to.x = 0.9
+  frameProjector3D(p, 5, 1920, 1080)
+  assert.equal(passes, 2)
+})
+
+const insideQuad = (quad, point) => quad.every((a, i) => {
+  const b = quad[(i + 1) % 4]
+  return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= -1e-6
+})
+
+test('blur and mosaic tilt with the 3D stage and cover the whole recorded area', () => {
+  // 只记录打码画到哪里：最后一次裁剪用的多边形，和贴回画面的矩形
+  const paintMask = (project, time, width, height) => {
+    let path = [], outline = null, target = null
+    const own = {
+      canvas: { width, height }, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
+      beginPath() { path = [] }, moveTo(x, y) { path.push({ x, y }) }, lineTo(x, y) { path.push({ x, y }) }, clip() { outline = path },
+      drawImage(image, ...rest) { if (image.small) target = { image, rect: rest.slice(4) } },
+    }
+    const ctx = new Proxy(own, { get: (target, key) => key in target ? target[key] : () => undefined })
+    const before = globalThis.document
+    globalThis.document = { createElement: () => ({ small: true, getContext: type => type === '2d' ? { drawImage() {} } : null }) }
+    try { renderFrame(ctx, {}, project, time, width, height) } finally { if (before === undefined) delete globalThis.document; else globalThis.document = before }
+    return { outline, target }
+  }
+  const mask = { id: 'm', start: 0, end: 10, kind: 'shape', width: 0.2, height: 0.06, text: '', color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true }
+  for (const preset of ['left', 'right', 'isometric', 'float', 'cinema']) for (const zoomed of [false, true]) for (const [W, H] of [[1920, 1080], [1080, 1920]]) {
+    for (const [shape, x, y] of [['mosaic', 0.15, 0.2], ['blur', 0.5, 0.5], ['mosaic', 0.85, 0.8]]) {
+      const p = stageProject()
+      p.scene3d = applyScene3DPreset(undefined, preset)
+      p.canvas = { preset: 'custom', width: W, height: H, fit: 'contain' }
+      if (!zoomed) p.cameras = []
+      else Object.assign(p.cameras[0], { x, y, zoom: 1.4 })
+      p.annotations = [{ ...mask, shape, x, y }]
+      const { outline, target } = paintMask(p, 5, W, H), name = `${preset} ${zoomed} ${W} ${shape}`
+      const stage = frameProjector3D(p, 5, W, H), rect = computeVideoContentRect(W, H, 16 / 9, 'contain')
+      const w = 0.2 * W / rect.w, h = 0.06 * H / rect.h
+      assert.equal(outline?.length, 4, name)
+      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+        const at = stage.projectPoint(x + w * (i / 10 - 0.5), y + h * (j / 10 - 0.5))
+        assert.ok(insideQuad(outline, at), `${name} outline ${i} ${j}`)
+        if (at.x < 0 || at.y < 0 || at.x > W || at.y > H) continue
+        const [left, top, width, height] = target.rect
+        assert.ok(at.x >= left && at.y >= top && at.x <= left + width && at.y <= top + height, `${name} pixels ${i} ${j}`)
+      }
+      // 只多盖一点点，不会把旁边的内容也盖掉一大片
+      const far = stage.projectPoint(x, y - h * 0.5 - 0.05)
+      assert.ok(!insideQuad(outline, far), `${name} overreach`)
+    }
+  }
+  // 平面画面和固定在画面上的打码仍是正矩形
+  const flat = stageProject(); flat.scene3d = applyScene3DPreset(undefined, 'off'); flat.cameras = []; flat.annotations = [{ ...mask, shape: 'mosaic', x: 0.5, y: 0.5 }]
+  const plain = paintMask(flat, 5, 1920, 1080)
+  assert.equal(plain.outline, null)
+  approximately(plain.target.rect[0], 768, 1); approximately(plain.target.rect[2], 384, 2)
+  const pinned = stageProject(); pinned.annotations = [{ ...mask, shape: 'mosaic', space: 'screen', x: 0.5, y: 0.5 }]
+  approximately(paintMask(pinned, 5, 1920, 1080).target.rect[2], 384, 2)
+})
+
+test('a mask drawn on the tilted stage hides everything inside the drawn box', () => {
+  const p = stageProject()
+  p.scene3d = applyScene3DPreset(undefined, 'isometric')
+  const stage = frameProjector3D(p, 5, 1920, 1080), surface = layerSurface(stage)
+  approximately(surface.width, stage.quadW)
+  const box = sourceBoxOfStageRect(stage, 500, 400, 900, 480)
+  const quad = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => stage.projectPoint(box.x + x * box.width / 2, box.y + y * box.height / 2))
+  for (const point of [{ x: 500, y: 400 }, { x: 900, y: 400 }, { x: 900, y: 480 }, { x: 500, y: 480 }]) assert.ok(insideQuad(quad, point))
+  // 框到录屏外面的部分不算；整个框都在外面时没有结果
+  const edge = stage.projectPoint(0, 0.5), partly = sourceBoxOfStageRect(stage, edge.x - 200, edge.y - 20, edge.x + 200, edge.y + 20)
+  approximately(partly.x - partly.width / 2, 0, 1e-9)
+  assert.equal(sourceBoxOfStageRect({ ...stage, unprojectPixel: () => ({ x: -0.4, y: 0.5 }) }, 0, 0, 10, 10), null)
+})
+
+test('shapes, arrows, spotlights, pen paths and images tilt with the 3D stage while text and badges keep facing the viewer', async () => {
+  const { drawLayerClip } = await import(pathToFileURL(join(dir, 'layers.mjs')).href)
+  const W = 1920, H = 1080
+  const recorder = () => {
+    const calls = []
+    return { calls, ctx: new Proxy({ canvas: { width: W, height: H }, globalAlpha: 1, measureText: text => ({ width: text.length * 20 }) },
+      { get: (target, key) => key in target ? target[key] : (...args) => { calls.push([key, ...args]) } }) }
+  }
+  const points = calls => calls.filter(c => c[0] === 'moveTo' || c[0] === 'lineTo').map(c => ({ x: c[1], y: c[2] }))
+  const near = (a, b, name) => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 0.01, `${name} ${JSON.stringify([a, b])}`)
+  const base = { id: 's', start: 0, end: 10, x: 0.3, y: 0.35, width: 0.2, height: 0.1, kind: 'shape', text: '1', color: '#ffffff', fontSize: 36, origin: 'manual', enabled: true }
+  for (const preset of ['left', 'isometric', 'float']) for (const zoomed of [false, true]) {
+    const p = stageProject(); p.scene3d = applyScene3DPreset(undefined, preset); if (!zoomed) p.cameras = []
+    const stage = frameProjector3D(p, 5, W, H), at = (dx, dy) => stage.projectPoint(base.x + dx, base.y + dy), name = `${preset} ${zoomed}`
+    const env = { width: W, height: H, zoom: stage.zoom * stage.pose.scale, time: 5, surface: layerSurface(stage), display: point => stage.projectPoint(point.x, point.y) }
+    const draw = extra => { const { ctx, calls } = recorder(), bounds = drawLayerClip(ctx, { ...base, ...extra }, env); return { bounds, calls, points: points(calls) } }
+    const corners = [at(-0.1, -0.05), at(0.1, -0.05), at(0.1, 0.05), at(-0.1, 0.05)]
+    for (const shape of ['rect', 'spotlight']) {
+      const drawn = draw({ shape, radius: 0 })
+      assert.equal(drawn.points.length, 4)
+      corners.forEach((corner, i) => { near(drawn.points[i], corner, `${name} ${shape}`); near(drawn.bounds.quad[i], corner, `${name} ${shape} box`) })
+    }
+    assert.ok(draw({ shape: 'spotlight' }).calls.some(c => c[0] === 'fill' && c[1] === 'evenodd'))
+    for (const shape of ['ellipse', 'highlight']) for (const point of draw({ shape, radius: 40 }).points) {
+      const back = stage.unprojectPixel(point.x, point.y)
+      assert.ok(Math.abs(back.x - base.x) <= 0.1 + 1e-6 && Math.abs(back.y - base.y) <= 0.05 + 1e-6, `${name} ${shape}`)
+    }
+    // 箭头：从起点指到终点，方向保留
+    const arrow = draw({ shape: 'arrow', height: -0.1 }).points
+    near(arrow[0], at(-0.1, 0.05), `${name} arrow tail`); near(arrow[2], at(0.1, -0.05), `${name} arrow tip`)
+    // 旋转是在录屏画面上转的：转 90 度后宽高互换
+    const turned = draw({ shape: 'rect', rotation: 90 }).points
+    near(turned[0], at(0.05 * 9 / 16, -0.1 * 16 / 9), `${name} turned`)
+    // 钢笔路径的锚点落在各自的位置上
+    const pen = draw({ kind: 'path', nodes: [{ x: -0.1, y: 0 }, { x: 0, y: -0.1 }, { x: 0.1, y: 0.05 }] }).points
+    near(pen[0], at(-0.1, 0), `${name} pen`); near(pen[24], at(0, -0.1), `${name} pen`); near(pen.at(-1), at(0.1, 0.05), `${name} pen`)
+    // 图片：四个角贴在录屏上对应的位置；没加载好时画一个同样倾斜的占位框
+    const picture = { kind: 'image', asset: 'pic' }, pasted = []
+    drawLayerClip(recorder().ctx, { ...base, ...picture }, { ...env, images: new Map([['pic', {}]]), surface: { ...env.surface, drawImage: (_, image, spots) => pasted.push(spots) } })
+    assert.equal(pasted.length, 1)
+    pasted[0].forEach((spot, i) => near(stage.projectPoint(spot.x, spot.y), corners[i], `${name} image`))
+    draw(picture).points.forEach((point, i) => near(point, corners[i], `${name} missing image`))
+    // 文字、序号和固定在画面上的形状不倾斜
+    for (const extra of [{ kind: 'text' }, { shape: 'badge' }, { shape: 'card' }, { shape: 'rect', space: 'screen' }, { ...picture, space: 'screen' }]) assert.equal(draw(extra).bounds.quad, undefined)
+  }
 })

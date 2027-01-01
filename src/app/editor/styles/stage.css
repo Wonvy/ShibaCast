@@ -352,6 +352,13 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   cursor: grab;
 }
+/* 跟着三维画面倾斜的片段：选中框贴着斜的轮廓，四角把手放在各自的角上，轮廓外面的空白处点击不算点中 */
+.layer-box.tilted { margin: 0; padding: 0; border: 0; pointer-events: none; }
+.layer-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.layer-outline polygon { fill: transparent; stroke: #7ee0ff; stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: all; }
+.layer-box.tilted.locked polygon { stroke: #9a9aa3; stroke-dasharray: 4 3; }
+.layer-box.tilted .layer-handle { right: auto; bottom: auto; margin: -5px 0 0 -5px; pointer-events: auto; }
+.layer-box.tilted .layer-rotate { margin: -6px 0 0 -6px; pointer-events: auto; }
 .layer-rotate::after { content: ''; position: absolute; left: 50%; top: 11px; width: 1px; height: 12px; background: #7ee0ff; }
 .layer-text-editor {
   position: absolute;

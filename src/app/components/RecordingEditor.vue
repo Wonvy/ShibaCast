@@ -110,9 +110,10 @@
               <div v-if="stageSnapGuides.x" class="stage-snap-line vertical" aria-hidden="true" />
               <div v-if="stageSnapGuides.y" class="stage-snap-line horizontal" aria-hidden="true" />
               <svg v-if="penDraft" class="pen-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path :d="penPath" /><path class="preview" :d="penPreview" /><circle v-for="(node, index) in penDraft.nodes" :key="index" :cx="node.x * 1000" :cy="node.y * 1000" r="5" :class="{ first: index === 0 }" /></svg>
-              <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="textEditStyle ? t('layer.boxText') : t('layer.box')" @pointerdown.stop.prevent="dragLayer" @dblclick.stop="startTextEdit" @keydown="nudgeLayer">
+              <div v-if="layerBox && tool === 'select' && !cropEditing" class="layer-box" :class="{ locked: selectedTextLocked, tilted: layerQuad }" :style="layerBox" role="button" tabindex="0" :aria-label="t('layer.box')" :title="textEditStyle ? t('layer.boxText') : t('layer.box')" @pointerdown.stop.prevent="dragLayer" @dblclick.stop="startTextEdit" @keydown="nudgeLayer">
                 <textarea v-if="textEditing && selectedAnnotation" ref="textEditor" class="layer-text-editor" :style="textEditStyle ?? undefined" :value="selectedAnnotation.text" maxlength="2000" spellcheck="false" :aria-label="t('editor.textContent')" :title="t('layer.textEditTip')" @input="selectedAnnotation.text = ($event.target as HTMLTextAreaElement).value" @pointerdown.stop @dblclick.stop @keydown.stop="textEditKey" @blur="finishTextEdit()"></textarea>
-                <template v-if="!selectedTextLocked"><i v-for="corner in ['nw', 'ne', 'sw', 'se']" :key="corner" class="layer-handle" :class="corner" role="button" :aria-label="t('layer.resize')" :title="t('layer.resize')" @pointerdown.stop.prevent="resizeLayer" /><i v-if="canRotate" class="layer-rotate" role="button" :aria-label="t('layer.rotate')" :title="t('layer.rotate')" @pointerdown.stop.prevent="rotateLayer" /></template>
+                <svg v-if="layerQuad" class="layer-outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon :points="layerQuad.points" /></svg>
+                <template v-if="!selectedTextLocked"><i v-for="corner in (['nw', 'ne', 'sw', 'se'] as const)" :key="corner" class="layer-handle" :class="corner" :style="layerQuad?.corners[corner]" role="button" :aria-label="t('layer.resize')" :title="t('layer.resize')" @pointerdown.stop.prevent="resizeLayer" /><i v-if="canRotate" class="layer-rotate" :style="layerQuad?.rotate" role="button" :aria-label="t('layer.rotate')" :title="t('layer.rotate')" @pointerdown.stop.prevent="rotateLayer" /></template>
               </div>
               <template v-if="tool === 'select' && !selectedTextLocked">
                 <svg v-if="pathHandles.length" class="pen-overlay handle-lines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><line v-for="handle in pathHandles" :key="`${handle.index}-${handle.side}`" :x1="handle.anchor.x * 1000" :y1="handle.anchor.y * 1000" :x2="handle.x * 1000" :y2="handle.y * 1000" /></svg>
@@ -649,7 +650,7 @@
 <script setup lang="ts">
 import ParameterBar from "@/shared/components/ParameterBar.vue"
 import { vRangeStyle } from "@/shared/ui/range-style"
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { Box, StepBack, StepForward, ChevronDown, PanelLeft, Music, Layers, Circle, MoveUpRight, Highlighter, Grid3x3, PenTool, Plus, Lock, ArrowLeftToLine, ArrowRightToLine, ScissorsLineDashed, FastForward, Focus, VolumeX, Map, Scissors, MousePointer2, Monitor, Video, Scan, MousePointerClick, Keyboard, Type, MoveRight, Move, Rotate3d, RefreshCw, AudioLines, X, Play, Pause, Square, Undo2, Redo2, ZoomIn, FolderOpen, Save, FileOutput, Clapperboard, PanelRight, SlidersHorizontal, Sparkles, Minus, Check, LoaderCircle, CircleCheck, CircleAlert, Clock3, Trash2 } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
@@ -658,7 +659,7 @@ import { t, locale } from '@/shared/i18n'
 import ShibaLogo from '@/shared/components/ShibaLogo.vue'
 import WindowControls from '@/shared/components/WindowControls.vue'
 import { handleTitlebarDblClick, startWindowDrag } from '@/shared/windowFrame'
-import { createProject, regenerate, renderFrame, renderOutroFrame, applyCutTransitionComposite, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle, applyScene3DPreset, createScene3DClip, applyScene3DClipPreset, frameProjector3D, displayToSourceNormalized } from '@/shared/editor/engine'
+import { createProject, regenerate, renderFrame, renderOutroFrame, applyCutTransitionComposite, sampleFrame, cameraForRect, formatShortcut, setShortcutPlatform, setEngineTranslator, clickLabel, mouseTrackEvents, mouseTrackColor, prepareCursorImages, keyIntervals, cameraCropRect, adjustCameraCrop, type CropHandle, applyAnimationPatch, type AnimationTarget, type AnimationPatch, drawShortcutHint, resolveKeyHint, sampleShortcutKeys, DEFAULT_KEY_HINT_LAYOUT, type ShortcutStyle, applyScene3DPreset, createScene3DClip, applyScene3DClipPreset, frameProjector3D, stageCropRect, adjustStageCrop, cameraForStageRect, displayToSourceNormalized } from '@/shared/editor/engine'
 import { clamp, makeId, validateProject, keptSegments, expandTimedSegments, playbackSpeedAt, segmentsDuration, outputToSourceTime, sourceToOutputTime, musicPlayLength, audioVolumes, allAnnotations, findAnnotation, MAX_OVERLAY_TRACKS, type AnnotationClip, setValidationLanguage, KEY_HINT_SCALE_MIN, KEY_HINT_SCALE_MAX, type KeyHintLayout, type EditorProject, type Point, type RawMouseEvent, type RawKeyEvent, defaultScene3D, defaultAutoSfx, defaultOutroCard, defaultCanvas, resolveCanvasDimensions, computeVideoContentRect, CANVAS_PRESET_DIMENSIONS, type AutoSfxSettings, type CanvasPresetId, type CanvasSettings, type CutTransition, type OutroCardSettings, type Scene3DClip, type Scene3DClipPreset, type Scene3DPresetId, type Scene3DSettings, type SpeedClip } from '@/shared/editor/model'
 import { buildExportSfxWavBase64, collectProjectSfxEvents, createLiveSfxPlayer } from '@/shared/editor/sfx'
 import { loadSource, loadProjectFile, saveProjectFile, type EditorSourceInfo } from '@/shared/editor/ipc'
@@ -679,6 +680,11 @@ const trackIcons = { clicks: MousePointerClick, motions: MousePointer2, cameras:
 type TrackKind = 'clicks' | 'motions' | 'cameras' | 'scene3d' | 'speed' | 'annotations' | 'keys'
 type Selection = { kind: TrackKind; id: string }
 const project = ref<EditorProject | null>(null)
+// 原始鼠标和按键记录有成千上万条，录好后从不改动：不做响应式，否则每次编辑都要把它们整个遍历一遍，拖动会卡。
+watch(project, () => {
+  const p = toRaw(project.value)
+  if (p) { markRaw(p.originalEvents); markRaw(p.originalKeys) }
+}, { flush: 'sync' })
 const projectPath = ref('')
 const video = ref<HTMLVideoElement | null>(null), canvas = ref<HTMLCanvasElement | null>(null)
 const overviewCanvas = ref<HTMLCanvasElement | null>(null), showOverview = ref(localStorage.getItem('editor_show_navigator') === 'true'), overviewZoom = ref(1)
@@ -1090,7 +1096,7 @@ const cubeDisplayPose = computed(() => {
 const scene3dSoftened = computed(() => {
   const scene = project.value?.scene3d
   if (!scene?.enabled || (scene.motion ?? 'none') !== 'none' || editableClipAtPlayhead3D.value) return false
-  return scene.flattenOnZoom && activeScene3DPreset.value !== 'off' && sampleFrame(project.value!, displayRenderTime.value).camera.zoom > 1.05
+  return scene.straightenOnZoom && activeScene3DPreset.value !== 'off' && sampleFrame(project.value!, displayRenderTime.value).camera.zoom > 1.05
 })
 /** 切到三维面板时收起放大框，否则在画面上拖动调的是放大框，不是角度。 */
 function openScene3DTab() {
@@ -1765,9 +1771,18 @@ const selectedScene3DClip = computed(() => selection.value?.kind === 'scene3d' ?
 const selectedSpeedClip = computed(() => selection.value?.kind === 'speed' ? project.value?.speedClips?.find(x => x.id === selection.value!.id) : undefined)
 const cameraEditing = computed(() => cropEditing.value && selectedItems.value.length <= 1 && !marquee.value && tool.value === 'select' && !playing.value && !exporting.value && project.value?.trackVisibility?.cameras !== false ? selectedCamera.value : undefined)
 const cropCorners: { handle: CropHandle; label: string }[] = [{ handle: 'nw', label: t('editor.topLeft') }, { handle: 'ne', label: t('editor.topRight') }, { handle: 'sw', label: t('editor.bottomLeft') }, { handle: 'se', label: t('editor.bottomRight') }]
+/** 调整放大框时的三维舞台：画面按未放大显示，和预览里画的一致；平面画面时为 null。 */
+const cropStage = computed(() => {
+  const p = project.value
+  return cameraEditing.value && p ? frameProjector3D({ ...p, cameras: [] }, displayRenderTime.value, canvasDims.value.width, canvasDims.value.height) : null
+})
 const cropBoxStyle = computed(() => {
   const camera = cameraEditing.value, p = project.value
   if (!camera || !p) return null
+  if (cropStage.value) {
+    const box = stageCropRect(cropStage.value, camera)
+    return { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }
+  }
   const r = cameraCropRect(camera)
   const dims = canvasDims.value
   const content = computeVideoContentRect(dims.width, dims.height, p.source.width / Math.max(1, p.source.height), dims.fit)
@@ -2047,7 +2062,7 @@ const selectedLayerClips = computed(() => {
   if (!p) return []
   return selectedItems.value.filter(item => item.kind === 'annotations').map(item => findAnnotation(p, item.id)).filter(home => home && !home.track?.locked).map(home => home!.clip)
 })
-const { addPreset, setSpace, layerBox, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
+const { addPreset, setSpace, layerBox, layerQuad, textEditStyle, updateLayerBox, canRotate, dragLayer, resizeLayer, rotateLayer, hitTest, createShape,
   alignSelected, pathHandles, dragPathHandle, removePathNode,
   penDraft, penDown, penMove, penUp, cancelPen, finishPen, penPath, penPreview, pathNodes, dragPathNode, prepareImages, importImages, importSingleImageAsset, addAsset, removeAsset } = useLayerEditing({
   project, time, presentedTime, duration, exporting, canvas,
@@ -2499,7 +2514,8 @@ function cropDown(e: PointerEvent, handle: CropHandle) {
   video.value?.pause()
   const bounds = element.getBoundingClientRect(), initial = { x: clip.x, y: clip.y, zoom: clip.zoom }
   const dims = canvasDims.value
-  const content = computeVideoContentRect(dims.width, dims.height, p.source.width / Math.max(1, p.source.height), dims.fit)
+  const stage = cropStage.value
+  const content = stage ? { w: dims.width, h: dims.height } : computeVideoContentRect(dims.width, dims.height, p.source.width / Math.max(1, p.source.height), dims.fit)
   const contentW = bounds.width * (content.w / dims.width)
   const contentH = bounds.height * (content.h / dims.height)
   const startX = e.clientX, startY = e.clientY
@@ -2507,7 +2523,8 @@ function cropDown(e: PointerEvent, handle: CropHandle) {
   startPointerOperation(event => {
     if (Math.hypot(event.clientX - startX, event.clientY - startY) < 2) return
     if (!changed) { remember(); changed = true }
-    Object.assign(clip, adjustCameraCrop(initial, handle, { x: (event.clientX - startX) / Math.max(1, contentW), y: (event.clientY - startY) / Math.max(1, contentH) }), { origin: 'manual' })
+    const delta = { x: (event.clientX - startX) / Math.max(1, contentW), y: (event.clientY - startY) / Math.max(1, contentH) }
+    Object.assign(clip, stage ? adjustStageCrop(stage, initial, handle, delta) : adjustCameraCrop(initial, handle, delta), { origin: 'manual' })
     paint()
   })
 }
@@ -2517,8 +2534,9 @@ function cropKey(e: KeyboardEvent, handle: CropHandle) {
   if (!clip || !p || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
   e.preventDefault(); e.stopPropagation(); remember()
   const step = e.shiftKey ? 10 : 1
-  Object.assign(clip, adjustCameraCrop(clip, handle, { x: (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0) / p.source.width,
-    y: (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0) / p.source.height }), { origin: 'manual' })
+  const delta = { x: (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0) / p.source.width,
+    y: (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0) / p.source.height }
+  Object.assign(clip, cropStage.value ? adjustStageCrop(cropStage.value, clip, handle, delta) : adjustCameraCrop(clip, handle, delta), { origin: 'manual' })
   paint()
 }
 function displayPoint(e: PointerEvent): Point { const r = canvas.value!.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) } }
@@ -2586,6 +2604,12 @@ function canvasUp(e: PointerEvent) {
     const old = selectedCamera.value
     const start = old?.start ?? Math.max(0, Math.min(time.value, duration.value - 0.01))
     const c = cameraForRect(rect, start, old ? old.end - old.start : Math.min(3, duration.value - start), p.source.width / p.source.height)
+    // 三维舞台上按屏幕上框出的范围取景：放大后看到的就是框里的画面
+    const stage = frameProjector3D(p, presentedTime.value, canvasDims.value.width, canvasDims.value.height)
+    if (stage) {
+      const w = Math.abs(d.end.x - d.start.x), h = Math.abs(d.end.y - d.start.y), size = Math.max(w, h)
+      Object.assign(c, cameraForStageRect(stage, (d.start.x + d.end.x - size) / 2, (d.start.y + d.end.y - size) / 2, size))
+    }
     if (old) { Object.assign(old, { x: c.x, y: c.y, zoom: c.zoom, origin: 'manual' }); selection.value = { kind: 'cameras', id: old.id } }
     else { p.cameras.push(c); selection.value = { kind: 'cameras', id: c.id } }
   } else {

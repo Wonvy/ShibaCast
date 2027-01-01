@@ -167,8 +167,8 @@ export interface Scene3DSettings {
   offsetY?: number
   /** 跟随光标与镜头焦点的动态摆动强度（0 ~ 1） */
   followIntensity: number
-  /** 镜头放大特写时自动回正减缓倾角，便于阅读细节 */
-  flattenOnZoom: boolean
+  /** 镜头放大特写时自动回正减缓倾角（默认关闭：整块三维屏幕保持角度一起放大） */
+  straightenOnZoom?: boolean
   /** 画面圆角（相对 1920 宽画面的像素，0 ~ 80） */
   cornerRadius: number
   /** 立体悬浮投影强度（0 ~ 1） */
@@ -228,7 +228,6 @@ export const defaultScene3D = (): Scene3DSettings => ({
   offsetX: 0,
   offsetY: 0,
   followIntensity: 0.15,
-  flattenOnZoom: true,
   cornerRadius: 18,
   shadow: 0.65,
   bezel: true,
@@ -822,7 +821,7 @@ export function validateProject(value: unknown): EditorProject {
     if (s.offsetX !== undefined) finite(s.offsetX, -0.8, 0.8, '画面位置')
     if (s.offsetY !== undefined) finite(s.offsetY, -0.8, 0.8, '画面位置')
     finite(s.followIntensity, 0, 1, '三维跟随')
-    boolean(s.flattenOnZoom, '三维效果')
+    if (s.straightenOnZoom !== undefined) boolean(s.straightenOnZoom, '三维效果')
     finite(s.cornerRadius, 0, 80, '画面圆角')
     finite(s.shadow, 0, 1, '立体投影')
     boolean(s.bezel, '三维效果')
