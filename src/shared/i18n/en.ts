@@ -810,6 +810,8 @@ export default {
   "status.noHistory": "No earlier messages",
   "update.check": "Check for updates",
   "update.checking": "Checking…",
+  "update.versionTip": "Version {version}. Click to check for updates",
+  "update.versionTipAvailable": "Version {version} is available. Click to view",
   "update.upToDate": "You have the latest version",
   "update.available": "Version {version} is available",
   "update.install": "Download and install",

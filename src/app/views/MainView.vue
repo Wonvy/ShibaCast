@@ -9,6 +9,17 @@
       <div class="logo">
         <ShibaLogo :size="20" />
         <h1>ShibaCast</h1>
+        <button
+          v-if="appVersion"
+          type="button"
+          :class="['version-button', { 'has-update': updateState.available }]"
+          :title="versionTip"
+          :aria-label="versionTip"
+          :aria-busy="updateState.checking"
+          @click="onVersionClick"
+        >
+          <RefreshCw v-if="updateState.checking" class="version-spinner" :size="12" />v{{ appVersion }}<span v-if="updateState.available" class="version-dot"></span>
+        </button>
       </div>
       <WindowControls :show-maximize="canMaximizeMain" />
     </header>
@@ -82,6 +93,7 @@ import { usePresetStore } from '@/shared/stores/preset'
 import * as ipc from '@/shared/ipc'
 import type { ActiveAppInfo } from '@/shared/types'
 import { emit } from '@tauri-apps/api/event'
+import { getVersion } from '@tauri-apps/api/app'
 import ShortcutSettings from '../components/ShortcutSettings.vue'
 import PresetManager from '../components/PresetManager.vue'
 import RecordingPanel from '../components/RecordingPanel.vue'
@@ -95,13 +107,13 @@ import StatusBar from '../components/StatusBar.vue'
 import { setStatus } from '@/shared/statusBar'
 import { handleTitlebarDblClick, resizeMainWindowLogical, startWindowDrag } from '@/shared/windowFrame'
 import { syncExternalSessionState, useWorkMode } from '@/shared/workMode'
-import { autoCheckForUpdate } from '@/shared/updater'
+import { autoCheckForUpdate, checkForUpdate, initUpdater, updateState } from '@/shared/updater'
 import { createProject, applyScene3DPreset, type RawMouseEvent, type RawKeyEvent } from '@/shared/editor/engine'
 import { loadSource, saveProjectFile } from '@/shared/editor/ipc'
 import { showToast } from '@/shared/toast'
 import { applyHotkeys, hotkeyErrors, hotkeyStartPending } from '@/shared/recordingHotkeys'
 import { storedAfterRecording, storedDefault3DPreset, storedHideMain } from '@/shared/recordingWorkflow'
-import { Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
+import { RefreshCw, Video as VideoCameraIcon, Settings as Cog6ToothIcon, Play as PlayIcon } from '@lucide/vue'
 
 const sessionStore = useSessionStore()
 const presetStore = usePresetStore()
@@ -129,6 +141,28 @@ const pendingFocusVideoPath = ref<string | null>(null)
 const pendingFocusVideoSeq = ref(0)
 const { workMode } = useWorkMode()
 const canMaximizeMain = computed(() => true)
+
+// 标题旁边的版本号：点一下检查更新，结果显示在状态栏。查到新版本后再点，就去“设置 > 通用”里安装
+const appVersion = ref('')
+const versionTip = computed(() => updateState.checking ? t('update.checking')
+  : updateState.available ? t('update.versionTipAvailable', { version: updateState.available.version })
+    : t('update.versionTip', { version: appVersion.value }))
+const openUpdatePage = () => { activeTab.value = 'general' }
+function announceUpdate(version: string) {
+  setStatus(t('update.statusAvailable', { version }), 'info', { label: t('update.statusAction'), run: openUpdatePage })
+}
+async function onVersionClick() {
+  if (updateState.checking) return
+  if (updateState.available || updateState.installing) { openUpdatePage(); return }
+  await initUpdater()
+  // 这个系统不能在线更新：直接打开下载页面
+  if (!updateState.supported) { await ipc.openReleasesPage().catch(error => showToast(String(error))); return }
+  setStatus(t('update.checking'), 'progress')
+  const found = await checkForUpdate()
+  if (found) announceUpdate(found.version)
+  else if (updateState.error) setStatus(updateState.error, 'error')
+  else setStatus(t('update.upToDate'), 'success')
+}
 
 function focusNewRecordingInLibrary(outputPath: string) {
   if (!outputPath) return
@@ -362,6 +396,7 @@ watch(locale, () => {
 }, { immediate: true })
 
 onMounted(async () => {
+  void getVersion().then(version => { appVersion.value = version || '' }).catch(() => {})
   document.documentElement.style.setProperty('--bottom-nav-height', '44px')
   unlistenRecordingStatus = await ipc.onRecordingStateChanged(status => {
     recordingActive.value = status.recording; recordingPaused.value = status.recording && status.paused
@@ -405,7 +440,7 @@ onMounted(async () => {
   // 启动后过一会儿自动检查更新：有新版本就在状态栏提示，点一下去“设置 > 通用”里安装
   setTimeout(() => {
     void autoCheckForUpdate().then(found => {
-      if (found) setStatus(t('update.statusAvailable', { version: found.version }), 'info', { label: t('update.statusAction'), run: () => { activeTab.value = 'general' } })
+      if (found) announceUpdate(found.version)
     })
   }, 4000)
 
@@ -500,6 +535,35 @@ onUnmounted(() => {
   color: var(--text-primary);
   white-space: nowrap;
 }
+
+.version-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.version-button:hover,
+.version-button:focus-visible {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.version-button.has-update { color: var(--accent); }
+.version-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.version-spinner { animation: version-spin 1s linear infinite; }
+@keyframes version-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .version-spinner { animation: none; } }
 
 .header :deep(.window-controls) {
   margin-left: auto;

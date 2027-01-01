@@ -810,6 +810,8 @@ export default {
   "status.noHistory": "没有更早的提示",
   "update.check": "检查更新",
   "update.checking": "正在检查…",
+  "update.versionTip": "当前版本 {version}，点击检查更新",
+  "update.versionTipAvailable": "发现新版本 {version}，点击查看",
   "update.upToDate": "已经是最新版本",
   "update.available": "发现新版本 {version}",
   "update.install": "下载并安装",

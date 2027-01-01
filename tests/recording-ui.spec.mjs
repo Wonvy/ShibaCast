@@ -371,6 +371,65 @@ test('checking for updates downloads and installs a new version automatically, w
   expect(errors).toEqual([])
 })
 
+test('the version next to the title checks for updates, and never installs by itself', async ({ page }, testInfo) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    const mock = window.__updateMock = { result: 'latest', checks: 0, installs: 0, opened: 0, supported: true }
+    localStorage.setItem('update_auto_check', '0')
+    let internals
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, get: () => internals, set(value) {
+      const original = value.invoke
+      value.invoke = async (command, args) => {
+        if (command === 'plugin:app|version') return '0.4.8'
+        if (command === 'update_supported') return mock.supported
+        if (command === 'open_releases_page') { mock.opened++; return null }
+        if (command === 'update_install') { mock.installs++; return null }
+        if (command === 'update_check') {
+          mock.checks++
+          await new Promise(resolve => setTimeout(resolve, 300))
+          if (mock.result === 'error') throw '无法连接发布页'
+          return mock.result === 'new' ? { version: '9.9.9', currentVersion: '0.4.8', notes: null, date: null } : null
+        }
+        return original(command, args)
+      }
+      internals = value
+    } })
+  })
+  await page.setViewportSize({ width: 456, height: 600 })
+  await page.goto('/tests/harness/screenshots.html?view=recording')
+  const version = page.locator('.version-button')
+  const status = page.locator('.status-row')
+  await expect(version).toHaveText('v0.4.8')
+  await expect(version).toHaveAttribute('title', '当前版本 0.4.8，点击检查更新')
+  await page.screenshot({ path: testInfo.outputPath('version.png') })
+  // 检查期间连点只查一次
+  await version.click()
+  await expect(status).toContainText('正在检查…')
+  await version.click()
+  await expect(status).toContainText('已经是最新版本')
+  expect(await page.evaluate(() => window.__updateMock.checks)).toBe(1)
+  // 出错时说明原因，可以再点一次重试
+  await page.evaluate(() => { window.__updateMock.result = 'error' })
+  await version.click()
+  await expect(status).toContainText('无法连接发布页')
+  // 有新版本：只提示，不自动安装；再点进入设置页
+  await page.evaluate(() => { window.__updateMock.result = 'new' })
+  await version.click()
+  await expect(status).toContainText('发现新版本 9.9.9')
+  await expect(version).toHaveClass(/has-update/)
+  await page.screenshot({ path: testInfo.outputPath('version-update.png') })
+  await version.click()
+  await expect(page.getByRole('button', { name: '下载并安装', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => [window.__updateMock.checks, window.__updateMock.installs])).toEqual([3, 0])
+  // 这个系统不能在线更新：打开下载页面
+  await page.addInitScript(() => { window.__updateMock.supported = false })
+  await page.reload()
+  await version.click()
+  await expect.poll(() => page.evaluate(() => window.__updateMock.opened)).toBe(1)
+  expect(errors).toEqual([])
+})
+
 test('dual workspace modes: Live Mode shows real-time shortcut/mouse HUDs and supports simultaneous recording, while Record Mode suspends live HUDs', async ({ page }) => {
   const { errors } = await launchPanel(page)
   const recordTab = page.getByRole('tab', { name: '录屏模式', exact: true })
