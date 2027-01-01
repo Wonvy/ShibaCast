@@ -389,6 +389,38 @@ impl Drop for PointerSource {
 /// 没有生效时，隔多久再设置一次穿透状态。
 const SELECTOR_RETRY: Duration = Duration::from_millis(200);
 
+/// 切换选区窗口的鼠标穿透，不改变焦点。
+/// 窗口库自带的 set_ignore_cursor_events 在 Windows 上每次都会重新“显示并激活”窗口：鼠标只是经过工具条，
+/// 焦点就被抢走，别的窗口里刚展开的下拉框会立刻关掉。这里直接改窗口样式，放到主线程执行，不等它完成。
+fn set_selector_click_through(win: &tauri::WebviewWindow, ignore: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        };
+        let hwnd = win.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        win.run_on_main_thread(move || unsafe {
+            let hwnd = HWND(hwnd);
+            let old = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let new = click_through_style(old, ignore);
+            if new == old { return; }
+            SetWindowLongW(hwnd, GWL_EXSTYLE, new as i32);
+            let _ = SetWindowPos(hwnd, HWND(0), 0, 0, 0, 0, SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    { win.set_ignore_cursor_events(ignore).map_err(|e| e.to_string()) }
+}
+
+/// 穿透需要“透明”和“分层”两个扩展样式一起出现（和窗口库的做法一致），其它样式原样保留。
+#[cfg(target_os = "windows")]
+fn click_through_style(style: u32, ignore: bool) -> u32 {
+    use windows::Win32::UI::WindowsAndMessaging::{WS_EX_LAYERED, WS_EX_TRANSPARENT};
+    let bits = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0;
+    if ignore { style | bits } else { style & !bits }
+}
+
 fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorControllerState) -> Result<(), String> {
     let win = app.get_webview_window("region-selector").ok_or("Window not found")?;
     #[cfg(target_os = "windows")]
@@ -438,7 +470,7 @@ fn start_region_selector_controller(app: AppHandle, state: &RegionSelectorContro
                     let applied = actual_ignore.map_or(sent.is_some_and(|(last, _)| last == ignore), |actual| actual == ignore);
                     let waiting = sent.is_some_and(|(last, at)| last == ignore && at.elapsed() < SELECTOR_RETRY);
                     if !applied && !waiting {
-                        let _ = win.set_ignore_cursor_events(ignore);
+                        let _ = set_selector_click_through(&win, ignore);
                         sent = Some((ignore, Instant::now()));
                     }
                 }
@@ -767,7 +799,7 @@ pub async fn show_region_selector(app: AppHandle, controller: State<'_, RegionSe
     Ok(())
 }
 
-#[tauri::command] pub fn set_region_selector_click_through(ignore: bool, app: AppHandle) -> Result<(), String> { if let Some(w) = app.get_webview_window("region-selector") { w.set_ignore_cursor_events(ignore).map_err(|e| e.to_string())?; } Ok(()) }
+#[tauri::command] pub fn set_region_selector_click_through(ignore: bool, app: AppHandle) -> Result<(), String> { if let Some(w) = app.get_webview_window("region-selector") { set_selector_click_through(&w, ignore)?; } Ok(()) }
 #[tauri::command]
 pub async fn close_region_selector(
     app: AppHandle,
@@ -1398,7 +1430,7 @@ fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
     let res = tauri::async_runtime::spawn_blocking(move || {
         let det = crate::platform::window_detector::create_window_detector();
         let wins = det.get_windows().map_err(|e| e.to_string())?;
-        let filtered = wins.into_iter().filter(|w| w.is_visible || w.is_minimized).filter(|w| !w.title.trim().is_empty()).collect::<Vec<_>>();
+        let filtered = wins.into_iter().filter(|w| w.is_visible && !w.is_minimized).filter(|w| !w.title.trim().is_empty()).collect::<Vec<_>>();
         use std::collections::HashMap;
         let mut map: HashMap<String, Vec<crate::platform::window_detector::WindowInfo>> = HashMap::new();
         for w in filtered { let key = w.process_name.as_ref().map(|p| p.to_lowercase()).unwrap_or_else(|| w.title.chars().take(20).collect::<String>().to_lowercase()); map.entry(key).or_insert_with(Vec::new).push(w); }
@@ -1407,7 +1439,8 @@ fn find_ffmpeg_path(app_handle: &AppHandle) -> std::path::PathBuf {
             let name = if let Some(ref p) = win.process_name { let b = p.trim_end_matches(".exe").trim_end_matches(".EXE").to_string(); match b.to_lowercase().as_str() { "chrome" => "Google Chrome".to_string(), "msedge" => "Microsoft Edge".to_string(), "firefox" => "Mozilla Firefox".to_string(), "code" => "Visual Studio Code".to_string(), "explorer" => crate::tr!("文件资源管理器", "File Explorer"), _ => b } } else { win.title.chars().take(30).collect::<String>() };
             AppInfo { name, icon: ws.iter().find_map(|w| w.icon.clone()), window_count: ws.len(), windows: ws }
         }).collect();
-        apps.sort_by(|a, b| b.window_count.cmp(&a.window_count)); Ok(apps)
+        // 顺序要固定：列表每隔几秒刷新一次，顺序乱变时很容易点错
+        apps.sort_by_cached_key(|app| (std::cmp::Reverse(app.window_count), app.name.to_lowercase())); Ok(apps)
     }).await.map_err(|e| e.to_string())?; res
 }
 #[tauri::command] pub fn get_global_mouse_position() -> Result<(i32, i32), String> { #[cfg(target_os = "windows")] { use windows::Win32::Foundation::POINT; use windows::Win32::UI::WindowsAndMessaging::GetCursorPos; let mut p = POINT { x: 0, y: 0 }; unsafe { if GetCursorPos(&mut p).is_ok() { Ok((p.x, p.y)) } else { Err("Failed".into()) } } } #[cfg(target_os = "macos")] { crate::platform::macos::cursor_position().ok_or_else(|| "Failed".to_string()) } #[cfg(not(any(target_os = "windows", target_os = "macos")))] { Err("Not implemented".into()) } }
@@ -1598,6 +1631,16 @@ fn capture_screen_region_raw_gdi_padded(
 
 #[cfg(test)]
 mod region_selector_tests {
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn click_through_only_touches_its_own_style_bits() {
+        let plain = 0x0000_0108; // 置顶 + 窗口边缘
+        let through = super::click_through_style(plain, true);
+        assert_eq!(through, plain | 0x20 | 0x8_0000);
+        assert_eq!(super::click_through_style(through, true), through);
+        assert_eq!(super::click_through_style(through, false), plain);
+    }
+
     use super::*;
 
     fn idle_worker(alive: Arc<AtomicBool>) -> Result<thread::JoinHandle<()>, String> {

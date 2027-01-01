@@ -12,7 +12,7 @@ use crate::core::event_bus::EventBus;
 use crate::services::recording_service::RecordingService;
 use crate::services::session_service::SessionService;
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, WindowEvent, menu::{Menu, MenuItem}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton as TrayMouseButton}};
+use tauri::{Manager, WindowEvent, menu::{Menu, MenuItem}, tray::{TrayIconBuilder, TrayIconEvent, MouseButton as TrayMouseButton, MouseButtonState as TrayButtonState}};
 
 fn main() {
     // Windows 多显示器 + DPI：确保进程使用“物理像素坐标”（Per-Monitor v2），避免鼠标钩子/窗口位置/屏幕枚举
@@ -33,13 +33,7 @@ fn main() {
             // Return from WM_COPYDATA immediately; window operations can send
             // messages back to the launching process and must not run in its callback.
             let handle = app.clone();
-            std::thread::spawn(move || {
-                if let Some(window) = handle.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            });
+            std::thread::spawn(move || show_main_window(&handle));
         }));
     }
 
@@ -411,13 +405,24 @@ fn main() {
             // macOS：关闭主窗口只是隐藏它；点击程序坞图标时要把窗口重新显示出来。
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
-                if let Some(window) = _app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                show_main_window(_app);
             }
         });
+}
+
+/// 把主窗口带到前面：收进托盘的、最小化的、被别的窗口挡住的都一样处理。
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// 点托盘图标时要不要打开主窗口。系统会把一次单击拆成“按下”和“松开”两个事件，双击还会再多一组，
+/// 所以只认左键松开，而且只打开、不收起：以前每个事件都切换显示，窗口刚出来就又被藏起来了。
+fn tray_click_opens_window(button: TrayMouseButton, state: TrayButtonState) -> bool {
+    button == TrayMouseButton::Left && state == TrayButtonState::Up
 }
 
 fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -438,9 +443,9 @@ fn setup_window_handlers(app: &tauri::App) -> Result<(), Box<dyn std::error::Err
                     }
                 }
                 
-                // 关闭 overlay 窗口
+                // 收起 overlay 窗口。不能关闭：关闭会把它销毁，从托盘回来后就再也打不开了
                 if let Some(overlay_window) = app_handle.get_webview_window("overlay") {
-                    let _ = overlay_window.close();
+                    let _ = overlay_window.hide();
                 }
             }
         });
@@ -561,15 +566,12 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
     let _tray = TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().unwrap().clone())
         .menu(&menu)
+        // Windows：左键打开窗口，右键才是菜单；macOS 按系统习惯，左键就是菜单
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .tooltip("ShibaCast")
         .on_menu_event(|app, event| {
             match event.id.as_ref() {
-                "show" => {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
-                }
+                "show" => show_main_window(app),
                 "diagnostics" => {
                     // 界面显示不正常时也能用：直接写到桌面，并在文件管理器里选中它
                     let handle = app.clone();
@@ -602,28 +604,15 @@ fn setup_system_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>>
                         if let Err(error) = commands::recording::stop_recording(handle.clone(), state).await {
                             log::error!("托盘停止录制失败: {error}");
                         }
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        show_main_window(&handle);
                     });
                 }
                 _ => {}
             }
         })
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button, .. } = event {
-                if button == TrayMouseButton::Left {
-                    let app = tray.app_handle();
-                    if let Some(window) = app.get_webview_window("main") {
-                        if window.is_visible().unwrap_or(false) {
-                            let _ = window.hide();
-                        } else {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                }
+            if let TrayIconEvent::Click { button, button_state, .. } = event {
+                if !cfg!(target_os = "macos") && tray_click_opens_window(button, button_state) { show_main_window(tray.app_handle()); }
             }
         })
         .build(app)?;
@@ -814,6 +803,19 @@ pub(crate) fn sync_record_bar(app: &tauri::AppHandle, recording: bool) {
             if !window.is_visible().unwrap_or(true) { let _ = window.show(); }
         }
     });
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+
+    #[test]
+    fn one_click_on_the_tray_icon_opens_the_window_once() {
+        // 一次单击：按下、松开。以前两个事件各切换一次，窗口显示后立刻又被藏起来。
+        let click = [TrayButtonState::Down, TrayButtonState::Up];
+        assert_eq!(click.iter().filter(|state| tray_click_opens_window(TrayMouseButton::Left, **state)).count(), 1);
+        assert!(!click.iter().any(|state| tray_click_opens_window(TrayMouseButton::Right, *state)));
+    }
 }
 
 #[cfg(test)]

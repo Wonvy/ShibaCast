@@ -1322,6 +1322,7 @@ export default {
   "editor.overlayKeys": "Keystroke Hints",
   "editor.quickAddText": "Add Text Caption",
   "editor.openMediaPresets": "Browse Preset Library",
+  "region.loadingApps": "Loading windows…",
   "rec.noWindowsAvailable": "No visible windows available",
   "editor.canvasSize": "Canvas Size",
   "editor.canvasSizeTip": "Switch output canvas aspect ratio and size (Landscape / Portrait / Square / Custom)",

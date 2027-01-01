@@ -127,7 +127,7 @@
             :class="dropdownDirection"
             role="listbox"
           >
-            <div v-if="!apps.length" class="app-dropdown-empty">{{ t('rec.noWindowsAvailable') }}</div>
+            <div v-if="!apps.length" class="app-dropdown-empty">{{ t(isFetchingApps ? 'region.loadingApps' : 'rec.noWindowsAvailable') }}</div>
             <div
               v-for="app in apps"
               :key="app.name"
@@ -203,7 +203,8 @@ let toolbarResizeObserver: ResizeObserver | null = null
 const refreshSelectorMode = () => {
   selectorMode.value = localStorage.getItem('region_selector_mode') === 'fullscreen' ? 'fullscreen' : 'region'
 }
-let isCapturing = false, baseCanvasInitialized = false, isFetchingApps = false
+let isCapturing = false, baseCanvasInitialized = false
+const isFetchingApps = ref(false)
 const lastMousePosition = ref({ x: 0, y: 0 })
 
 const hasWindowOrigin = ref(false)
@@ -258,13 +259,11 @@ const syncRegion = () => {
 }
 
 const refreshApps = async () => {
-  if (isFetchingApps) return
-  isFetchingApps = true
-  try {
-    apps.value = await ipc.getApps()
-  } finally {
-    isFetchingApps = false
-  }
+  if (isFetchingApps.value) return
+  isFetchingApps.value = true
+  try { apps.value = await ipc.getApps() }
+  catch (error) { console.error('读取窗口列表失败:', error) }
+  finally { isFetchingApps.value = false }
 }
 
 // --- 计算属性 ---
@@ -668,12 +667,20 @@ const selectApp = async (app: ipc.AppInfo) => {
     const win = app.windows[0], sf = windowScaleFactor.value
     allScreens.value = await ipc.getScreens(); await updateWindowOrigin()
     const origin = getOriginPhysical()
-    selectionRect.value = { x: (win.rect.x - origin.x) / sf, y: (win.rect.y - origin.y) / sf, width: win.rect.width / sf, height: win.rect.height / sf }
+    const rect = { x: (win.rect.x - origin.x) / sf, y: (win.rect.y - origin.y) / sf, width: win.rect.width / sf, height: win.rect.height / sf }
+    // 列表读出来之后窗口可能已经最小化（系统把它放到屏幕外很远）：跟过去的话选区和工具条会一起消失
+    if (placementScreens.value.some(screen => intersects(rect, screen.bounds))) selectionRect.value = rect
+    else { selectedApp.value = ''; void refreshApps() }
     syncRegion()
   } else syncRegion()
 }
 
-const toggleAppDropdown = async () => { if (!showAppDropdown.value) await refreshApps(); showAppDropdown.value = !showAppDropdown.value }
+// 先展开已有的列表，再在后台更新：读取窗口有时要好几秒，等它读完再展开的话，
+// 用户多点的那一下会让菜单刚出来就收回去
+const toggleAppDropdown = () => {
+  showAppDropdown.value = !showAppDropdown.value
+  if (showAppDropdown.value) void refreshApps()
+}
 const closeAppDropdown = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.custom-app-selector')) showAppDropdown.value = false }
 
 // --- 生命周期钩子 ---

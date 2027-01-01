@@ -561,8 +561,8 @@ test('stopping a recording jumps to the library and selects the newly recorded v
   expect(errors).toEqual([])
 })
 
-async function launchSelector(page, mode, { screens, mouse = { x: -500, y: -500 } } = {}) {
-  await page.addInitScript(({ mode, screens, mouse }) => {
+async function launchSelector(page, mode, { screens, mouse = { x: -500, y: -500 }, apps = [], appsDelay = 0 } = {}) {
+  await page.addInitScript(({ mode, screens, mouse, apps, appsDelay }) => {
     localStorage.setItem('region_selector_mode', mode); localStorage.setItem('recording_screen_id', 'null'); localStorage.setItem('recording_countdown', '0')
     const mock = window.__selectorMock = { recording: false, toolbarRects: [], hitRects: [], mouse }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
@@ -570,7 +570,7 @@ async function launchSelector(page, mode, { screens, mouse = { x: -500, y: -500 
       metadata: { currentWindow: { label: 'region-selector' } }, transformCallback: () => 1, unregisterCallback() {},
       async invoke(command, args = {}) {
         if (command === 'get_screens') return screens
-        if (command === 'get_apps') return []
+        if (command === 'get_apps') { if (appsDelay) await new Promise(done => setTimeout(done, appsDelay)); return apps }
         if (command === 'get_recording_status') return { recording: mock.recording, paused: false }
         if (command === 'get_global_mouse_position') return [mock.mouse.x, mock.mouse.y]
         if (command === 'set_region_selector_shape') { mock.toolbarRects = args.toolbarRects; mock.hitRects = args.hitRects; return null }
@@ -579,7 +579,7 @@ async function launchSelector(page, mode, { screens, mouse = { x: -500, y: -500 
         return null
       },
     }
-  }, { mode, mouse, screens: screens ?? [{ id: 1, x: 0, y: 0, width: 1280, height: 900, is_primary: true, name: 'Primary', work_area: { x: 0, y: 0, width: 1280, height: 852 }, scale: 1 }] })
+  }, { mode, mouse, apps, appsDelay, screens: screens ?? [{ id: 1, x: 0, y: 0, width: 1280, height: 900, is_primary: true, name: 'Primary', work_area: { x: 0, y: 0, width: 1280, height: 852 }, scale: 1 }] })
   await page.goto('/region-selector.html')
   await expect(page.locator('.selection-toolbar')).toBeVisible()
 }
@@ -625,6 +625,27 @@ test('region selector lets clicks through everywhere except the toolbar and eigh
   await page.mouse.down(); await page.mouse.move(label.x + 5, label.y + 305, { steps: 4 }); await page.mouse.up()
   expect(await page.locator('.selection-rect').boundingBox()).toEqual(before)
   expect((await page.locator('.coords-size').boundingBox()).y).toBeGreaterThan(label.y + 250)
+})
+
+test('window dropdown opens on the first click even while windows are still loading, and never jumps off screen', async ({ page }) => {
+  const app = (name, rect) => ({ name, icon: null, window_count: 1, windows: [{ id: name, title: name, rect }] })
+  await launchSelector(page, 'region', { appsDelay: 1200, apps: [app('Editor', { x: 200, y: 150, width: 600, height: 400 }), app('Hidden', { x: -32000, y: -32000, width: 160, height: 64 })] })
+  const trigger = page.locator('.app-dropdown-trigger'), list = page.locator('.app-dropdown-list')
+  await trigger.click()
+  await expect(list).toBeVisible({ timeout: 500 })
+  await expect(list).toContainText('正在读取窗口')
+  // 列表读完后菜单还开着
+  await expect(list.getByRole('option')).toHaveCount(2)
+  await list.getByRole('option', { name: 'Editor' }).click()
+  await expect(list).toHaveCount(0)
+  await expect.poll(async () => Math.round((await page.locator('.selection-rect').boundingBox()).x)).toBe(200)
+  // 已经最小化的窗口在屏幕外：选区留在原处，工具条不会跟着消失
+  await trigger.click()
+  await list.getByRole('option', { name: 'Hidden' }).click()
+  await expect(list).toHaveCount(0)
+  await page.waitForTimeout(200)
+  expect(Math.round((await page.locator('.selection-rect').boundingBox()).x)).toBe(200)
+  await expect(page.locator('.selection-toolbar')).toBeInViewport()
 })
 
 test('floating record bar sits outside the captured area, or docks above the taskbar and collapses', async ({ page }) => {

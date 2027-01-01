@@ -1322,6 +1322,7 @@ export default {
   "editor.overlayKeys": "快捷键提示",
   "editor.quickAddText": "添加文字标题",
   "editor.openMediaPresets": "浏览花字与标注库",
+  "region.loadingApps": "正在读取窗口…",
   "rec.noWindowsAvailable": "暂无可录制的可见窗口",
   "editor.canvasSize": "画布大小",
   "editor.canvasSizeTip": "切换输出画布比例与分辨率（横屏 / 竖屏 / 方形 / 自定义）",
