@@ -278,16 +278,101 @@ impl RecordingService {
         else if vp9 { output.set_extension("webm"); }
         else if !matches!(output.extension().and_then(|x| x.to_str()), Some("mkv") | Some("mp4")) { output.set_extension("mp4"); }
         if let Some(parent) = output.parent() { std::fs::create_dir_all(parent)?; }
+        let draw_mouse = !record_mouse && show_cursor;
+
+        #[cfg(target_os = "windows")]
+        let backends = {
+            let mut list = Vec::with_capacity(2);
+            if let Some(graph) = windows_ddagrab_graph(&rect, fps, draw_mouse) {
+                list.push(WindowsCapture::DdaGrab(graph));
+            }
+            list.push(WindowsCapture::GdiGrab);
+            list
+        };
+        #[cfg(not(target_os = "windows"))]
+        let backends = [()];
+
+        let mut last_error: Option<Box<dyn std::error::Error>> = None;
+        for backend in backends {
+            match self.spawn_segment_attempt(
+                &mode, &rect, width, height, fps, draw_mouse, quality, record_mouse, record_keyboard,
+                record_all_keys, record_modifier_keys_only, encoder, bitrate, audio_mode, lossless, vp9,
+                &output,
+                #[cfg(target_os = "macos")]
+                &display,
+                #[cfg(target_os = "windows")]
+                &backend,
+            ) {
+                Ok(recording) => {
+                    #[cfg(target_os = "windows")]
+                    log::info!(
+                        "Windows 录屏采集方式: {}",
+                        match &backend {
+                            WindowsCapture::DdaGrab(_) => "DXGI Desktop Duplication (ddagrab)",
+                            WindowsCapture::GdiGrab => "GDI (gdigrab)",
+                        }
+                    );
+                    *guard = Some(recording);
+                    return Ok(());
+                }
+                Err(error) => {
+                    #[cfg(target_os = "windows")]
+                    if !matches!(backend, WindowsCapture::GdiGrab) {
+                        log::warn!("DXGI Desktop Duplication (ddagrab) 启动失败，自动回退到 GDI (gdigrab): {error}");
+                        remove_part(&output);
+                        last_error = Some(error);
+                        continue;
+                    }
+                    last_error = Some(error);
+                    break;
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| crate::tr!("录制未能启动", "The recording did not start").into()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_segment_attempt(
+        &self,
+        mode: &RecordingMode,
+        rect: &RecordingRect,
+        width: u32,
+        height: u32,
+        fps: u32,
+        draw_mouse: bool,
+        quality: Option<&str>,
+        record_mouse: bool,
+        record_keyboard: bool,
+        record_all_keys: bool,
+        record_modifier_keys_only: bool,
+        encoder: &str,
+        bitrate: Option<&str>,
+        audio_mode: &str,
+        lossless: bool,
+        vp9: bool,
+        output: &Path,
+        #[cfg(target_os = "macos")]
+        display: &crate::platform::macos::Display,
+        #[cfg(target_os = "windows")]
+        windows_capture: &WindowsCapture,
+    ) -> Result<ActiveRecording, Box<dyn std::error::Error>> {
         let mut cmd = Command::new(&self.ffmpeg_path); hide_console(&mut cmd);
         cmd.args(["-y", "-hide_banner", "-loglevel", "info", "-stats_period", "0.2", "-progress", "pipe:1"]);
         #[cfg(target_os = "windows")]
-        {
-            cmd.args(["-f", "gdigrab", "-framerate", &fps.to_string(), "-draw_mouse", if record_mouse { "0" } else if show_cursor { "1" } else { "0" }]);
-            match &mode {
-                RecordingMode::Window(id) => { cmd.args(["-i", &format!("hwnd={id}")]); }
-                _ => { cmd.args(["-offset_x", &rect.x.to_string(), "-offset_y", &rect.y.to_string(), "-video_size", &format!("{}x{}", rect.width, rect.height), "-i", "desktop"]); }
+        let follow_window = match windows_capture {
+            WindowsCapture::DdaGrab(graph) => {
+                // 使用 DXGI Desktop Duplication 采集桌面，避免 gdigrab 的 CAPTUREBLT 导致系统硬件指针闪烁。
+                cmd.args(["-use_wallclock_as_timestamps", "1", "-f", "lavfi", "-i", graph]);
+                false
             }
-        }
+            WindowsCapture::GdiGrab => {
+                cmd.args(["-f", "gdigrab", "-framerate", &fps.to_string(), "-draw_mouse", if draw_mouse { "1" } else { "0" }]);
+                match mode {
+                    RecordingMode::Window(id) => { cmd.args(["-i", &format!("hwnd={id}")]); true }
+                    _ => { cmd.args(["-offset_x", &rect.x.to_string(), "-offset_y", &rect.y.to_string(), "-video_size", &format!("{}x{}", rect.width, rect.height), "-i", "desktop"]); false }
+                }
+            }
+        };
         // 采集后、缩放前的裁剪滤镜（仅 macOS 需要：先采集整台显示器，再裁出录制范围）。
         #[cfg(not(target_os = "macos"))]
         let crop = String::new();
@@ -299,12 +384,12 @@ impl RecordingService {
                 return Err(crate::tr!("需要“屏幕录制”权限：请在“系统设置 > 隐私与安全性 > 屏幕录制”中允许 ShibaCast，然后重新启动应用", "Screen Recording permission is required: allow ShibaCast in System Settings > Privacy & Security > Screen Recording, then restart the app").into());
             }
             let device = avfoundation_screen_device(&self.ffmpeg_path, display.index)?;
-            cmd.args(["-f", "avfoundation", "-framerate", &fps.to_string(), "-capture_cursor", if record_mouse { "0" } else if show_cursor { "1" } else { "0" },
+            cmd.args(["-f", "avfoundation", "-framerate", &fps.to_string(), "-capture_cursor", if draw_mouse { "1" } else { "0" },
                 "-pixel_format", "nv12", "-i", &format!("{device}:none")]);
-            macos_crop_filter(&rect, &display)
+            macos_crop_filter(rect, display)
         };
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        { let _ = (&mode, show_cursor); return Err(crate::tr!("此录屏后端目前支持 Windows 和 macOS", "Screen recording is currently supported on Windows and macOS").into()); }
+        { let _ = (mode, draw_mouse); return Err(crate::tr!("此录屏后端目前支持 Windows 和 macOS", "Screen recording is currently supported on Windows and macOS").into()); }
         let vf = if !cfg!(target_os = "macos") && crop.is_empty() && width == rect.width && height == rect.height {
             "setsar=1".to_string()
         } else {
@@ -332,9 +417,9 @@ impl RecordingService {
         // 写出的数据立即落盘。否则会先攒在 FFmpeg 自己的缓冲里，画面变化少、数据量小的时候
         // 可能很久都不写文件，这时崩溃丢的就不止两秒。
         cmd.args(["-flush_packets", "1"]);
-        cmd.arg(&output).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.arg(output).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let origin = Instant::now();
-        // 用于对齐首帧时间：gdigrab 的帧时间戳是墙上时钟，avfoundation 的是系统主机时钟。
+        // 用于对齐首帧时间：Windows 的 ddagrab/gdigrab 帧时间戳是墙上时钟，macOS 的 avfoundation 是系统主机时钟。
         #[cfg(not(target_os = "macos"))]
         let wall_origin = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64();
         #[cfg(target_os = "macos")]
@@ -342,9 +427,9 @@ impl RecordingService {
         let process = cmd.spawn().map_err(|e| crate::tr!("无法启动 FFmpeg: {e}", "Could not start FFmpeg: {e}"))?;
         let running = Arc::new(AtomicBool::new(true));
         ACTIVE_SEGMENTS.fetch_add(1, Ordering::SeqCst);
-        let mut recording = ActiveRecording { process, output: output.clone(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
+        let mut recording = ActiveRecording { process, output: output.to_path_buf(), origin, startup_ms: 0, running: running.clone(), workers: vec![],
             mouse_events: Arc::new(Mutex::new(vec![])), keyboard_events: Arc::new(Mutex::new(vec![])), audio: vec![],
-            metadata: CaptureMetadata { width, height, fps, cursor_baked: !record_mouse && show_cursor, capture_rect: rect.clone(), duration: 0.0, coordinate_space: "output_pixels", audio_tracks: vec![], audio_wav_offset_ms: 0, platform: std::env::consts::OS },
+            metadata: CaptureMetadata { width, height, fps, cursor_baked: draw_mouse, capture_rect: rect.clone(), duration: 0.0, coordinate_space: "output_pixels", audio_tracks: vec![], audio_wav_offset_ms: 0, platform: std::env::consts::OS },
             diagnostics: Arc::new(Mutex::new(String::new())), log_worker: None };
         let diagnostics = recording.diagnostics.clone();
         let (capture_clock_tx, capture_clock_rx) = mpsc::sync_channel(1);
@@ -383,7 +468,7 @@ impl RecordingService {
                     for mut event in pending {
                         event.timestamp += offset;
                         #[cfg(target_os = "windows")]
-                        let (origin_x, origin_y) = if let RecordingMode::Window(_) = &mouse_mode {
+                        let (origin_x, origin_y) = if follow_window {
                             // gdigrab follows a moved HWND; cursor coordinates must follow its client origin too.
                             match capture_rect(&mouse_mode, None) { Ok(current) => (current.x, current.y), Err(_) => (mouse_rect.x, mouse_rect.y) }
                         } else { (mouse_rect.x, mouse_rect.y) };
@@ -438,9 +523,9 @@ impl RecordingService {
             Ok(()) => origin.elapsed().as_millis() as u64,
             Err(error) => { let diagnostic = recording.diagnostics.lock().map(|s| s.clone()).unwrap_or_default(); return Err(crate::tr!("录屏未能产生视频帧: {error}\n{diagnostic}", "The recording produced no video frames: {error}\n{diagnostic}").into()); }
         };
-        // gdigrab timestamps packets with av_gettime(). Its input start timestamp
-        // identifies the first captured frame even when probing/encoding buffers
-        // frames for hundreds of ms before reporting the first output progress.
+        // Windows capture inputs (ddagrab with -use_wallclock_as_timestamps 1 and gdigrab)
+        // timestamp packets with av_gettime(). The input start timestamp identifies the first
+        // captured frame even when probing/encoding buffers frames before reporting progress.
         let capture_clock = capture_clock_rx.recv_timeout(Duration::from_secs(1));
         #[cfg(target_os = "windows")]
         { recording.startup_ms = capture_clock.map_err(|_| crate::tr!("无法获得录屏首帧时间，录制已停止以避免鼠标与画面不同步", "Could not determine the time of the first frame. The recording was stopped so the cursor and picture do not drift apart"))?; }
@@ -475,8 +560,7 @@ impl RecordingService {
                 Ok(())
             }));
         }
-        *guard = Some(recording);
-        Ok(())
+        Ok(recording)
     }
     /// 结束当前正在采集的这一段，写出视频和事件文件，返回这一段的路径（没有在采集时返回空字符串）。
     fn stop_segment(&self) -> Result<String, Box<dyn std::error::Error>> {
@@ -774,6 +858,186 @@ fn capture_rect(mode: &RecordingMode, screen_id: Option<u32>) -> Result<Recordin
         }
     }
 }
+/// Windows 上的录屏采集方式：优先 DXGI Desktop Duplication（ddagrab，不触发硬件指针闪烁），失败时自动回退 GDI（gdigrab）。
+#[cfg(target_os = "windows")]
+enum WindowsCapture {
+    DdaGrab(String),
+    GdiGrab,
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone)]
+struct DxgiOutput {
+    /// 与 FFmpeg `ddagrab=output_idx=<index>` 对应的 DXGI 适配器输出序号。
+    index: u32,
+    rect: RecordingRect,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn intersect_rect(a: &RecordingRect, b: &RecordingRect) -> Option<RecordingRect> {
+    let x0 = a.x.max(b.x);
+    let y0 = a.y.max(b.y);
+    let x1 = (a.x as i64 + a.width as i64).min(b.x as i64 + b.width as i64);
+    let y1 = (a.y as i64 + a.height as i64).min(b.y as i64 + b.height as i64);
+    (x1 > x0 as i64 && y1 > y0 as i64).then(|| RecordingRect {
+        x: x0,
+        y: y0,
+        width: (x1 - x0 as i64) as u32,
+        height: (y1 - y0 as i64) as u32,
+    })
+}
+
+/// 根据 DXGI 默认适配器上的显示器输出列表，拼出覆盖 `rect` 的 `ddagrab` 滤镜图。
+/// 若 `rect` 落在未暴露给默认 DXGI 适配器的显示器上（例如副显卡、RDP 虚拟屏），返回 `None` 以便回退到 `gdigrab`。
+#[cfg(any(target_os = "windows", test))]
+fn build_ddagrab_graph(
+    outputs: &[DxgiOutput],
+    screens: &[RecordingRect],
+    rect: &RecordingRect,
+    fps: u32,
+    draw_mouse: bool,
+) -> Option<String> {
+    if outputs.is_empty() || rect.width < 2 || rect.height < 2 {
+        return None;
+    }
+    // 确认与目标区域相交的每一块系统显示器都能在默认 DXGI 适配器上找到对应输出，避免跨显卡多屏丢画面。
+    for screen in screens {
+        let Some(needed) = intersect_rect(rect, screen) else { continue };
+        let covered = outputs.iter().any(|out| {
+            intersect_rect(&needed, &out.rect)
+                .is_some_and(|hit| hit.width == needed.width && hit.height == needed.height)
+        });
+        if !covered {
+            return None;
+        }
+    }
+
+    struct Slice {
+        output_idx: u32,
+        rel_x: u32,
+        rel_y: u32,
+        dst_x: u32,
+        dst_y: u32,
+        width: u32,
+        height: u32,
+        full_output: bool,
+    }
+    let mut slices = Vec::new();
+    for out in outputs {
+        let Some(hit) = intersect_rect(rect, &out.rect) else { continue };
+        let rel_x = (hit.x - out.rect.x) as u32;
+        let rel_y = (hit.y - out.rect.y) as u32;
+        let dst_x = (hit.x - rect.x) as u32;
+        let dst_y = (hit.y - rect.y) as u32;
+        let full_output = rel_x == 0 && rel_y == 0 && hit.width == out.rect.width && hit.height == out.rect.height;
+        slices.push(Slice {
+            output_idx: out.index,
+            rel_x,
+            rel_y,
+            dst_x,
+            dst_y,
+            width: hit.width,
+            height: hit.height,
+            full_output,
+        });
+    }
+    if slices.is_empty() {
+        return None;
+    }
+    let mouse = if draw_mouse { 1 } else { 0 };
+    if slices.len() == 1 {
+        let s = &slices[0];
+        if s.dst_x == 0 && s.dst_y == 0 && s.width == rect.width && s.height == rect.height {
+            let crop = if s.full_output {
+                String::new()
+            } else {
+                format!(":offset_x={}:offset_y={}:video_size={}x{}", s.rel_x, s.rel_y, s.width, s.height)
+            };
+            return Some(format!(
+                "ddagrab=output_idx={}:framerate={fps}:draw_mouse={mouse}{crop},hwdownload,format=bgra",
+                s.output_idx
+            ));
+        }
+    }
+
+    // 跨多台显示器，或录制框部分超出屏幕边界：先铺黑底画布，再按屏幕坐标叠加各显示器的 ddagrab 输出。
+    let mut graph = format!("color=c=black:s={}x{}:r={fps},format=bgra[base]", rect.width, rect.height);
+    for (i, s) in slices.iter().enumerate() {
+        let crop = if s.full_output {
+            String::new()
+        } else {
+            format!(":offset_x={}:offset_y={}:video_size={}x{}", s.rel_x, s.rel_y, s.width, s.height)
+        };
+        graph.push_str(&format!(
+            ";ddagrab=output_idx={}:framerate={fps}:draw_mouse={mouse}{crop},hwdownload,format=bgra,fps={fps}[m{i}]",
+            s.output_idx
+        ));
+    }
+    let mut prev = "base".to_string();
+    for (i, s) in slices.iter().enumerate() {
+        let last = i + 1 == slices.len();
+        let tail = if last { ",settb=1/1000000".to_string() } else { format!("[t{i}]") };
+        graph.push_str(&format!(
+            ";[{prev}][m{i}]overlay=x={}:y={}:shortest=1:format=rgb{tail}",
+            s.dst_x, s.dst_y
+        ));
+        prev = format!("t{i}");
+    }
+    Some(graph)
+}
+
+/// 枚举默认 DXGI 适配器上的显示器输出，顺序与 FFmpeg `ddagrab` 的 `output_idx` 完全一致。
+#[cfg(target_os = "windows")]
+fn dxgi_outputs() -> Result<Vec<DxgiOutput>, String> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_OUTPUT_DESC};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().map_err(|e| format!("CreateDXGIFactory1 failed: {e}"))?;
+        let adapter = factory.EnumAdapters1(0).map_err(|e| format!("EnumAdapters1(0) failed: {e}"))?;
+        let mut outputs = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let Ok(output) = adapter.EnumOutputs(index) else { break };
+            let output_idx = index;
+            index += 1;
+            let mut desc = DXGI_OUTPUT_DESC::default();
+            if output.GetDesc(&mut desc).is_err() || !desc.AttachedToDesktop.as_bool() {
+                continue;
+            }
+            let r = desc.DesktopCoordinates;
+            let width = (r.right - r.left).max(0) as u32;
+            let height = (r.bottom - r.top).max(0) as u32;
+            if width > 0 && height > 0 {
+                outputs.push(DxgiOutput {
+                    index: output_idx,
+                    rect: RecordingRect { x: r.left, y: r.top, width, height },
+                });
+            }
+        }
+        Ok(outputs)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_ddagrab_graph(rect: &RecordingRect, fps: u32, draw_mouse: bool) -> Option<String> {
+    let outputs = match dxgi_outputs() {
+        Ok(outputs) => outputs,
+        Err(error) => {
+            log::warn!("枚举 DXGI 显示输出失败，将使用 gdigrab: {error}");
+            return None;
+        }
+    };
+    let screens: Vec<RecordingRect> = crate::platform::screen::create_screen_detector()
+        .get_screens()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| RecordingRect { x: s.x, y: s.y, width: s.width, height: s.height })
+        .collect();
+    build_ddagrab_graph(&outputs, &screens, rect, fps, draw_mouse)
+}
+
 /// macOS：确定采集哪台显示器，并把录制范围裁到这台显示器之内。
 #[cfg(target_os = "macos")]
 fn macos_capture_target(mode: &RecordingMode, screen_id: Option<u32>, rect: RecordingRect) -> Result<(RecordingRect, crate::platform::macos::Display), Box<dyn std::error::Error>> {
@@ -900,6 +1164,45 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
         assert_eq!(parse_avfoundation_screen(listing, 0), Some(1));
         assert_eq!(parse_avfoundation_screen(listing, 1), Some(2));
         assert_eq!(parse_avfoundation_screen(listing, 2), None);
+    }
+
+    #[test] fn ddagrab_graph_maps_single_monitor_cropped_and_multi_monitor_spans() {
+        let primary = RecordingRect { x: 0, y: 0, width: 1920, height: 1080 };
+        let left = RecordingRect { x: -1920, y: 0, width: 1920, height: 1080 };
+        let outputs = vec![
+            DxgiOutput { index: 0, rect: primary.clone() },
+            DxgiOutput { index: 1, rect: left.clone() },
+        ];
+        let screens = vec![primary.clone(), left.clone()];
+
+        // 单屏全屏：直接使用 output_idx，无需额外裁剪参数
+        assert_eq!(
+            build_ddagrab_graph(&outputs, &screens, &primary, 30, false).as_deref(),
+            Some("ddagrab=output_idx=0:framerate=30:draw_mouse=0,hwdownload,format=bgra")
+        );
+
+        // 副屏（负坐标）区域裁剪：换算成相对该显示器左上角的非负 offset_x / offset_y
+        let left_crop = RecordingRect { x: -1800, y: 100, width: 640, height: 360 };
+        assert_eq!(
+            build_ddagrab_graph(&outputs, &screens, &left_crop, 60, true).as_deref(),
+            Some("ddagrab=output_idx=1:framerate=60:draw_mouse=1:offset_x=120:offset_y=100:video_size=640x360,hwdownload,format=bgra")
+        );
+
+        // 跨双屏区域：黑底画布 + 两路 ddagrab 按目标偏移叠加 + 微秒时间基
+        let span = RecordingRect { x: -320, y: 0, width: 640, height: 360 };
+        let span_graph = build_ddagrab_graph(&outputs, &screens, &span, 30, false).unwrap();
+        assert!(span_graph.starts_with("color=c=black:s=640x360:r=30,format=bgra[base];"), "{span_graph}");
+        assert!(span_graph.contains("ddagrab=output_idx=0:framerate=30:draw_mouse=0:offset_x=0:offset_y=0:video_size=320x360"), "{span_graph}");
+        assert!(span_graph.contains("ddagrab=output_idx=1:framerate=30:draw_mouse=0:offset_x=1600:offset_y=0:video_size=320x360"), "{span_graph}");
+        assert!(span_graph.contains("overlay=x=320:y=0:shortest=1:format=rgb"), "{span_graph}");
+        assert!(span_graph.contains("overlay=x=0:y=0:shortest=1:format=rgb"), "{span_graph}");
+        assert!(span_graph.ends_with(",settb=1/1000000"), "{span_graph}");
+
+        // 落在默认 DXGI 适配器之外的副显卡显示器：返回 None 回退到 gdigrab
+        let extra_gpu_screen = RecordingRect { x: 1920, y: 0, width: 1920, height: 1080 };
+        let screens_with_extra = vec![primary.clone(), left.clone(), extra_gpu_screen.clone()];
+        assert!(build_ddagrab_graph(&outputs, &screens_with_extra, &extra_gpu_screen, 30, false).is_none());
+        assert!(build_ddagrab_graph(&[], &screens, &primary, 30, false).is_none());
     }
     #[test]
     fn shortcut_filter_keeps_modifier_pairs_and_suppresses_repeat() {
@@ -1126,6 +1429,11 @@ fn parse_avfoundation_screen(listing: &str, screen_index: u32) -> Option<u32> {
         assert!(status.recording);
         let actual = status.capture_rect.unwrap();
         assert_eq!((actual.x, actual.y, actual.width, actual.height), (x, y, 64, 64));
+        let dxgi = dxgi_outputs().unwrap();
+        assert!(!dxgi.is_empty(), "expected at least one DXGI output on Windows desktop");
+        let graph = windows_ddagrab_graph(&actual, 30, false).expect("expected ddagrab graph for Windows desktop");
+        println!("DXGI outputs: {dxgi:?}\nddagrab graph: {graph}");
+        assert!(graph.starts_with("ddagrab=output_idx="), "unexpected graph: {graph}");
         assert!(start(rect.clone(), &output, "none").unwrap_err().to_string().contains("进行中"));
         thread::sleep(Duration::from_millis(350));
         assert_eq!(service.stop_recording().unwrap(), output.to_string_lossy());
